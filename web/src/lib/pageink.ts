@@ -116,8 +116,9 @@ function bboxOf(pts: number[], dx = 0, dy = 0) {
  * `letters` are the note's letters (no spaces) in order, in the paragraph's coordinates, the
  * same ones as the note's (ox, oy).
  */
-export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: LetterBox[], edges?: { left: number; right: number }): InkStroke[] {
+export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: LetterBox[], edges?: { left: number; right: number }, before = 0, words = letters.length - before): InkStroke[] {
   if (!letters.length) return d.s
+  const wordsCount = words
   const fsMid = letters[Math.floor(letters.length / 2)].fs || 16
   const pad = fsMid * 0.6
   const boxes = d.s.map((st) => bboxOf(st.p, d.ox, d.oy))
@@ -144,16 +145,21 @@ export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: Lett
       bestD = Infinity
     letters.forEach((l, k) => {
       const dx = cx < l.x ? l.x - cx : cx > l.x + l.w ? cx - l.x - l.w : 0
-      const dy = cy < l.y ? l.y - cy : cy > l.y + l.h ? cy - l.y - l.h : 0
-      // Rows count more than columns: a note beside a line belongs to that line
-      const dist = Math.hypot(dx, dy * 2) + Math.hypot(cx - l.x - l.w / 2, cy - l.y - l.h / 2) * 0.001
+      // From the middle of the line; below it counts less, so an underline belongs to the line above it
+      const mid = l.y + l.h / 2
+      const dy = cy >= mid ? (cy - mid) * 0.7 : mid - cy
+      // Rows count more than columns: a note beside a line belongs to that line; the note's own words win ties
+      const outside = k < before || k >= before + wordsCount ? fsMid * 0.5 : 0
+      const dist = Math.hypot(dx, dy * 2) + outside + Math.hypot(cx - l.x - l.w / 2, cy - l.y - l.h / 2) * 0.001
       if (dist < bestD) (bestD = dist), (best = k)
     })
     const l = letters[best]
     // Wholly beside the paragraph: a margin note, kept in the margin
     const side = edges && edges.right - edges.left > 40 ? (x0 >= edges.right - 2 ? 1 : x1 <= edges.left + 2 ? -1 : 0) : 0
     const ax = side === 1 ? edges!.right : side === -1 ? edges!.left : l.x
-    for (const i of members) out[i].a = side ? [best, ax - d.ox, l.y - d.oy, l.fs || fsMid, side] : [best, ax - d.ox, l.y - d.oy, l.fs || fsMid]
+    // k counts from the start of the note's words (letters before them count negative)
+    const k = best - before
+    for (const i of members) out[i].a = side ? [k, ax - d.ox, l.y - d.oy, l.fs || fsMid, side] : [k, ax - d.ox, l.y - d.oy, l.fs || fsMid]
   }
   return out
 }
@@ -164,11 +170,11 @@ export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: Lett
  * paragraph's coordinates). Points come back in the paragraph's coordinates. Null when a stroke
  * has no anchor or there are no letters.
  */
-export function reflowStrokes(strokes: InkStroke[], letters: LetterBox[], bounds?: { left: number; right: number } | null, edges?: { left: number; right: number }): InkStroke[] | null {
+export function reflowStrokes(strokes: InkStroke[], letters: LetterBox[], bounds?: { left: number; right: number } | null, edges?: { left: number; right: number }, before = 0): InkStroke[] | null {
   if (!letters.length || !strokes.length || strokes.some((st) => !st.a)) return null
   const placed = strokes.map((st) => {
     const [k, ax, ay, fs, side = 0] = st.a!
-    const l = letters[Math.min(Math.max(0, Math.round(k)), letters.length - 1)]
+    const l = letters[Math.min(Math.max(0, before + Math.round(k)), letters.length - 1)]
     const scale = Math.min(3, Math.max(0.33, (l.fs || fs) / fs))
     // A margin note starts from the paragraph's edge now; others from their letter
     const x = side === 1 && edges ? edges.right : side === -1 && edges ? edges.left : l.x
@@ -230,6 +236,36 @@ export function letterBoxes(range: Range, origin: { left: number; top: number })
     }
   }
   return out
+}
+
+/** Letters a note's strokes can be tied to besides its words: this many before and after them. */
+const LETTER_WINDOW = 80
+
+/**
+ * The note's letters plus up to LETTER_WINDOW letters of its paragraphs on each side (a stroke
+ * beside the words is tied to the letter it's really next to), and how many come before the words.
+ */
+export function letterWindow(range: Range, root: Element, origin: { left: number; top: number }): { letters: LetterBox[]; before: number; words: number } {
+  const doc = range.startContainer.ownerDocument!
+  const ext = doc.createRange()
+  const first = blockOf(range.startContainer, root)
+  const last = blockOf(range.endContainer, root)
+  try {
+    ext.setStart(first === root ? range.startContainer : first, first === root ? range.startOffset : 0)
+    if (last === root) ext.setEnd(range.endContainer, range.endOffset)
+    else ext.setEnd(last, last.childNodes.length)
+  } catch {
+    const letters = letterBoxes(range, origin)
+    return { letters, before: 0, words: letters.length }
+  }
+  const head = doc.createRange()
+  head.setStart(ext.startContainer, ext.startOffset)
+  head.setEnd(range.startContainer, range.startOffset)
+  const all = letterBoxes(ext, origin)
+  const beforeAll = head.collapsed ? 0 : letterBoxes(head, origin).length
+  const words = letterBoxes(range, origin).length
+  const from = Math.max(0, beforeAll - LETTER_WINDOW)
+  return { letters: all.slice(from, beforeAll + words + LETTER_WINDOW), before: beforeAll - from, words }
 }
 
 /** The paragraph-like element holding a node, below `root`. */
@@ -309,14 +345,14 @@ export function paintInk(doc: Document, root: Element, inks: PageInk[], onUpgrad
       const block = blockOf(k.range!.startContainer, root)
       const first = block.getClientRects()[0] ?? block.getBoundingClientRect()
       const match = layoutSig(block) === k.data.sig
-      const letters = letterBoxes(k.range!, first)
+      const { letters, before, words } = letterWindow(k.range!, root, first)
       let placed: InkStroke[] | null = null
       if (match) {
         if (onUpgrade && k.data.s.some((st) => !st.a) && letters.length) {
           const key = `${k.id}:${k.data.s.length}`
           if (!upgraded.has(key)) {
             upgraded.add(key)
-            onUpgrade(k.id, { ...k.data, s: anchorStrokes(k.data, letters, { left: 0, right: first.width }) })
+            onUpgrade(k.id, { ...k.data, s: anchorStrokes(k.data, letters, { left: 0, right: first.width }, before, words) })
           }
         }
       } else if (letters.length) {
@@ -328,7 +364,7 @@ export function paintInk(doc: Document, root: Element, inks: PageInk[], onUpgrad
           const frag = [...block.getClientRects()].find((f) => lx >= f.left - 1 && lx <= f.right + 1) ?? first
           b = { left: frag.left, right: frag.right }
         }
-        placed = reflowStrokes(k.data.s, letters, { left: b.left - first.left, right: b.right - first.left }, { left: 0, right: first.width })
+        placed = reflowStrokes(k.data.s, letters, { left: b.left - first.left, right: b.right - first.left }, { left: 0, right: first.width }, before)
       }
       return { k, block, match, placed, first }
     })
@@ -523,7 +559,8 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
       ...(o.prefs?.() ? { prefs: o.prefs() } : {}),
     }
     // Tie the strokes to the words, so the note follows them on other screens and settings
-    data.s = anchorStrokes(data, letterBoxes(range, first), { left: 0, right: first.width })
+    const win = letterWindow(range, o.root, first)
+    data.s = anchorStrokes(data, win.letters, { left: 0, right: first.width }, win.before, win.words)
     o.onNote(range, data)
   }
 

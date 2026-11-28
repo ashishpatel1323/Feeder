@@ -95,20 +95,29 @@ class ShownInk(
     val placed: List<FloatArray>,
 )
 
-/** The letters (not spaces) of [start] until [end] in a paragraph's layout, as dp boxes. */
+/**
+ * The letters (not spaces) of [start] until [end] in a paragraph's layout as dp boxes, plus up to
+ * [InkReflow.LETTER_WINDOW] letters of the paragraph on each side, and how many come before [start].
+ */
 fun letterBoxes(
     layout: TextLayoutResult,
     start: Int,
     end: Int,
     density: Float,
-): List<InkReflow.LetterBox> {
+): Triple<List<InkReflow.LetterBox>, Int, Int> {
     val text = layout.layoutInput.text
     val style = layout.layoutInput.style
     val fs = if (style.fontSize.isSpecified) with(layout.layoutInput.density) { style.fontSize.toPx() } / density else 16f
-    return InkReflow.letterIndexes(text, start, end).take(4000).map { i ->
-        val b = layout.getBoundingBox(i)
-        InkReflow.LetterBox(b.left / density, b.top / density, b.width / density, b.height / density, fs)
-    }
+    val all = InkReflow.letterIndexes(text, 0, text.length)
+    val beforeAll = all.count { it < start }
+    val words = all.count { it in start until end }
+    val from = maxOf(0, beforeAll - InkReflow.LETTER_WINDOW)
+    val boxes =
+        all.subList(from, minOf(all.size, beforeAll + words + InkReflow.LETTER_WINDOW)).map { i ->
+            val b = layout.getBoundingBox(i)
+            InkReflow.LetterBox(b.left / density, b.top / density, b.width / density, b.height / density, fs)
+        }
+    return Triple(boxes, beforeAll - from, words)
 }
 
 /** A note anchored in one paragraph: its id, drawing and the characters it covers there. */
@@ -257,7 +266,8 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                         strokes = strokes.map { st -> st.copy(w = st.w / density, p = FloatArray(st.p.size) { i -> (if (i % 2 == 0) st.p[i] - minX else st.p[i] - minY) / density }) },
                     )
                 // Tie the strokes to the words, so the note follows them on other screens and settings
-                val data = note.copy(strokes = InkReflow.anchorStrokes(note.ox, note.oy, note.strokes, letterBoxes(layout, s, e, density), InkReflow.Span(0f, rect.width / density)))
+                val (letters, before, words) = letterBoxes(layout, s, e, density)
+                val data = note.copy(strokes = InkReflow.anchorStrokes(note.ox, note.oy, note.strokes, letters, InkReflow.Span(0f, rect.width / density), before, words))
                 ink.onNote(paragraphs, s, e, data)
             }
 
@@ -409,15 +419,16 @@ internal fun DrawScope.drawParagraphInks(
             translate(k.data.ox * density, k.data.oy * density) { drawInkStrokes(k.data.strokes, dark, density) }
             shown(k, k.data.strokes.map { st -> FloatArray(st.p.size) { i -> st.p[i] + if (i % 2 == 0) k.data.ox else k.data.oy } })
             if (layout != null && k.data.strokes.any { it.a == null }) {
-                val letters = letterBoxes(layout, k.range.first, end, density)
-                if (letters.isNotEmpty()) upgrade(k, k.data.copy(strokes = InkReflow.anchorStrokes(k.data.ox, k.data.oy, k.data.strokes, letters, InkReflow.Span(0f, widthDp))))
+                val (letters, before, words) = letterBoxes(layout, k.range.first, end, density)
+                if (letters.isNotEmpty()) upgrade(k, k.data.copy(strokes = InkReflow.anchorStrokes(k.data.ox, k.data.oy, k.data.strokes, letters, InkReflow.Span(0f, widthDp), before, words)))
             }
             continue
         }
         val placed =
             layout?.let { l ->
                 // A little past the paragraph, into the screen's side padding
-                InkReflow.reflowStrokes(k.data.strokes, letterBoxes(l, k.range.first, end, density), InkReflow.Span(-12f, widthDp + 12f), InkReflow.Span(0f, widthDp))
+                val (letters, before, _) = letterBoxes(l, k.range.first, end, density)
+                InkReflow.reflowStrokes(k.data.strokes, letters, InkReflow.Span(-12f, widthDp + 12f), InkReflow.Span(0f, widthDp), before)
             }
         if (placed != null) {
             drawInkStrokes(placed, dark, density)

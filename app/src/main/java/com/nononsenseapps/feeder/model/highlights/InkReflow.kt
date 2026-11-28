@@ -56,6 +56,9 @@ object InkReflow {
         return Box(x0, y0, x1, y1)
     }
 
+    /** Letters a note's strokes can be tied to besides its words: this many before and after them. */
+    const val LETTER_WINDOW = 80
+
     /** The positions of a text's letters (not spaces) from [start] to [end], in order. */
     fun letterIndexes(
         text: CharSequence,
@@ -69,6 +72,8 @@ object InkReflow {
         strokes: List<SketchStroke>,
         letters: List<LetterBox>,
         edges: Span? = null,
+        before: Int = 0,
+        words: Int = letters.size - before,
     ): List<SketchStroke> {
         if (letters.isEmpty()) return strokes
         val fsMid = letters[letters.size / 2].fs.takeIf { it > 0f } ?: 16f
@@ -102,9 +107,12 @@ object InkReflow {
             var bestD = Float.MAX_VALUE
             letters.forEachIndexed { k, l ->
                 val dx = if (cx < l.x) l.x - cx else if (cx > l.x + l.w) cx - l.x - l.w else 0f
-                val dy = if (cy < l.y) l.y - cy else if (cy > l.y + l.h) cy - l.y - l.h else 0f
-                // Rows count more than columns: a note beside a line belongs to that line
-                val d = hypot(dx, dy * 2) + hypot(cx - l.x - l.w / 2, cy - l.y - l.h / 2) * 0.001f
+                // From the middle of the line; below it counts less, so an underline belongs to the line above it
+                val mid = l.y + l.h / 2
+                val dy = if (cy >= mid) (cy - mid) * 0.7f else mid - cy
+                // Rows count more than columns: a note beside a line belongs to that line; the note's own words win ties
+                val outside = if (k < before || k >= before + words) fsMid * 0.5f else 0f
+                val d = hypot(dx, dy * 2) + outside + hypot(cx - l.x - l.w / 2, cy - l.y - l.h / 2) * 0.001f
                 if (d < bestD) {
                     bestD = d
                     best = k
@@ -119,7 +127,8 @@ object InkReflow {
                     0
                 }
             val ax = if (side == 1) edges!!.right else if (side == -1) edges!!.left else l.x
-            val a = if (side != 0) floatArrayOf(best.toFloat(), ax - ox, l.y - oy, fs, side.toFloat()) else floatArrayOf(best.toFloat(), ax - ox, l.y - oy, fs)
+            val k = (best - before).toFloat()
+            val a = if (side != 0) floatArrayOf(k, ax - ox, l.y - oy, fs, side.toFloat()) else floatArrayOf(k, ax - ox, l.y - oy, fs)
             for (i in members) out[i] = out[i].copy(a = a)
         }
         return out
@@ -135,6 +144,7 @@ object InkReflow {
         letters: List<LetterBox>,
         bounds: Span? = null,
         edges: Span? = null,
+        before: Int = 0,
     ): List<SketchStroke>? {
         if (letters.isEmpty() || strokes.isEmpty() || strokes.any { it.a == null }) return null
         data class Placed(
@@ -145,7 +155,7 @@ object InkReflow {
         val placed =
             strokes.map { st ->
                 val a = st.a!!
-                val l = letters[a[0].roundToInt().coerceIn(0, letters.size - 1)]
+                val l = letters[(before + a[0].roundToInt()).coerceIn(0, letters.size - 1)]
                 val fs = a[3]
                 val scale = ((if (l.fs > 0f) l.fs else fs) / fs).coerceIn(0.33f, 3f)
                 val side = if (a.size > 4) a[4].roundToInt() else 0

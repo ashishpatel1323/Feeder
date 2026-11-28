@@ -68,3 +68,15 @@ describe('ink that follows its words', () => {
     expect(reflowStrokes([{ c: 'pink', w: 2, p: [0, 0] }], line(0, 0, 3))).toBeNull()
   })
 })
+
+describe('strokes next to letters before the words', () => {
+  it('ties a stroke to a letter before the note words and finds it again', () => {
+    const line = Array.from({ length: 20 }, (_, i) => ({ x: i * 10, y: 0, w: 10, h: 16, fs: 16 }))
+    // The words start at letter 10; the stroke sits over letter 3
+    const [st] = anchorStrokes({ ox: 30, oy: 0, s: [{ c: 'pink', w: 2, p: [0, 20, 8, 20] }] }, line, undefined, 10)
+    expect(st.a![0]).toBe(-7)
+    const moved = line.map((l) => ({ ...l, y: l.y + 100 }))
+    const [p] = reflowStrokes([st], moved, null, undefined, 10)!
+    expect(p.p[1]).toBeCloseTo(120)
+  })
+})
