@@ -22,7 +22,7 @@ export type PenState = ReturnType<typeof usePenState>
 /**
  * Handwriting on one page (a document and the element holding its text): a stylus always
  * writes; with Draw on page on, fingers and the mouse do too. Draws the saved notes back as ink
- * where the layout matches, [✎] markers where it doesn't (lib/pageink.ts).
+ * where the layout matches, moved along with their words where it doesn't (lib/pageink.ts).
  */
 export function usePageInk(p: {
   doc: Document | null
@@ -70,7 +70,7 @@ export function usePageInk(p: {
         const data = parseInk(h.ink)
         if (data) inks.push({ id: h.id, data, range: latest.current.rangeOf(h) })
       }
-      const shown = paintInk(doc, root, inks)
+      const shown = paintInk(doc, root, inks, (id, d) => latest.current.onErase(id, d))
       shownRef.current = new Map(inks.filter((k) => shown.has(k.id)).map((k) => [k.id, k.data]))
     }
     // A timer, not a frame: frames don't run in background tabs

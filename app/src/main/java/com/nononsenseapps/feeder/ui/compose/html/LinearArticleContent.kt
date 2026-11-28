@@ -145,6 +145,8 @@ import com.nononsenseapps.feeder.ui.compose.highlights.articleInkCapture
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphIndex
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphInks
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalArticleInk
+import com.nononsenseapps.feeder.ui.compose.highlights.ShownInk
+import com.nononsenseapps.feeder.ui.compose.highlights.sameLayout
 import com.nononsenseapps.feeder.ui.compose.highlights.background
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightLocator
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightMarks
@@ -912,7 +914,7 @@ fun LinearTextContent(
                     val sig = articleInk.paras[linearText]?.sig
                     val slop = 10f * density.density
                     paragraphInks.firstOrNull { k ->
-                        k.data.sig != sig && markerRect(layout.getBoundingBox(k.range.first.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))), density.density).inflate(slop).contains(position)
+                        !sameLayout(k.data.sig, sig ?: "", k.data.strokes.all { it.a != null }) && !articleInk.shown.containsKey(k.id) && markerRect(layout.getBoundingBox(k.range.first.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))), density.density).inflate(slop).contains(position)
                     }?.let {
                         articleInk.onMark(it.id)
                         return@rememberUpdatedState
@@ -982,8 +984,18 @@ fun LinearTextContent(
                                         .drawWithContent {
                                             drawContent()
                                             if (paragraphInks.isNotEmpty()) {
-                                                drawParagraphInks(paragraphInks, articleInk.paras[linearText]?.sig ?: "", layoutHolder[0], inkDark, inkMarker) { k, isShown ->
-                                                    if (isShown) articleInk.shown[k.id] = linearText to k.data else articleInk.shown.remove(k.id)
+                                                drawParagraphInks(
+                                                    paragraphInks,
+                                                    articleInk.paras[linearText]?.sig ?: "",
+                                                    layoutHolder[0],
+                                                    inkDark,
+                                                    inkMarker,
+                                                    upgrade = { k, data ->
+                                                        // An old note seen with its own layout: save its anchors once
+                                                        if (articleInk.upgraded.add("${k.id}:${k.data.strokes.size}")) articleInk.onErase(k.id, data)
+                                                    },
+                                                ) { k, placed ->
+                                                    if (placed != null) articleInk.shown[k.id] = ShownInk(linearText, k.data, placed) else articleInk.shown.remove(k.id)
                                                 }
                                             }
                                         }

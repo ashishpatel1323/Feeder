@@ -291,6 +291,8 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     })
   /** The notes drawn as ink in each chapter on screen (to erase from). */
   const inkShown = useRef(new WeakMap<Document, Map<string, InkData>>())
+  // An old note seen with its own layout gets anchors, so it follows its words from then on
+  const upgradeInk = (hid: string, data: InkData) => void updateHighlight(hid, { ink: encodeInk(data) })
   const [pending, setPending] = useState<Pending | null>(null)
   const [editing, setEditing] = useState<Highlight | null>(null)
   /** A margin sketch being drawn: for a selection or an existing sketch. */
@@ -383,7 +385,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         markFixedPage(view, doc)
         drawFixedHighlights(view, doc, index, highlightsRef.current)
         placeBookSketches(view, doc, index, highlightsRef.current)
-        inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink)))
+        inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink), upgradeInk))
         if (!view.isFixedLayout && doc.body) {
           attachInkCapture(doc, {
             root: doc.body,
@@ -517,7 +519,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     if (!view || status.loading) return
     view.renderer.noSwipe = pen.drawAll
     const paint = () => {
-      for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink)))
+      for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink), upgradeInk))
     }
     let t = window.setTimeout(paint, 350)
     // The page width changes with the window and the side panel: the text reflows

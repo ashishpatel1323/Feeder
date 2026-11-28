@@ -61,9 +61,14 @@ let inkNotes: { id: string; cfi: string; ink: string }[] = []
 let pen: { drawAll: boolean; color: SketchColor; erasing: boolean } = { drawAll: false, color: 'pink', erasing: false }
 const inkShown = new WeakMap<Document, Map<string, InkData>>()
 window.addEventListener('resize', () => window.setTimeout(paintAllInk, 400))
+/** An old note given anchors (seen with its own layout): saved like an erase that keeps every stroke. */
+function upgradeInk(id: string, data: InkData) {
+  const n = inkNotes.find((x) => x.id === id)
+  if (n) bridge.onInkErase(n.cfi, encodeInk(data))
+}
 function paintAllInk() {
   if (!view) return
-  for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.set(doc, paintBookInk(view, doc, index, inkNotes))
+  for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.set(doc, paintBookInk(view, doc, index, inkNotes, upgradeInk))
 }
 
 type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string }
@@ -196,7 +201,7 @@ function listen(v: FoliateView) {
     markFixedPage(v, doc)
     drawFixedHighlights(v, doc, index, [...highlights].map(([cfi, color]) => ({ cfi, color })))
     placeBookSketches(v, doc, index, sketches)
-    inkShown.set(doc, paintBookInk(v, doc, index, inkNotes))
+    inkShown.set(doc, paintBookInk(v, doc, index, inkNotes, upgradeInk))
     if (!v.isFixedLayout && doc.body) {
       attachInkCapture(doc, {
         root: doc.body,
