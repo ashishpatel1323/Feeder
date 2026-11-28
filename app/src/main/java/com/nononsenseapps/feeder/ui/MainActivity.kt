@@ -33,6 +33,7 @@ import com.nononsenseapps.feeder.model.TTSStateHolder
 import com.nononsenseapps.feeder.notifications.NotificationsWorker
 import com.nononsenseapps.feeder.ui.compose.highlights.DrawingVolumeKeys
 import com.nononsenseapps.feeder.ui.compose.highlights.StylusButton
+import com.nononsenseapps.feeder.ui.compose.highlights.StylusSeen
 import com.nononsenseapps.feeder.ui.compose.navigation.AddFeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.ArticleDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.DiscoverDestination
@@ -128,6 +129,7 @@ class MainActivity : DIAwareComponentActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         // The stylus side button erases while writing on a page
         StylusButton.update(ev)
+        StylusSeen.update(ev)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -148,6 +150,7 @@ class MainActivity : DIAwareComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StylusSeen.init(this)
 
         mainActivityViewModel.ensurePeriodicSyncConfigured()
 
