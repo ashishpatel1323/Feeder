@@ -16,8 +16,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material.icons.outlined.Draw
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
@@ -41,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.History
@@ -52,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -100,11 +100,12 @@ import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.ebooks.HighlightBar
 import com.nononsenseapps.feeder.ui.compose.ebooks.ttsIdOf
-import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
-import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
 import com.nononsenseapps.feeder.ui.compose.highlights.InkPreviewDialog
+import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
+import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
 import com.nononsenseapps.feeder.ui.compose.highlights.VolumeKeysTurnPages
+import com.nononsenseapps.feeder.ui.compose.highlights.barVisible
+import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
 import com.nononsenseapps.feeder.ui.compose.history.HistorySheet
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
@@ -169,8 +170,10 @@ fun ZimReaderScreen(
     val ttsStateHolder: TTSStateHolder by di.instance()
     val repository: Repository by di.instance()
     val recentHistory: com.nononsenseapps.feeder.model.history.CentralHistoryRecorder by di.instance()
+
     /** The page shown, as its path in the book; null until a page of the book has loaded. */
     var pagePath by remember { mutableStateOf<String?>(null) }
+
     /** Bumped each time a page finishes loading and has the script. */
     var pageLoads by remember { mutableStateOf(0) }
     var selection by remember { mutableStateOf<ZimSelection?>(null) }
@@ -189,7 +192,15 @@ fun ZimReaderScreen(
     val itemKey = pagePath?.let { ZimLibrary.highlightKey(bookId, it) }
     val pageHighlights = remember(bookHighlights, itemKey) { bookHighlights.filter { it.itemKey == itemKey } }
     val ttsId = remember(itemKey) { ttsIdOf(itemKey ?: "zim:$bookId") }
-    val script = remember { runCatching { context.assets.open("zim/feeder-zim.js").bufferedReader().use { it.readText() } }.getOrNull() }
+    val script =
+        remember {
+            runCatching {
+                context.assets
+                    .open("zim/feeder-zim.js")
+                    .bufferedReader()
+                    .use { it.readText() }
+            }.getOrNull()
+        }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
 
@@ -535,7 +546,7 @@ fun ZimReaderScreen(
                             },
                     )
                 }
-                if (pen.drawAll) {
+                if (pen.barVisible) {
                     Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                         PenBar(pen = pen, onDone = { pen.drawAll = false })
                     }

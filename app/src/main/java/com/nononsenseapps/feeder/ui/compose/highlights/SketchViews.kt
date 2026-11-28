@@ -365,7 +365,14 @@ class PenState(
 @Composable
 fun rememberPenState(): PenState = remember { PenState(HighlightColor.PINK) }
 
-/** The floating pen bar shown while Draw on page is on. */
+/** Show the pen bar: while Draw on page is on, and always once a pen has been used here. */
+val PenState.barVisible: Boolean
+    get() = drawAll || StylusSeen.seen
+
+/**
+ * The floating pen bar: pen, eraser and colors. With Draw on page on it also has Done; without,
+ * it is the pen user's bar, always there so the eraser is one tap away.
+ */
 @Composable
 fun PenBar(
     pen: PenState,
@@ -396,8 +403,10 @@ fun PenBar(
                         },
                 )
             }
-            Spacer(Modifier.width(FeederTokens.Space.xs))
-            Button(onClick = onDone) { Text(stringResource(R.string.pen_done)) }
+            if (pen.drawAll) {
+                Spacer(Modifier.width(FeederTokens.Space.xs))
+                Button(onClick = onDone) { Text(stringResource(R.string.pen_done)) }
+            }
         }
     }
 }
@@ -411,7 +420,11 @@ fun InkPreviewDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val data = remember(note.ink) { com.nononsenseapps.feeder.model.highlights.InkCodec.parse(note.ink) }
+    val data =
+        remember(note.ink) {
+            com.nononsenseapps.feeder.model.highlights.InkCodec
+                .parse(note.ink)
+        }
     val dark = isDarkSurface()
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
@@ -421,7 +434,13 @@ fun InkPreviewDialog(
                 Text(stringResource(R.string.ink_why), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("“${note.text}”", style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (data != null) {
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(sketchPaper()).padding(FeederTokens.Space.sm)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(sketchPaper())
+                            .padding(FeederTokens.Space.sm),
+                    ) {
                         Canvas(Modifier.fillMaxWidth().aspectRatio((data.w + 8f) / (data.h + 8f))) {
                             val k = size.width / (data.w + 8f)
                             for (st in data.strokes) {
