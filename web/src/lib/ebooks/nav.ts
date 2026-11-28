@@ -145,10 +145,10 @@ export function replaceBookSketches(v: FoliateView | null | undefined, highlight
 
 /**
  * Handwriting in a reflowable book (Kobo style): notes are anchored by CFI and drawn back as ink
- * while the chapter is laid out the same way, as [✎] markers when it isn't (lib/pageink.ts).
+ * while the chapter is laid out the same way, moved along with their words when it isn't (lib/pageink.ts).
  * Returns the notes shown as ink in this chapter.
  */
-export function paintBookInk(v: FoliateView | null | undefined, doc: Document, index: number, notes: { id: string; cfi?: string; ink?: string }[]): Map<string, InkData> {
+export function paintBookInk(v: FoliateView | null | undefined, doc: Document, index: number, notes: { id: string; cfi?: string; ink?: string }[], onUpgrade?: (id: string, data: InkData) => void): Map<string, InkData> {
   const shownNow = new Map<string, InkData>()
   if (!v || isFixed(v) || !doc.body) return shownNow
   const inks: PageInk[] = []
@@ -166,7 +166,7 @@ export function paintBookInk(v: FoliateView | null | undefined, doc: Document, i
     }
     inks.push({ id: h.id, data, range })
   }
-  const shown = paintInk(doc, doc.body, inks)
+  const shown = paintInk(doc, doc.body, inks, onUpgrade)
   for (const k of inks) if (shown.has(k.id)) shownNow.set(k.id, k.data)
   return shownNow
 }

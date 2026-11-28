@@ -27,6 +27,11 @@ data class SketchStroke(
     val w: Float,
     /** x, y, x, y, … */
     val p: FloatArray,
+    /**
+     * Page ink only: where the stroke sits in the text, [k, ax, ay, fs] or [k, ax, ay, fs, side]
+     * (see InkStroke.a in web/src/lib/pageink.ts and [InkReflow]).
+     */
+    val a: FloatArray? = null,
 )
 
 const val SKETCH_W = 1000f
@@ -143,7 +148,12 @@ object InkCodec {
                     val st = el as? JsonObject ?: return@mapNotNull null
                     val pts = (st["p"] as? JsonArray)?.map { it.jsonPrimitive.doubleOrNull?.toFloat() ?: 0f }?.toFloatArray() ?: return@mapNotNull null
                     if (pts.size < 2) return@mapNotNull null
-                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts)
+                    val a =
+                        (st["a"] as? JsonArray)
+                            ?.mapNotNull { it.jsonPrimitive.doubleOrNull?.toFloat()?.takeIf { f -> f.isFinite() } }
+                            ?.takeIf { (it.size == 4 || it.size == 5) && it[3] > 0f }
+                            ?.toFloatArray()
+                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts, a)
                 }
             if (strokes.isEmpty()) return null
             InkData(sig, num("ox"), num("oy"), maxOf(1f, num("w")), maxOf(1f, num("h")), strokes, (o["prefs"] as? JsonObject)?.toMap().orEmpty())
@@ -168,6 +178,18 @@ object InkCodec {
                                 put("c", st.color.id)
                                 put("w", r(st.w))
                                 put("p", buildJsonArray { st.p.forEach { add(kotlinx.serialization.json.JsonPrimitive(r(it))) } })
+                                st.a?.let { a ->
+                                    put(
+                                        "a",
+                                        buildJsonArray {
+                                            add(kotlinx.serialization.json.JsonPrimitive(a[0].roundToInt()))
+                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[1])))
+                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[2])))
+                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[3])))
+                                            if (a.size > 4 && a[4] != 0f) add(kotlinx.serialization.json.JsonPrimitive(if (a[4] > 0f) 1 else -1))
+                                        },
+                                    )
+                                }
                             },
                         )
                     }

@@ -3,8 +3,11 @@
  * written, but only while the text is laid out the same way. Each note remembers the layout of
  * the paragraph it was written on (its width, font, size, line height and text length: the
  * "signature"). When the layout matches, the ink is drawn back at the same place in that
- * paragraph; when it doesn't (other text size, font or screen), a small [✎] marker shows where
- * the note is, and the note can be seen as a picture or the settings switched back.
+ * paragraph. When it doesn't (other text size, font or screen: another device), each group of
+ * strokes is drawn next to the letter it was written by (InkStroke.a), scaled with the text, so
+ * notes show on every device and survive settings changes. Only notes without anchors (written
+ * before anchors existed, until they're seen once with their own layout) fall back to a small
+ * [✎] marker, where the note can be seen as a picture or the settings switched back.
  *
  * A note is a highlight with an `ink` field (JSON, InkData), anchored to the words it covers,
  * so it syncs like one and older app versions show those words highlighted.
@@ -22,6 +25,16 @@ export interface InkStroke {
   w: number
   /** x, y, x, y, … in CSS px from the note's top left corner. */
   p: number[]
+  /**
+   * Where the stroke sits in the text, so it can follow its words when the text reflows (other
+   * screen, text size or font): [k, ax, ay, fs]. k = the anchor letter, counted in letters
+   * (not spaces) from the start of the note's words; ax, ay = that letter's top left corner in
+   * the note's coordinates when written; fs = its font size then (CSS px). Strokes written close
+   * together share one anchor, so a word written in the margin stays in one piece.
+   * A fifth value says the group was written in the margin: 1 right of the paragraph, -1 left
+   * of it; then ax is that edge of the paragraph instead, so the note stays in the margin.
+   */
+  a?: [number, number, number, number] | [number, number, number, number, number]
 }
 
 export interface InkData {
@@ -57,7 +70,10 @@ export function parseInk(raw: string | null | undefined): InkData | null {
     if (!v || typeof v.sig !== 'string' || !Array.isArray(v.s)) return null
     const s = v.s
       .filter((st): st is InkStroke => !!st && Array.isArray(st.p) && st.p.length >= 2)
-      .map((st) => ({ c: COLORS.includes(st.c) ? st.c : 'blue', w: typeof st.w === 'number' && st.w > 0 ? st.w : 2, p: st.p.map((n) => (Number.isFinite(n) ? n : 0)) }))
+      .map((st) => {
+        const a = Array.isArray(st.a) && (st.a.length === 4 || st.a.length === 5) && st.a.every((n) => typeof n === 'number' && Number.isFinite(n)) && st.a[3] > 0 ? (st.a.slice() as InkStroke['a']) : undefined
+        return { c: COLORS.includes(st.c) ? st.c : 'blue', w: typeof st.w === 'number' && st.w > 0 ? st.w : 2, p: st.p.map((n) => (Number.isFinite(n) ? n : 0)), ...(a ? { a } : {}) }
+      })
     if (!s.length) return null
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
     return { v: 1, sig: v.sig, ox: num(v.ox), oy: num(v.oy), w: Math.max(1, num(v.w)), h: Math.max(1, num(v.h)), s, ...(v.prefs && typeof v.prefs === 'object' ? { prefs: v.prefs } : {}) }
@@ -68,7 +84,152 @@ export function parseInk(raw: string | null | undefined): InkData | null {
 
 export function encodeInk(d: InkData): string {
   const r = (n: number) => Math.round(n * 10) / 10
-  return JSON.stringify({ ...d, ox: r(d.ox), oy: r(d.oy), w: r(d.w), h: r(d.h), s: d.s.map((st) => ({ c: st.c, w: r(st.w), p: st.p.map(r) })) })
+  return JSON.stringify({ ...d, ox: r(d.ox), oy: r(d.oy), w: r(d.w), h: r(d.h), s: d.s.map((st) => ({ c: st.c, w: r(st.w), p: st.p.map(r), ...(st.a ? { a: [Math.round(st.a[0]), r(st.a[1]), r(st.a[2]), r(st.a[3]), ...(st.a[4] ? [Math.sign(st.a[4])] : [])] } : {}) })) })
+}
+
+/** A letter of a note's words: its box, relative to the paragraph's top left corner, and font size (CSS px). */
+export interface LetterBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  fs: number
+}
+
+function bboxOf(pts: number[], dx = 0, dy = 0) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity
+  for (let i = 0; i < pts.length - 1; i += 2) {
+    x0 = Math.min(x0, pts[i] + dx)
+    x1 = Math.max(x1, pts[i] + dx)
+    y0 = Math.min(y0, pts[i + 1] + dy)
+    y1 = Math.max(y1, pts[i + 1] + dy)
+  }
+  return { x0, y0, x1, y1 }
+}
+
+/**
+ * Ties each stroke to a letter of the note's words (InkStroke.a). Strokes written close together
+ * (a word, a circle and its arrow) form one group and share the letter nearest the group's middle.
+ * `letters` are the note's letters (no spaces) in order, in the paragraph's coordinates, the
+ * same ones as the note's (ox, oy).
+ */
+export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: LetterBox[], edges?: { left: number; right: number }): InkStroke[] {
+  if (!letters.length) return d.s
+  const fsMid = letters[Math.floor(letters.length / 2)].fs || 16
+  const pad = fsMid * 0.6
+  const boxes = d.s.map((st) => bboxOf(st.p, d.ox, d.oy))
+  // Groups: strokes whose boxes (grown a little) touch
+  const parent = d.s.map((_, i) => i)
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i],
+        b = boxes[j]
+      if (a.x0 - pad <= b.x1 && b.x0 - pad <= a.x1 && a.y0 - pad <= b.y1 && b.y0 - pad <= a.y1) parent[find(i)] = find(j)
+    }
+  const groups = new Map<number, number[]>()
+  boxes.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]))
+  const out = d.s.map((st) => ({ ...st }))
+  for (const members of groups.values()) {
+    const x0 = Math.min(...members.map((i) => boxes[i].x0))
+    const x1 = Math.max(...members.map((i) => boxes[i].x1))
+    const y0 = Math.min(...members.map((i) => boxes[i].y0))
+    const y1 = Math.max(...members.map((i) => boxes[i].y1))
+    const cx = (x0 + x1) / 2,
+      cy = (y0 + y1) / 2
+    let best = 0,
+      bestD = Infinity
+    letters.forEach((l, k) => {
+      const dx = cx < l.x ? l.x - cx : cx > l.x + l.w ? cx - l.x - l.w : 0
+      const dy = cy < l.y ? l.y - cy : cy > l.y + l.h ? cy - l.y - l.h : 0
+      // Rows count more than columns: a note beside a line belongs to that line
+      const dist = Math.hypot(dx, dy * 2) + Math.hypot(cx - l.x - l.w / 2, cy - l.y - l.h / 2) * 0.001
+      if (dist < bestD) (bestD = dist), (best = k)
+    })
+    const l = letters[best]
+    // Wholly beside the paragraph: a margin note, kept in the margin
+    const side = edges && edges.right - edges.left > 40 ? (x0 >= edges.right - 2 ? 1 : x1 <= edges.left + 2 ? -1 : 0) : 0
+    const ax = side === 1 ? edges!.right : side === -1 ? edges!.left : l.x
+    for (const i of members) out[i].a = side ? [best, ax - d.ox, l.y - d.oy, l.fs || fsMid, side] : [best, ax - d.ox, l.y - d.oy, l.fs || fsMid]
+  }
+  return out
+}
+
+/**
+ * Where the strokes go in the text as it is laid out now: each group next to its letter, scaled
+ * by how much bigger or smaller the text is, and moved sideways to stay within `bounds` (in the
+ * paragraph's coordinates). Points come back in the paragraph's coordinates. Null when a stroke
+ * has no anchor or there are no letters.
+ */
+export function reflowStrokes(strokes: InkStroke[], letters: LetterBox[], bounds?: { left: number; right: number } | null, edges?: { left: number; right: number }): InkStroke[] | null {
+  if (!letters.length || !strokes.length || strokes.some((st) => !st.a)) return null
+  const placed = strokes.map((st) => {
+    const [k, ax, ay, fs, side = 0] = st.a!
+    const l = letters[Math.min(Math.max(0, Math.round(k)), letters.length - 1)]
+    const scale = Math.min(3, Math.max(0.33, (l.fs || fs) / fs))
+    // A margin note starts from the paragraph's edge now; others from their letter
+    const x = side === 1 && edges ? edges.right : side === -1 && edges ? edges.left : l.x
+    return { st: { ...st, w: st.w * scale, p: st.p.map((n, i) => (i % 2 ? l.y + (n - ay) * scale : x + (n - ax) * scale)) }, key: st.a!.join(','), side }
+  })
+  if (bounds && bounds.right > bounds.left) {
+    const groups = new Map<string, { g: InkStroke[]; side: number }>()
+    for (const { st, key, side } of placed) groups.set(key, { g: [...(groups.get(key)?.g ?? []), st], side })
+    for (const { g, side } of groups.values()) {
+      let x0 = Math.min(...g.map((st) => bboxOf(st.p).x0 - st.w))
+      let x1 = Math.max(...g.map((st) => bboxOf(st.p).x1 + st.w))
+      // A margin note in a narrow margin: shrink it to fit (down to half size) before it covers text
+      const room = side === 1 && edges ? bounds.right - edges.right : side === -1 && edges ? edges.left - bounds.left : 0
+      if (side && room > 0 && x1 - x0 > room) {
+        const f = Math.max(0.5, room / (x1 - x0))
+        const ox = side === 1 ? x0 : x1
+        const oy = Math.min(...g.map((st) => bboxOf(st.p).y0))
+        for (const st of g) {
+          st.w *= f
+          for (let i = 0; i < st.p.length; i += 2) {
+            st.p[i] = ox + (st.p[i] - ox) * f
+            st.p[i + 1] = oy + (st.p[i + 1] - oy) * f
+          }
+        }
+        x0 = Math.min(...g.map((st) => bboxOf(st.p).x0 - st.w))
+        x1 = Math.max(...g.map((st) => bboxOf(st.p).x1 + st.w))
+      }
+      const shift = x1 - x0 > bounds.right - bounds.left || x0 < bounds.left ? bounds.left - x0 : x1 > bounds.right ? bounds.right - x1 : 0
+      if (shift) for (const st of g) for (let i = 0; i < st.p.length; i += 2) st.p[i] += shift
+    }
+  }
+  return placed.map((x) => x.st)
+}
+
+/** The letters (not spaces) of a range, in order, as boxes relative to `origin` (the paragraph's first box). */
+export function letterBoxes(range: Range, origin: { left: number; top: number }): LetterBox[] {
+  const doc = range.startContainer.ownerDocument!
+  const view = doc.defaultView!
+  const root = range.commonAncestorContainer
+  const out: LetterBox[] = []
+  const walker = doc.createTreeWalker(root.nodeType === Node.TEXT_NODE ? root.parentNode! : root, NodeFilter.SHOW_TEXT)
+  const r = doc.createRange()
+  const fsOf = new Map<Element, number>()
+  for (let n = walker.nextNode() as Text | null; n && out.length < 4000; n = walker.nextNode() as Text | null) {
+    if (!range.intersectsNode(n)) continue
+    // Text inside our own drawings or markers isn't the page's
+    if (n.parentElement?.closest('.feeder-ink, .feeder-ink-mark, .feeder-sketch')) continue
+    const from = n === range.startContainer ? range.startOffset : 0
+    const to = n === range.endContainer ? range.endOffset : n.length
+    const el = n.parentElement
+    let fs = el ? fsOf.get(el) : 16
+    if (el && fs === undefined) fsOf.set(el, (fs = parseFloat(view.getComputedStyle(el).fontSize) || 16))
+    for (let i = from; i < to; i++) {
+      if (/\s/.test(n.data[i])) continue
+      r.setStart(n, i)
+      r.setEnd(n, i + 1)
+      const b = r.getClientRects()[0] ?? r.getBoundingClientRect()
+      out.push({ x: b.left - origin.left, y: b.top - origin.top, w: b.width, h: b.height, fs: fs ?? 16 })
+    }
+  }
+  return out
 }
 
 /** The paragraph-like element holding a node, below `root`. */
@@ -117,35 +278,96 @@ function injectInkStyles(doc: Document) {
   ;(doc.head ?? doc.documentElement).append(style)
 }
 
+/** Strokes as SVG paths. */
+function pathsOf(strokes: InkStroke[], dark: boolean) {
+  return strokes.map((st) => `<path d="${pathOf(st.p)}" stroke="${SKETCH_INK[st.c][dark ? 1 : 0]}" stroke-width="${st.w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`).join('')
+}
+
+/** An ink drawing on the page; `local` = its strokes in the drawing's own coordinates, when moved with the text. */
+type InkSvg = SVGSVGElement & { feederLocal?: InkStroke[] }
+
+/** Notes already given anchors on this page (so a repaint before the save lands doesn't save again). */
+const upgraded = new Set<string>()
+
 /**
  * Draws the notes on the page: ink where the paragraph's layout matches the one it was written
- * with, a [✎] marker at its words where it doesn't. Adds no text, so text offsets stay the same.
- * Returns which notes show as ink.
+ * with; moved along with its words (InkStroke.a) where it doesn't; a [✎] marker at its words for
+ * an old note without anchors. Adds no text, so text offsets stay the same. Returns which notes
+ * show as ink. `onUpgrade` gets anchors worked out for an old note seen with its own layout.
  */
-export function paintInk(doc: Document, root: Element, inks: PageInk[]): Set<string> {
+export function paintInk(doc: Document, root: Element, inks: PageInk[], onUpgrade?: (id: string, data: InkData) => void): Set<string> {
   removeInk(root)
   const shown = new Set<string>()
   if (!inks.length) return shown
   injectInkStyles(doc)
   const dark = isDarkPage(doc)
+  const view = doc.defaultView!
   // Work out every place first: adding markers splits text nodes (the ranges follow along)
   const plan = inks
     .filter((k) => k.range)
     .map((k) => {
       const block = blockOf(k.range!.startContainer, root)
-      return { k, block, match: layoutSig(block) === k.data.sig }
+      const first = block.getClientRects()[0] ?? block.getBoundingClientRect()
+      const match = layoutSig(block) === k.data.sig
+      const letters = letterBoxes(k.range!, first)
+      let placed: InkStroke[] | null = null
+      if (match) {
+        if (onUpgrade && k.data.s.some((st) => !st.a) && letters.length) {
+          const key = `${k.id}:${k.data.s.length}`
+          if (!upgraded.has(key)) {
+            upgraded.add(key)
+            onUpgrade(k.id, { ...k.data, s: anchorStrokes(k.data, letters, { left: 0, right: first.width }) })
+          }
+        }
+      } else if (letters.length) {
+        // Keep it within the text column: the page's width, or the column a paginated book shows
+        const rr = root.getBoundingClientRect()
+        let b = { left: rr.left, right: rr.right }
+        if (rr.width > first.width * 1.6) {
+          const lx = first.left + letters[0].x
+          const frag = [...block.getClientRects()].find((f) => lx >= f.left - 1 && lx <= f.right + 1) ?? first
+          b = { left: frag.left, right: frag.right }
+        }
+        placed = reflowStrokes(k.data.s, letters, { left: b.left - first.left, right: b.right - first.left }, { left: 0, right: first.width })
+      }
+      return { k, block, match, placed, first }
     })
-  for (const { k, block, match } of plan) {
-    if (match) {
-      const view = doc.defaultView!
-      if (view.getComputedStyle(block).position === 'static') (block as HTMLElement).style.position = 'relative'
-      const svg = doc.createElementNS(SVG_NS, 'svg')
+  const blockAt = (block: Element) => {
+    if (view.getComputedStyle(block).position === 'static') (block as HTMLElement).style.position = 'relative'
+  }
+  for (const { k, block, match, placed } of plan) {
+    if (match || placed) {
+      blockAt(block)
+      const svg = doc.createElementNS(SVG_NS, 'svg') as InkSvg
       svg.setAttribute('class', 'feeder-ink')
       svg.setAttribute('data-ink', k.id)
       svg.setAttribute('aria-hidden', 'true')
-      svg.setAttribute('style', `left:${k.data.ox}px;top:${k.data.oy}px;width:${k.data.w}px;height:${k.data.h}px`)
-      svg.setAttribute('viewBox', `0 0 ${k.data.w} ${k.data.h}`)
-      svg.innerHTML = k.data.s.map((st) => `<path d="${pathOf(st.p)}" stroke="${SKETCH_INK[st.c][dark ? 1 : 0]}" stroke-width="${st.w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`).join('')
+      if (match) {
+        svg.setAttribute('style', `left:${k.data.ox}px;top:${k.data.oy}px;width:${k.data.w}px;height:${k.data.h}px`)
+        svg.setAttribute('viewBox', `0 0 ${k.data.w} ${k.data.h}`)
+        svg.innerHTML = pathsOf(k.data.s, dark)
+      } else {
+        // Moved with its words: the drawing's box is where the strokes landed
+        let x0 = Infinity,
+          y0 = Infinity,
+          x1 = -Infinity,
+          y1 = -Infinity
+        for (const st of placed!) {
+          const b = bboxOf(st.p)
+          x0 = Math.min(x0, b.x0 - st.w)
+          y0 = Math.min(y0, b.y0 - st.w)
+          x1 = Math.max(x1, b.x1 + st.w)
+          y1 = Math.max(y1, b.y1 + st.w)
+        }
+        const local = placed!.map((st) => ({ ...st, p: st.p.map((n, i) => (i % 2 ? n - y0 : n - x0)) }))
+        const w = Math.max(1, x1 - x0),
+          h = Math.max(1, y1 - y0)
+        svg.setAttribute('style', `left:${x0}px;top:${y0}px;width:${w}px;height:${h}px`)
+        svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
+        svg.setAttribute('data-reflowed', '')
+        svg.innerHTML = pathsOf(local, dark)
+        svg.feederLocal = local
+      }
       block.append(svg)
       shown.add(k.id)
     } else {
@@ -300,6 +522,8 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
       s: strokes.map((st) => ({ ...st, p: st.p.map((n, i) => (i % 2 ? n - minY : n - minX)) })),
       ...(o.prefs?.() ? { prefs: o.prefs() } : {}),
     }
+    // Tie the strokes to the words, so the note follows them on other screens and settings
+    data.s = anchorStrokes(data, letterBoxes(range, first), { left: 0, right: first.width })
     o.onNote(range, data)
   }
 
@@ -310,7 +534,7 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     pending = pending.filter((st) => !near(st.p, x, y, 10 + st.w))
     if (pending.length !== before) drawLive()
     const shown = o.shown()
-    doc.querySelectorAll<SVGSVGElement>('.feeder-ink').forEach((svg) => {
+    doc.querySelectorAll<InkSvg>('.feeder-ink').forEach((svg) => {
       const id = svg.getAttribute('data-ink')!
       const d = shown.get(id)
       if (!d) return
@@ -318,14 +542,20 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
       const lx = e.clientX - r.left
       const ly = e.clientY - r.top
       if (lx < -12 || ly < -12 || lx > r.width + 12 || ly > r.height + 12) return
-      const left = d.s.filter((st) => !near(st.p, lx, ly, 10 + st.w))
-      if (left.length !== d.s.length) {
-        const next = left.length ? { ...d, s: left } : null
-        shown.set(id, next ?? d)
-        if (!next) svg.remove()
-        else svg.innerHTML = left.map((st) => `<path d="${pathOf(st.p)}" stroke="${SKETCH_INK[st.c][isDarkPage(doc) ? 1 : 0]}" stroke-width="${st.w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`).join('')
-        o.onErase(id, next)
+      // A drawing moved with its words has its own coordinates; same strokes, same order
+      const local = svg.feederLocal && svg.feederLocal.length === d.s.length ? svg.feederLocal : d.s
+      const keep = local.map((st) => !near(st.p, lx, ly, 10 + st.w))
+      if (keep.every(Boolean)) return
+      const left = d.s.filter((_, i) => keep[i])
+      const next = left.length ? { ...d, s: left } : null
+      shown.set(id, next ?? d)
+      if (!next) svg.remove()
+      else {
+        const shownNow = local.filter((_, i) => keep[i])
+        if (svg.feederLocal) svg.feederLocal = shownNow
+        svg.innerHTML = pathsOf(shownNow, isDarkPage(doc))
       }
+      o.onErase(id, next)
     })
   }
 

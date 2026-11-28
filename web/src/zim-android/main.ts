@@ -52,7 +52,7 @@ if (!w.feederZim && document.body) {
       const at = locateRange(full, m)
       inks.push({ id: m.id, data, range: at ? rangeAt(body, at[0], at[1]) : null })
     }
-    const shown = paintInk(document, body, inks)
+    const shown = paintInk(document, body, inks, (id, d) => bridge.onInkErase(id, encodeInk(d)))
     inkShown = new Map(inks.filter((k) => shown.has(k.id)).map((k) => [k.id, k.data]))
   }
   attachInkCapture(document, {

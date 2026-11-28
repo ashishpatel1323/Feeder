@@ -28,9 +28,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.isSpecified
 import com.nononsenseapps.feeder.model.highlights.Highlight
 import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.model.highlights.InkData
+import com.nononsenseapps.feeder.model.highlights.InkReflow
 import com.nononsenseapps.feeder.model.highlights.SketchStroke
 import com.nononsenseapps.feeder.model.highlights.sketchInk
 import com.nononsenseapps.feeder.model.html.LinearText
@@ -43,8 +45,10 @@ import kotlin.math.hypot
 /**
  * Handwriting on the article page (Kobo style), the reader side. Each paragraph tells where it is
  * and how it is laid out ([register]); a note keeps the layout signature of the paragraph it was
- * written on and is drawn back only while that paragraph is laid out the same way (width, text
- * size, line height, font, text). Otherwise a [✎] marker shows where it is. Units are dp.
+ * written on and is drawn back exactly while that paragraph is laid out the same way (width, text
+ * size, line height, font, text). Otherwise each group of strokes is drawn by the letter it was
+ * written next to, scaled with the text ([InkReflow]), so notes from other devices and other
+ * settings still show. Only old notes without anchors fall back to a [✎] marker. Units are dp.
  */
 class ArticleInk(
     val pen: PenState,
@@ -62,8 +66,11 @@ class ArticleInk(
     /** The paragraphs on screen, by identity. */
     val paras = IdentityHashMap<LinearText, Para>()
 
-    /** The notes drawn as ink now, with their paragraph: to erase from. */
-    val shown = HashMap<String, Pair<LinearText, InkData>>()
+    /** The notes drawn as ink now, with their paragraph and strokes as drawn: to erase from. */
+    val shown = HashMap<String, ShownInk>()
+
+    /** Old notes already given anchors (so a redraw before the save lands doesn't save again). */
+    val upgraded = HashSet<String>()
 
     fun register(
         text: LinearText,
@@ -80,6 +87,29 @@ class ArticleInk(
 
 @Suppress("ktlint:compose:compositionlocal-allowlist")
 val LocalArticleInk = compositionLocalOf<ArticleInk?> { null }
+
+/** A note on screen: its paragraph, data, and strokes as drawn (paragraph dp, same order as data.strokes). */
+class ShownInk(
+    val text: LinearText,
+    val data: InkData,
+    val placed: List<FloatArray>,
+)
+
+/** The letters (not spaces) of [start] until [end] in a paragraph's layout, as dp boxes. */
+fun letterBoxes(
+    layout: TextLayoutResult,
+    start: Int,
+    end: Int,
+    density: Float,
+): List<InkReflow.LetterBox> {
+    val text = layout.layoutInput.text
+    val style = layout.layoutInput.style
+    val fs = if (style.fontSize.isSpecified) with(layout.layoutInput.density) { style.fontSize.toPx() } / density else 16f
+    return InkReflow.letterIndexes(text, start, end).take(4000).map { i ->
+        val b = layout.getBoundingBox(i)
+        InkReflow.LetterBox(b.left / density, b.top / density, b.width / density, b.height / density, fs)
+    }
+}
 
 /** A note anchored in one paragraph: its id, drawing and the characters it covers there. */
 data class ParagraphInk(
@@ -105,8 +135,18 @@ fun paragraphSig(
         style.fontFamily?.toString() ?: "default",
         fontName,
         layout.layoutInput.text.length,
+        // The system font size scales sp: the size on screen, and how the lines wrap
+        Math.round(if (style.fontSize.isSpecified) with(layout.layoutInput.density) { style.fontSize.toPx() } / density else 0f),
+        layout.lineCount,
     ).joinToString("|")
 }
+
+/** A note's layout is this paragraph's; notes written before the size and line count were in the signature compare the rest. */
+fun sameLayout(
+    noteSig: String,
+    sig: String,
+    anchored: Boolean = false,
+): Boolean = noteSig == sig || (!anchored && noteSig.count { it == '|' } == 5 && sig.startsWith("$noteSig|"))
 
 internal fun DrawScope.drawInkStrokes(
     strokes: List<SketchStroke>,
@@ -207,7 +247,7 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                 s = layout.getWordBoundary(s.coerceIn(0, maxOf(0, len - 1))).start.coerceAtMost(s)
                 e = layout.getWordBoundary((e - 1).coerceIn(0, maxOf(0, len - 1))).end.coerceAtLeast(e)
                 val paragraphs = LocalParagraphIndex.of(ink, text)
-                val data =
+                val note =
                     InkData(
                         sig = para.sig,
                         ox = local.x / density,
@@ -216,26 +256,28 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                         h = (maxY - minY) / density,
                         strokes = strokes.map { st -> st.copy(w = st.w / density, p = FloatArray(st.p.size) { i -> (if (i % 2 == 0) st.p[i] - minX else st.p[i] - minY) / density }) },
                     )
+                // Tie the strokes to the words, so the note follows them on other screens and settings
+                val data = note.copy(strokes = InkReflow.anchorStrokes(note.ox, note.oy, note.strokes, letterBoxes(layout, s, e, density), InkReflow.Span(0f, rect.width / density)))
                 ink.onNote(paragraphs, s, e, data)
             }
 
             fun eraseAt(point: Offset, density: Float) {
                 pending.removeAll { st -> near(st.p, point.x, point.y, 10f * density + st.w) }
                 val box = container[0] ?: return
-                for ((id, pair) in ink.shown.toList()) {
-                    val (text, data) = pair
-                    val c = ink.paras[text]?.coords ?: continue
+                for ((id, sh) in ink.shown.toList()) {
+                    val data = sh.data
+                    val c = ink.paras[sh.text]?.coords ?: continue
                     if (!c.isAttached) continue
                     val origin = box.localPositionOf(c, Offset.Zero)
-                    val x = (point.x - origin.x) / density - data.ox
-                    val y = (point.y - origin.y) / density - data.oy
-                    if (x < -12 || y < -12 || x > data.w + 12 || y > data.h + 12) continue
-                    val left = data.strokes.filterNot { near(it.p, x, y, 10f + it.w) }
-                    if (left.size != data.strokes.size) {
-                        val next = if (left.isEmpty()) null else data.copy(strokes = left)
-                        if (next == null) ink.shown.remove(id) else ink.shown[id] = text to next
-                        ink.onErase(id, next)
-                    }
+                    // Paragraph dp; the strokes as drawn (moved with the text or not)
+                    val x = (point.x - origin.x) / density
+                    val y = (point.y - origin.y) / density
+                    val keep = data.strokes.mapIndexed { i, st -> sh.placed.getOrNull(i)?.let { !near(it, x, y, 10f + st.w) } ?: true }
+                    if (keep.all { it }) continue
+                    val left = data.strokes.filterIndexed { i, _ -> keep[i] }
+                    val next = if (left.isEmpty()) null else data.copy(strokes = left)
+                    if (next == null) ink.shown.remove(id) else ink.shown[id] = ShownInk(sh.text, next, sh.placed.filterIndexed { i, _ -> keep.getOrElse(i) { true } })
+                    ink.onErase(id, next)
                 }
             }
 
@@ -345,32 +387,54 @@ private fun near(
 /** Pen color for a new note, as a highlight color. */
 fun PenState.noteColor(): HighlightColor = color
 
-/** Draws a paragraph's notes: ink where its layout matches, a [✎] marker where it doesn't. */
+/**
+ * Draws a paragraph's notes: exactly where its layout matches, moved along with their words where
+ * it doesn't ([InkReflow]), a [✎] marker for an old note without anchors. [shown] gets the
+ * strokes as drawn (paragraph dp) or null for a marker; [upgrade] gets anchors worked out for an
+ * old note seen with its own layout.
+ */
 internal fun DrawScope.drawParagraphInks(
     inks: List<ParagraphInk>,
     sig: String,
     layout: TextLayoutResult?,
     dark: Boolean,
     markerColor: Color,
-    shown: (ParagraphInk, Boolean) -> Unit,
+    upgrade: (ParagraphInk, InkData) -> Unit = { _, _ -> },
+    shown: (ParagraphInk, List<FloatArray>?) -> Unit,
 ) {
+    val widthDp = size.width / density
     for (k in inks) {
-        if (k.data.sig == sig) {
+        val end = k.range.last + 1
+        if (sameLayout(k.data.sig, sig, k.data.strokes.all { it.a != null })) {
             translate(k.data.ox * density, k.data.oy * density) { drawInkStrokes(k.data.strokes, dark, density) }
-            shown(k, true)
-        } else {
-            shown(k, false)
-            val l = layout ?: continue
-            val at = k.range.first.coerceIn(0, maxOf(0, l.layoutInput.text.length - 1))
-            val box = l.getBoundingBox(at)
-            markerRect(box, density).let { r ->
-                drawRoundRect(markerColor, topLeft = r.topLeft, size = r.size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3 * density), style = Stroke(1.5f * density))
-                // A small pen: a slanted line with a tip
-                val p = Path()
-                p.moveTo(r.left + r.width * 0.3f, r.bottom - r.height * 0.25f)
-                p.lineTo(r.right - r.width * 0.25f, r.top + r.height * 0.25f)
-                drawPath(p, markerColor, style = Stroke(2f * density, cap = StrokeCap.Round))
+            shown(k, k.data.strokes.map { st -> FloatArray(st.p.size) { i -> st.p[i] + if (i % 2 == 0) k.data.ox else k.data.oy } })
+            if (layout != null && k.data.strokes.any { it.a == null }) {
+                val letters = letterBoxes(layout, k.range.first, end, density)
+                if (letters.isNotEmpty()) upgrade(k, k.data.copy(strokes = InkReflow.anchorStrokes(k.data.ox, k.data.oy, k.data.strokes, letters, InkReflow.Span(0f, widthDp))))
             }
+            continue
+        }
+        val placed =
+            layout?.let { l ->
+                // A little past the paragraph, into the screen's side padding
+                InkReflow.reflowStrokes(k.data.strokes, letterBoxes(l, k.range.first, end, density), InkReflow.Span(-12f, widthDp + 12f), InkReflow.Span(0f, widthDp))
+            }
+        if (placed != null) {
+            drawInkStrokes(placed, dark, density)
+            shown(k, placed.map { it.p })
+            continue
+        }
+        shown(k, null)
+        val l = layout ?: continue
+        val at = k.range.first.coerceIn(0, maxOf(0, l.layoutInput.text.length - 1))
+        val box = l.getBoundingBox(at)
+        markerRect(box, density).let { r ->
+            drawRoundRect(markerColor, topLeft = r.topLeft, size = r.size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3 * density), style = Stroke(1.5f * density))
+            // A small pen: a slanted line with a tip
+            val p = Path()
+            p.moveTo(r.left + r.width * 0.3f, r.bottom - r.height * 0.25f)
+            p.lineTo(r.right - r.width * 0.25f, r.top + r.height * 0.25f)
+            drawPath(p, markerColor, style = Stroke(2f * density, cap = StrokeCap.Round))
         }
     }
 }
