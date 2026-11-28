@@ -2,7 +2,6 @@ package com.nononsenseapps.feeder.ui.compose.highlights
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
@@ -26,6 +25,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.db.room.Sync2Dao
@@ -161,10 +161,26 @@ fun ArticleHighlightsHost(
                     val anchor = currentUser.locator?.anchorIn(paragraph, start, end)
                     if (a != null && anchor != null) {
                         val prefs = mapOf("textScale" to kotlinx.serialization.json.JsonPrimitive(currentTextScale.value))
-                        store.add(newHighlight(a, anchor, pen.color, "").copy(ink = com.nononsenseapps.feeder.model.highlights.InkCodec.encode(data.copy(prefs = prefs))))
+                        store.add(
+                            newHighlight(a, anchor, pen.color, "").copy(
+                                ink =
+                                    com.nononsenseapps.feeder.model.highlights.InkCodec
+                                        .encode(data.copy(prefs = prefs)),
+                            ),
+                        )
                     }
                 },
-                onErase = { id, data -> if (data == null) store.delete(id) else store.updateInk(id, com.nononsenseapps.feeder.model.highlights.InkCodec.encode(data)) },
+                onErase = { id, data ->
+                    if (data == null) {
+                        store.delete(id)
+                    } else {
+                        store.updateInk(
+                            id,
+                            com.nononsenseapps.feeder.model.highlights.InkCodec
+                                .encode(data),
+                        )
+                    }
+                },
                 onMark = { inkOpen = it },
             )
         }
@@ -180,7 +196,7 @@ fun ArticleHighlightsHost(
                     },
                 )
             }
-            if (pen.drawAll) {
+            if (pen.barVisible) {
                 PenBar(
                     pen = pen,
                     onDone = { pen.drawAll = false },
@@ -195,7 +211,16 @@ fun ArticleHighlightsHost(
         if (h == null) {
             inkOpen = null
         } else {
-            val was = remember(h.ink) { com.nononsenseapps.feeder.model.highlights.InkCodec.parse(h.ink)?.prefs?.get("textScale")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull() } }
+            val was =
+                remember(
+                    h.ink,
+                ) {
+                    com.nononsenseapps.feeder.model.highlights.InkCodec
+                        .parse(h.ink)
+                        ?.prefs
+                        ?.get("textScale")
+                        ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull() }
+                }
             InkPreviewDialog(
                 note = h,
                 canSwitch = was != null && was != textScale,

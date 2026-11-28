@@ -42,9 +42,6 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Draw
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.booleanOrNull
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
@@ -58,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -107,11 +105,12 @@ import com.nononsenseapps.feeder.model.history.HistoryWhere
 import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
-import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
-import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
 import com.nononsenseapps.feeder.ui.compose.highlights.InkPreviewDialog
+import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
+import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
 import com.nononsenseapps.feeder.ui.compose.highlights.VolumeKeysTurnPages
+import com.nononsenseapps.feeder.ui.compose.highlights.barVisible
+import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
 import com.nononsenseapps.feeder.ui.compose.history.HistoryGraphCard
 import com.nononsenseapps.feeder.ui.compose.history.historyItems
 import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
@@ -128,8 +127,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -631,7 +632,7 @@ fun EbookReaderScreen(
         },
         bottomBar = {
             Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                if (pen.drawAll) {
+                if (pen.barVisible) {
                     Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                         PenBar(pen = pen, onDone = { pen.drawAll = false })
                     }
@@ -859,7 +860,13 @@ fun EbookReaderScreen(
         if (h == null) {
             inkOpen = null
         } else {
-            val was = remember(h.ink) { com.nononsenseapps.feeder.model.highlights.InkCodec.parse(h.ink)?.prefs.orEmpty() }
+            val was =
+                remember(h.ink) {
+                    com.nononsenseapps.feeder.model.highlights.InkCodec
+                        .parse(h.ink)
+                        ?.prefs
+                        .orEmpty()
+                }
             val wasSize = was["fontSize"]?.jsonPrimitive?.intOrNull
             val wasLine = was["lineHeight"]?.jsonPrimitive?.doubleOrNull
             val wasFont = was["publisherFont"]?.jsonPrimitive?.booleanOrNull
