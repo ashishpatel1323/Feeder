@@ -5,4 +5,26 @@
   <string name="shelf_jump_back_in">Jump back in</string>
   <string name="shelf_show_all">Show all</string>
   <string name="shelves_empty">Things you open, and your playlists, show up here.</string>
+  <string name="home_continue">Continue</string>
+  <string name="home_all_books">All books</string>
+  <string name="home_playlists">Playlists</string>
+  <string name="home_manage_playlists">Manage</string>
+  <string name="home_continue_empty">Audiobooks, ebooks and ZIM sites you\'re partway through show up here. Start one from Books, or mark it Current there.</string>
+  <string name="home_filter_all">All %1$d</string>
+  <string name="home_filter_audiobooks">Audiobooks %1$d</string>
+  <string name="home_filter_ebooks">Ebooks %1$d</string>
+  <string name="home_filter_zim">ZIM %1$d</string>
+  <string name="home_kind_audiobook">Audio</string>
+  <string name="home_kind_ebook">Ebook</string>
+  <string name="home_kind_zim">ZIM</string>
+  <string name="home_left">%1$d left</string>
+  <string name="home_new">%1$d new</string>
+  <string name="home_caught_up">All caught up</string>
+  <string name="home_play">Play %1$s</string>
+  <string name="home_pause">Pause %1$s</string>
+  <string name="home_read_aloud">Read %1$s aloud</string>
+  <string name="home_open">Open %1$s</string>
+  <string name="home_more">More for %1$s</string>
+  <string name="home_spark_minutes">Last 14 days: %1$d minutes</string>
+  <string name="home_spark_pages">Last 14 days: %1$d pages</string>
 </resources>

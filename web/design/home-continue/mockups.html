@@ -1,0 +1,199 @@
+<title>Feeder Home redesign</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: three phone frames side by side (stack on narrow), notes under each */
+:root{--bg:#fbfdf9;--surface:#fff;--s2:#eef4ee;--s3:#e1ebe2;--text:#191c1a;--t2:#4f5a52;--t3:#6b766f;--accent:#1f7a4d;--ink:#fff;--soft:#cdeedb;--page:#f1f3ef;--line:#d8e0da;
+--f:"Inter",system-ui,-apple-system,Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d110f;--surface:#151a17;--s2:#1d231f;--s3:#28302b;--text:#f0f4f1;--t2:#b6c0ba;--t3:#8d9892;--accent:#5bd08f;--ink:#062614;--soft:#1d3a2a;--page:#080b09;--line:#2c3530;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d110f;--surface:#151a17;--s2:#1d231f;--s3:#28302b;--text:#f0f4f1;--t2:#b6c0ba;--t3:#8d9892;--accent:#5bd08f;--ink:#062614;--soft:#1d3a2a;--page:#080b09;--line:#2c3530;color-scheme:dark}
+body{background:var(--page);color:var(--text);font-family:var(--f);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 48px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+h1{font-size:1.6rem;margin:0;text-wrap:balance}
+.lede{color:var(--t2);max-width:70ch;margin:0;line-height:1.5}
+.lede b{color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:24px;align-items:start}
+.opt{display:flex;flex-direction:column;gap:12px;min-width:0}
+.opt h2{margin:0;font-size:1.05rem;display:flex;gap:8px;align-items:center}
+.tag{font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;background:var(--soft);color:var(--accent);padding:3px 8px;border-radius:99px}
+.phone{background:var(--bg);border:1px solid var(--line);border-radius:28px;overflow:hidden;max-width:360px;width:100%;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.status{height:22px}
+.top{display:flex;align-items:center;padding:4px 16px 8px;gap:8px}
+.top h3{margin:0;font-size:1.35rem;font-weight:600;flex:1}
+.ib{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--t2)}
+.ib svg{width:22px;height:22px}
+.sec{padding:6px 16px 4px;display:flex;align-items:center;gap:8px}
+.sec h4{margin:0;font-size:1rem;font-weight:600;flex:1}
+.link{font-size:.8rem;color:var(--accent);font-weight:600}
+.chips{display:flex;gap:6px;padding:4px 16px 8px;flex-wrap:wrap}
+.chip{font-size:.75rem;padding:5px 11px;border-radius:8px;border:1px solid var(--line);color:var(--t2)}
+.chip.on{background:var(--soft);border-color:transparent;color:var(--text);font-weight:600}
+.row{display:flex;align-items:center;gap:12px;padding:8px 16px}
+.cv{width:46px;height:46px;border-radius:8px;flex:none;display:grid;place-items:center;font-size:.6rem;font-weight:700;color:#fff;text-align:center;line-height:1.1;padding:3px}
+.cv.tall{height:62px;width:44px;border-radius:4px}
+.meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.tt{font-size:.88rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:.74rem;color:var(--t3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kind{display:inline-block;font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--t3);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-right:4px}
+.spark{display:flex;align-items:flex-end;gap:2px;height:22px;flex:none}
+.spark i{width:3px;background:var(--accent);border-radius:1px;opacity:.85}
+.spark i.z{background:var(--s3);height:2px!important;opacity:1}
+.spark i.now{opacity:1;outline:1px solid var(--accent);outline-offset:1px}
+.play{width:38px;height:38px;border-radius:50%;background:var(--accent);color:var(--ink);display:grid;place-items:center;flex:none}
+.play svg{width:18px;height:18px}
+.more{width:28px;height:38px;display:grid;place-items:center;color:var(--t3);flex:none}
+.prog{height:3px;border-radius:2px;background:var(--s3);overflow:hidden}
+.prog b{display:block;height:100%;background:var(--accent)}
+.new{color:var(--accent);font-weight:600}
+.div{height:1px;background:var(--line);margin:8px 16px}
+.nav{display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:8px 0 12px;margin-top:10px;font-size:.66rem;color:var(--t3)}
+.nav span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.nav span.on{color:var(--text);font-weight:600}
+.nav i{width:52px;height:24px;border-radius:12px;display:block;background:transparent}
+.nav span.on i{background:var(--soft)}
+/* B */
+.shelf{display:flex;gap:12px;overflow-x:auto;padding:4px 16px 10px;scrollbar-width:none}
+.card{width:118px;flex:none;display:flex;flex-direction:column;gap:5px}
+.card .art{position:relative;height:118px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:.72rem;text-align:center;padding:8px}
+.card .art.book{height:160px;border-radius:6px}
+.card .fab{position:absolute;right:6px;bottom:6px;width:32px;height:32px}
+.card .fab svg{width:15px;height:15px}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:4px 16px 8px}
+.ptile{background:var(--s2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;position:relative}
+.ptile .em{font-size:1.3rem}
+.ptile .fab{position:absolute;right:8px;top:8px;width:32px;height:32px}
+/* C */
+.hero{margin:4px 16px 8px;background:var(--s2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.hero .head{display:flex;gap:12px;align-items:center}
+.bars{display:flex;align-items:flex-end;gap:4px;height:46px}
+.bars i{flex:1;background:var(--accent);border-radius:2px;opacity:.85}
+.bars i.z{background:var(--s3);height:3px!important}
+.axis{display:flex;justify-content:space-between;font-size:.62rem;color:var(--t3)}
+.stats{display:flex;gap:14px;font-size:.74rem;color:var(--t2);font-variant-numeric:tabular-nums}
+.stats b{color:var(--text)}
+.bigplay{display:flex;align-items:center;justify-content:center;gap:6px;background:var(--accent);color:var(--ink);border-radius:99px;padding:9px;font-weight:600;font-size:.85rem}
+.bigplay svg{width:16px;height:16px}
+.exp{background:var(--s2);margin:2px 8px;border-radius:12px;padding-bottom:10px}
+.btns{display:flex;gap:8px;padding:2px 16px 0 74px;flex-wrap:wrap}
+.btn{font-size:.75rem;font-weight:600;padding:7px 12px;border-radius:99px;border:1px solid var(--line);color:var(--text);background:var(--surface)}
+.btn.p{background:var(--accent);color:var(--ink);border-color:transparent}
+.notes{margin:0;padding-left:18px;color:var(--t2);font-size:.86rem;line-height:1.5;display:flex;flex-direction:column;gap:4px}
+.notes b{color:var(--text)}
+.qs{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 20px;display:flex;flex-direction:column;gap:8px}
+.qs h2{margin:0;font-size:1.05rem}
+.qs ul{margin:0;padding-left:18px;color:var(--t2);line-height:1.55;font-size:.9rem}
+.qs b{color:var(--text)}
+.c1{background:#7a4b2a}.c2{background:#2b4a6b}.c3{background:#5a5f2e}.c4{background:#3d3d3d}.c5{background:#6b2b4a}.c6{background:#2e6b5a}
+</style>
+
+<div class="wrap">
+<h1>Feeder Home: Books and Playlists</h1>
+<p class="lede">Three ways to lay out the new Home. All three show <b>only books you're partway through</b> (audiobooks, ebooks, ZIM sites) with a 14-day sparkline built from the same History data as the History graph, then your <b>playlists with what's left</b>. Same layout on Android and web; web just gets a wider column. Titles and numbers below are examples.</p>
+
+<div class="grid">
+
+<!-- A -->
+<section class="opt">
+<h2>A · Compact rows <span class="tag">Recommended</span></h2>
+<div class="phone">
+<div class="status"></div>
+<div class="top"><h3>Home</h3><span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg></span></div>
+<div class="sec"><h4>Continue</h4></div>
+<div class="chips"><span class="chip on">All 5</span><span class="chip">Audiobooks 2</span><span class="chip">Ebooks 2</span><span class="chip">ZIM 1</span></div>
+<div class="row"><div class="cv c1">Never Finished</div><div class="meta"><div class="tt">Never Finished</div><div class="sub"><span class="kind">Audio</span>Ch 7 of 22 · 6 h 10 m left</div></div><div class="spark"><i style="height:6px"></i><i class="z"></i><i style="height:14px"></i><i style="height:18px"></i><i class="z"></i><i class="z"></i><i style="height:9px"></i><i style="height:20px"></i><i style="height:12px"></i><i class="z"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:10px"></i><i class="now" style="height:14px"></i></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>
+<div class="row"><div class="cv c2">Thinking Fast</div><div class="meta"><div class="tt">Thinking, Fast and Slow</div><div class="sub"><span class="kind">Audio</span>Ch 3 of 38 · 18 h left</div></div><div class="spark"><i class="z"></i><i class="z"></i><i class="z"></i><i style="height:8px"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i style="height:12px"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z now"></i></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>
+<div class="row"><div class="cv tall c3">NVC</div><div class="meta"><div class="tt">Nonviolent Communication</div><div class="sub"><span class="kind">Ebook</span>p. 41 of 220 · ~9 days at this pace</div></div><div class="spark"><i style="height:10px"></i><i style="height:12px"></i><i class="z"></i><i style="height:8px"></i><i style="height:16px"></i><i class="z"></i><i class="z"></i><i style="height:6px"></i><i style="height:11px"></i><i style="height:14px"></i><i class="z"></i><i style="height:9px"></i><i style="height:18px"></i><i class="now" style="height:6px"></i></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h7v12H4zM13 6h7v12h-7z" opacity=".9"/></svg></span></div>
+<div class="row"><div class="cv c4">WikiMed</div><div class="meta"><div class="tt">WikiMed (ZIM)</div><div class="sub"><span class="kind">ZIM</span>34 pages this week</div></div><div class="spark"><i class="z"></i><i style="height:5px"></i><i class="z"></i><i class="z"></i><i style="height:15px"></i><i style="height:7px"></i><i class="z"></i><i class="z"></i><i class="z"></i><i style="height:4px"></i><i style="height:21px"></i><i class="z"></i><i class="z"></i><i class="now" style="height:9px"></i></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h7v12H4zM13 6h7v12h-7z" opacity=".9"/></svg></span></div>
+<div class="div"></div>
+<div class="sec"><h4>Playlists</h4><span class="link">Manage</span></div>
+<div class="row"><div class="cv c6" style="font-size:1.2rem">🚗</div><div class="meta"><div class="tt">Morning drive</div><div class="sub">28 left · <span class="new">6 new</span> · 1 h 52 m</div></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="more">⋮</span></div>
+<div class="row"><div class="cv c5" style="font-size:1.2rem">🎙</div><div class="meta"><div class="tt">New podcast episodes</div><div class="sub">101 left · <span class="new">12 new</span> · 12 h 34 m</div></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="more">⋮</span></div>
+<div class="row"><div class="cv c2" style="font-size:1.2rem">⚡</div><div class="meta"><div class="tt">daily : zeta + news</div><div class="sub">35 left · <span class="new">4 new</span> · brief ready</div></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="more">⋮</span></div>
+<div class="nav"><span class="on"><i></i>Home</span><span><i></i>Feeds</span><span><i></i>Library</span><span><i></i>Search</span></div>
+</div>
+<ul class="notes">
+<li>One row per book: cover, kind, where you are, 14 bars (today outlined), one <b>Play / Open</b> button.</li>
+<li>Kind chips appear only when more than one kind is in progress.</li>
+<li>Playlists keep <b>one Play button</b>. Morning brief and Get next 20 ready offline sit in ⋮ (the same items the playlist page has).</li>
+<li>Fits about 4 books + 3 playlists on one phone screen. Works in Paper (no colour needed).</li>
+</ul>
+</section>
+
+<!-- B -->
+<section class="opt">
+<h2>B · Cover shelves</h2>
+<div class="phone">
+<div class="status"></div>
+<div class="top"><h3>Home</h3><span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/></svg></span></div>
+<div class="sec"><h4>Audiobooks</h4><span class="link">All</span></div>
+<div class="shelf">
+<div class="card"><div class="art c1">Never Finished<span class="play fab"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div><div class="prog"><b style="width:31%"></b></div><div class="tt">Never Finished</div><div class="spark"><i style="height:6px"></i><i class="z"></i><i style="height:14px"></i><i style="height:18px"></i><i class="z"></i><i class="z"></i><i style="height:9px"></i><i style="height:20px"></i><i style="height:12px"></i><i class="z"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:10px"></i><i class="now" style="height:14px"></i></div></div>
+<div class="card"><div class="art c2">Thinking, Fast and Slow<span class="play fab"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div><div class="prog"><b style="width:8%"></b></div><div class="tt">Thinking, Fast…</div><div class="spark"><i class="z"></i><i class="z"></i><i class="z"></i><i style="height:8px"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i style="height:12px"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z"></i><i class="z now"></i></div></div>
+<div class="card"><div class="art c5">Atomic Habits<span class="play fab"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div><div class="prog"><b style="width:55%"></b></div><div class="tt">Atomic Habits</div></div>
+</div>
+<div class="sec"><h4>Ebooks</h4><span class="link">All</span></div>
+<div class="shelf">
+<div class="card"><div class="art book c3">Nonviolent Communication</div><div class="prog"><b style="width:19%"></b></div><div class="tt">Nonviolent Comm…</div></div>
+<div class="card"><div class="art book c1">Never Finished</div><div class="prog"><b style="width:2%"></b></div><div class="tt">Never Finished</div></div>
+<div class="card"><div class="art book c6">Starting Strength</div><div class="prog"><b style="width:12%"></b></div><div class="tt">Starting Strength</div></div>
+</div>
+<div class="sec"><h4>Playlists</h4></div>
+<div class="pgrid">
+<div class="ptile"><span class="em">🚗</span><span class="play fab"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><div class="tt">Morning drive</div><div class="sub">28 left · <span class="new">6 new</span></div></div>
+<div class="ptile"><span class="em">🎙</span><span class="play fab"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><div class="tt">New episodes</div><div class="sub">101 left · <span class="new">12 new</span></div></div>
+</div>
+<div class="nav"><span class="on"><i></i>Home</span><span><i></i>Feeds</span><span><i></i>Library</span><span><i></i>Search</span></div>
+</div>
+<ul class="notes">
+<li>Closest to today's Home (YouTube Music shelves); big covers, Play on the cover.</li>
+<li>One shelf per kind, so ZIM gets its own shelf below the fold.</li>
+<li>Sparklines get cramped under a 118 px card, and long titles truncate early.</li>
+<li>Playlist tiles: Play on the tile, brief and offline on long-press. Shows the least per screen.</li>
+</ul>
+</section>
+
+<!-- C -->
+<section class="opt">
+<h2>C · One focus card</h2>
+<div class="phone">
+<div class="status"></div>
+<div class="top"><h3>Home</h3><span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/></svg></span></div>
+<div class="hero">
+<div class="head"><div class="cv c1">Never Finished</div><div class="meta"><div class="tt">Never Finished</div><div class="sub"><span class="kind">Audio</span>Ch 7 · Embrace the Suck</div></div></div>
+<div class="bars"><i style="height:12px"></i><i class="z"></i><i style="height:28px"></i><i style="height:36px"></i><i class="z"></i><i class="z"></i><i style="height:18px"></i><i style="height:40px"></i><i style="height:24px"></i><i class="z"></i><i style="height:32px"></i><i style="height:46px"></i><i style="height:20px"></i><i style="height:28px"></i></div>
+<div class="axis"><span>16 Nov</span><span>Today</span></div>
+<div class="stats"><span><b>3 h 40 m</b> this week</span><span><b>5</b> day streak</span><span><b>31%</b></span></div>
+<span class="bigplay"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Resume · 14:02</span>
+</div>
+<div class="sec"><h4>Also in progress</h4></div>
+<div class="row"><div class="cv tall c3">NVC</div><div class="meta"><div class="tt">Nonviolent Communication</div><div class="prog"><b style="width:19%"></b></div></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h7v12H4zM13 6h7v12h-7z"/></svg></span></div>
+<div class="row"><div class="cv c4">WikiMed</div><div class="meta"><div class="tt">WikiMed (ZIM)</div><div class="sub">34 pages this week</div></div><span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h7v12H4zM13 6h7v12h-7z"/></svg></span></div>
+<div class="sec"><h4>Playlists</h4></div>
+<div class="exp">
+<div class="row"><div class="cv c6" style="font-size:1.2rem">🚗</div><div class="meta"><div class="tt">Morning drive</div><div class="sub">28 left · <span class="new">6 new</span> · 1 h 52 m</div></div><span class="more">⌃</span></div>
+<div class="btns"><span class="btn p">Play</span><span class="btn">Morning brief</span><span class="btn">Ready offline</span></div>
+</div>
+<div class="row"><div class="cv c5" style="font-size:1.2rem">🎙</div><div class="meta"><div class="tt">New podcast episodes</div><div class="sub">101 left · <span class="new">12 new</span></div></div><span class="more">⌄</span></div>
+<div class="nav"><span class="on"><i></i>Home</span><span><i></i>Feeds</span><span><i></i>Library</span><span><i></i>Search</span></div>
+</div>
+<ul class="notes">
+<li>The book you touched last gets the full History-style card (bars, week, streak, %).</li>
+<li>Others are slim rows with a progress bar only; no sparklines.</li>
+<li>Playlists expand on tap to show all three actions as labelled buttons, so nothing hides in ⋮.</li>
+<li>Most visual, but one book dominates and the expand step adds a tap.</li>
+</ul>
+</section>
+
+</div>
+
+<div class="qs">
+<h2>Choices I made, and what I need from you</h2>
+<ul>
+<li><b>"New Node"</b>: I read it as <b>"N new"</b>, items added to the playlist since you last opened Home. Tell me if you meant something else.</li>
+<li><b>Jump back in goes away.</b> Books are covered by Continue; articles, podcasts and videos you had open stay in the History tab. Say if you want a one-line "Last opened" row kept above Continue.</li>
+<li><b>In progress</b> = started, not finished (under 98%), and touched in the last 30 days. Older ones stay on the Books tab.</li>
+<li><b>Three buttons per playlist row is too many</b> (12+ buttons on one screen). A and B keep only Play visible; C hides the other two behind a tap.</li>
+<li>ZIM sites have no end, so their bars are pages a day and there's no % or days left.</li>
+</ul>
+</div>
+</div>

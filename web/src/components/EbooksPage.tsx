@@ -39,6 +39,7 @@ import { otherDeviceText } from '../lib/device'
 import { LibraryListing, ListingUnavailable, useShelfPrefs, type ShelfItem } from './Shelf'
 import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
+import { takeListen } from '../lib/homeBooks'
 import { confirmDelete, confirmDeleteHighlight } from '../lib/confirmDelete'
 
 /**
@@ -326,6 +327,8 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       const l = viewRef.current?.lastLocation
       return l ? bookWhere(l, !!viewRef.current?.isFixedLayout) : null
     })
+    // Home's Play on an ebook: read aloud once the first page shows
+    if (takeListen(id)) continueNext.current = true
     ;(async () => {
       await loadFoliate()
       const file = await bookFile(id, (done, total) => live && setStatus((s) => ({ ...s, done, total })), abort.signal)
