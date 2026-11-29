@@ -44,6 +44,7 @@ import { BriefCard } from './BriefCard'
 import { briefItems, isPending, requestBrief, useBriefs } from '../lib/briefs'
 import { deviceName } from '../lib/device'
 import { confirmDelete } from '../lib/confirmDelete'
+import { markPlaylistSeen } from '../lib/homeBooks'
 
 export { usePlaylistContext }
 
@@ -88,6 +89,57 @@ function playlistArt(items: Item[], feeds: Map<string, Feed>): string[] {
   return out
 }
 
+/** Plays [its] (the playlist's items, in order) as a queue, shuffled or from [start]. Home's Play too. */
+export function playPlaylist(pl: Playlist, its: Item[], toast: Toast, start = 0, shuffle = false) {
+  let ids = its.map((i) => i.id)
+  if (!ids.length) return toast(`${pl.name} has nothing to play right now`)
+  if (shuffle) {
+    ids = [...ids]
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    }
+  }
+  playQueue.start(ids, { name: pl.name, playlistId: pl.id, start })
+}
+
+/**
+ * Morning brief and "Get next 20 articles ready offline" for one playlist, shared by its page's ⋮
+ * menu and Home's playlist rows.
+ */
+export function usePlaylistActions(pl: Playlist, its: Item[], ctx: PlaylistContext, feeds: Map<string, Feed>, toast: Toast) {
+  const q = useQueue()
+  const brief = useBriefs()[pl.id]
+  // A brief covers the text articles (podcasts and videos have no text to read)
+  const articles = its.filter((i) => kindOf(i, ctx) === 'article')
+  const askBrief = () => {
+    const items = briefItems(articles, (a) => {
+      const f = feeds.get(a.feedUrl)
+      return f ? feedDisplayTitle(f) : ''
+    })
+    void requestBrief(pl.id, pl.name, items, deviceName())
+    toast(`Asked your Mac for a morning brief of ${items.length} article${items.length === 1 ? '' : 's'}. It shows here when Claude is done.`)
+  }
+  // The next text articles: after the one playing when this playlist plays, else from the top
+  const toPrepare = (() => {
+    const order = q.playlistId === pl.id && q.ids.length ? q.ids.slice(q.index + 1).map((id) => its.find((i) => i.id === id)).filter((i): i is Item => !!i) : its
+    return order.filter((i) => kindOf(i, ctx) === 'article').slice(0, PREPARE_BATCH)
+  })()
+  const prepare = () => {
+    if (!playlistAudio.supported(readAloud.voiceURI)) {
+      toast('Getting articles ready offline needs the natural voice. Pick one under Settings › Read aloud.')
+      return
+    }
+    void playlistAudio.start(pl.id, toPrepare.map((i) => i.id), readAloud.voiceURI, readAloud.kokoroGpu)
+    toast(`Getting ${toPrepare.length} article${toPrepare.length === 1 ? '' : 's'} ready offline. Keep Feeder open while it works.`)
+  }
+  return {
+    brief,
+    briefEntry: { icon: 'voice' as const, label: brief?.v.s === 'done' ? 'New morning brief' : 'Morning brief', onClick: askBrief, hidden: !articles.length || isPending(brief?.v) },
+    prepareEntry: { icon: 'headphones' as const, label: `Get next ${toPrepare.length} article${toPrepare.length === 1 ? '' : 's'} ready offline`, onClick: prepare, hidden: !toPrepare.length },
+  }
+}
+
 export function PlaylistsPage(p: Props) {
   const lists = usePlaylists()
   const ctx = usePlaylistContext(p.feeds, p.readRate)
@@ -95,18 +147,7 @@ export function PlaylistsPage(p: Props) {
   const [editing, setEditing] = useState<Playlist | null>(null)
   const current = p.playlistId ? lists.find((l) => l.id === p.playlistId) : null
 
-  const play = (pl: Playlist, start = 0, shuffle = false) => {
-    let ids = playlistItems(pl, p.items, ctx, byId).map((i) => i.id)
-    if (!ids.length) return p.toast(`${pl.name} has nothing to play right now`)
-    if (shuffle) {
-      ids = [...ids]
-      for (let i = ids.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[ids[i], ids[j]] = [ids[j], ids[i]]
-      }
-    }
-    playQueue.start(ids, { name: pl.name, playlistId: pl.id, start })
-  }
+  const play = (pl: Playlist, start = 0, shuffle = false) => playPlaylist(pl, playlistItems(pl, p.items, ctx, byId), p.toast, start, shuffle)
 
   const remove = async (pl: Playlist) => {
     if (!(await confirmDelete({ title: 'Delete playlist?', itemName: pl.name, scope: 'all-devices', extra: 'The articles and episodes in it stay in Feeder.' }))) return
@@ -268,30 +309,8 @@ function PlaylistDetail(p: {
   const toDownload = its.filter((i) => kindOf(i, p.ctx) === 'youtube' && !i.offlineVideo)
   const playingId = q.playlistId === pl.id ? q.ids[q.index] : null
   const offline = usePlaylistAudio()
-  const brief = useBriefs()[pl.id]
-  // A brief covers the text articles (podcasts and videos have no text to read)
-  const articles = its.filter((i) => kindOf(i, p.ctx) === 'article')
-  const askBrief = () => {
-    const items = briefItems(articles, (a) => {
-      const f = p.feeds.get(a.feedUrl)
-      return f ? feedDisplayTitle(f) : ''
-    })
-    void requestBrief(pl.id, pl.name, items, deviceName())
-    p.toast(`Asked your Mac for a morning brief of ${items.length} article${items.length === 1 ? '' : 's'}. It shows here when Claude is done.`)
-  }
-  // The next text articles: after the one playing when this playlist plays, else from the top
-  const toPrepare = (() => {
-    const order = q.playlistId === pl.id && q.ids.length ? q.ids.slice(q.index + 1).map((id) => its.find((i) => i.id === id)).filter((i): i is Item => !!i) : its
-    return order.filter((i) => kindOf(i, p.ctx) === 'article').slice(0, PREPARE_BATCH)
-  })()
-  const prepare = () => {
-    if (!playlistAudio.supported(readAloud.voiceURI)) {
-      p.toast('Getting articles ready offline needs the natural voice. Pick one under Settings › Read aloud.')
-      return
-    }
-    void playlistAudio.start(pl.id, toPrepare.map((i) => i.id), readAloud.voiceURI, readAloud.kokoroGpu)
-    p.toast(`Getting ${toPrepare.length} article${toPrepare.length === 1 ? '' : 's'} ready offline. Keep Feeder open while it works.`)
-  }
+  const { brief, briefEntry, prepareEntry } = usePlaylistActions(pl, its, p.ctx, p.feeds, p.toast)
+  useEffect(() => markPlaylistSeen(pl.id), [pl.id])
 
   const setSort = (sort: Playlist['sort']) => void savePlaylist({ ...pl, sort })
   const move = (id: string, to: number) => void savePlaylist(moveItem(pl, id, to))
@@ -338,18 +357,8 @@ function PlaylistDetail(p: {
                 onClick: () => void downloadAll(),
                 hidden: !(canSave && toDownload.length),
               },
-              {
-                icon: 'voice',
-                label: brief?.v.s === 'done' ? 'New morning brief' : 'Morning brief',
-                onClick: askBrief,
-                hidden: !articles.length || isPending(brief?.v),
-              },
-              {
-                icon: 'headphones',
-                label: `Get next ${toPrepare.length} article${toPrepare.length === 1 ? '' : 's'} ready offline`,
-                onClick: prepare,
-                hidden: !toPrepare.length,
-              },
+              briefEntry,
+              prepareEntry,
               'separator',
               { icon: 'delete', label: 'Delete playlist', onClick: p.onDelete, danger: true },
             ]}
@@ -383,7 +392,7 @@ function PlaylistDetail(p: {
           brief={brief}
           canOpen={(id) => p.byId.has(id)}
           onOpen={(id) => p.onOpenArticle(id, brief.v.items.map((x) => x.id).filter((x) => p.byId.has(x)))}
-          onAgain={askBrief}
+          onAgain={briefEntry.onClick}
           toast={p.toast}
         />
       ) : null}

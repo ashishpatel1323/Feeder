@@ -1671,14 +1671,18 @@ export default function App() {
           items={items}
           feeds={feeds}
           readRate={settings.readAloudRate}
-          onOpenRecent={openHistoryEntry}
-          onOpenItem={(id) => {
-            showStart(false)
-            open(id)
+          onOpenBook={(kind, id) => {
+            leavePages()
+            if (kind === 'audiobook') showAudiobooks(id)
+            else if (kind === 'ebook') showBooks(id)
+            else showZim(id)
           }}
           onOpenPlaylist={(id) => showPlaylists(id)}
+          onAllBooks={() => openTab('books')}
+          onAllPlaylists={() => openTab('playlists')}
           onSettings={() => setDialog({ kind: 'settings' })}
           onMenu={() => setDrawer(true)}
+          toast={toast}
         />
       ) : historyPage ? (
         <HistoryPage onOpen={openHistoryEntry} onResubscribe={resubscribe} onMenu={() => setDrawer(true)} toast={toast} />
