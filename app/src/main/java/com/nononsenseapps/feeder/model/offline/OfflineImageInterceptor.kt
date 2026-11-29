@@ -15,6 +15,14 @@ class OfflineImageInterceptor(
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val url = chain.request.data as? String ?: return chain.proceed()
         if (!url.startsWith("http")) return chain.proceed()
+        // Most images were never saved: answer from memory, so an image already in Coil's memory
+        // cache still shows in the first frame instead of after a trip to the disk thread
+        when (offlineFiles.mightHaveSavedImage(url)) {
+            false -> return chain.proceed()
+            null -> withContext(Dispatchers.IO) { offlineFiles.loadSavedImageKeys() }
+            true -> Unit
+        }
+        if (offlineFiles.mightHaveSavedImage(url) == false) return chain.proceed()
         val saved =
             withContext(Dispatchers.IO) {
                 offlineFiles.savedImage(url)

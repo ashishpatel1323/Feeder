@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { proxiedUrl } from '../lib/api'
 import { db, type Feed, type Item } from '../lib/db'
@@ -173,12 +174,15 @@ function KindChip({ on, label, onClick }: { on: boolean; label: string; onClick:
   )
 }
 
+/** Pictures are asked for this wide: covers are about 160 CSS px, twice that on sharp screens, twice again so wide pictures still fill a square. */
+const TILE_PX = 640
+
 function Cover({ src, title, icon, fit }: { src: string | null; title: string; icon: IconName; fit: 'fill' | 'fit' | 'icon' }) {
   const [broken, setBroken] = useState<string | null>(null)
   const url = img(src)
   return (
     <span className={`home-cover ${fit}`}>
-      {url && broken !== url ? <img src={url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(url)} /> : <GeneratedCover title={title} icon={icon} small />}
+      {url && broken !== url ? <TileImage src={url} width={TILE_PX} onError={() => setBroken(url)} /> : <GeneratedCover title={title} icon={icon} small />}
     </span>
   )
 }

@@ -39,6 +39,8 @@ import com.nononsenseapps.feeder.model.OneRequestPerImageInterceptor
 import com.nononsenseapps.feeder.model.PodcastPlayerStateHolder
 import com.nononsenseapps.feeder.model.RateLimitedInterceptor
 import com.nononsenseapps.feeder.model.ReadAloudQueue
+import com.nononsenseapps.feeder.model.SmallImageCache
+import com.nononsenseapps.feeder.model.SmallerImageUrlInterceptor
 import com.nononsenseapps.feeder.model.TTSStateHolder
 import com.nononsenseapps.feeder.model.TooManyRequestsInterceptor
 import com.nononsenseapps.feeder.model.UserAgentInterceptor
@@ -209,8 +211,11 @@ class FeederApplication :
                             .maxSizeBytes(100 * 1024 * 1024)
                             .build()
                     }.components {
-                        add(OfflineImageInterceptor(instance()))
                         add(OneRequestPerImageInterceptor)
+                        // Small copies of tiles and icons first, then copies saved for offline reading
+                        add(SmallImageCache(filePathProvider.cacheDir.resolve("small_images")))
+                        add(OfflineImageInterceptor(instance()))
+                        add(SmallerImageUrlInterceptor)
                         add(IcoDecoder.Factory(this@FeederApplication))
                         add(
                             OkHttpNetworkFetcherFactory(
