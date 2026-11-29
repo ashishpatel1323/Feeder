@@ -12364,3 +12364,24 @@ span.pl-brief-title {
 .home2 .home-sec {
   max-width: 820px;
 }
+
+/* Highlights: one card for an article's handwriting (Highlights.tsx DrawingCard) */
+.hl-drawing .hl-card-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.hl-drawing-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hl-drawing-thumbs .feeder-sketch {
+  max-width: 45%;
+}
+.hl-drawing-more {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}

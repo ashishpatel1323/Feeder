@@ -258,7 +258,12 @@ fun HighlightsScreen(
                         }
                     }
                 }
-                items(group, key = { it.id }) { h ->
+                // Handwriting: one drawing for the article (or book), not a card per group of strokes
+                val inks = group.filter { !it.ink.isNullOrBlank() }
+                if (inks.isNotEmpty()) {
+                    item(key = "ink:${first.itemKey}") { DrawingCard(inks = inks, onOpen = { open(inks.first()) }) }
+                }
+                items(group.filter { it.ink.isNullOrBlank() }, key = { it.id }) { h ->
                     HighlightCard(
                         h = h,
                         showDate = true,

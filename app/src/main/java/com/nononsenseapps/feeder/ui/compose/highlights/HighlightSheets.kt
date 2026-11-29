@@ -329,11 +329,14 @@ fun ArticleHighlightsSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Handwriting is shown as one drawing below; the counts and shares are about text highlights
+    val inks = highlights.filter { !it.ink.isNullOrBlank() }
+    val texts = highlights.filter { it.ink.isNullOrBlank() }
     // Which highlights a combined share includes: all of them unless unticked
     var off by remember { mutableStateOf(emptySet<String>()) }
-    val picked = highlights.filter { it.id !in off }
-    val allOn = picked.size == highlights.size
-    val many = highlights.size > 1
+    val picked = texts.filter { it.id !in off }
+    val allOn = picked.size == texts.size
+    val many = texts.size > 1
     val copiedMany = pluralStringResource(R.plurals.highlights_copied_many, picked.size, picked.size)
     val copied = stringResource(R.string.highlight_copied)
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -342,7 +345,7 @@ fun ArticleHighlightsSheet(
             modifier = Modifier.padding(horizontal = FeederTokens.Space.lg),
         ) {
             item {
-                Text(highlightsCount(highlights.size), style = MaterialTheme.typography.titleLarge)
+                Text(highlightsCount(texts.size), style = MaterialTheme.typography.titleLarge)
             }
             if (many) {
                 item {
@@ -351,11 +354,11 @@ fun ArticleHighlightsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier =
                                 Modifier.clickable(role = Role.Checkbox) {
-                                    off = if (allOn) highlights.map { it.id }.toSet() else emptySet()
+                                    off = if (allOn) texts.map { it.id }.toSet() else emptySet()
                                 },
                         ) {
                             Checkbox(checked = allOn, onCheckedChange = null, modifier = Modifier.padding(FeederTokens.Space.sm))
-                            Text(stringResource(R.string.highlights_select_all, picked.size, highlights.size), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.highlights_select_all, picked.size, texts.size), style = MaterialTheme.typography.bodyMedium)
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm)) {
                             Button(onClick = { onShareMany(picked) }, enabled = picked.isNotEmpty()) {
@@ -382,7 +385,11 @@ fun ArticleHighlightsSheet(
                     )
                 }
             }
-            items(highlights, key = { it.id }) { h ->
+            // Handwriting: one drawing for the page, not a card per group of strokes
+            if (inks.isNotEmpty()) {
+                item(key = "ink") { DrawingCard(inks = inks, onOpen = { onEdit(inks.first()) }) }
+            }
+            items(texts, key = { it.id }) { h ->
                 HighlightCard(
                     h = h,
                     onOpen = { onEdit(h) },
