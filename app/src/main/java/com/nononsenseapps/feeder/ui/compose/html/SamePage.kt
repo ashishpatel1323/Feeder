@@ -1,5 +1,6 @@
 package com.nononsenseapps.feeder.ui.compose.html
 
+import android.content.res.AssetManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
@@ -16,7 +17,6 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import com.nononsenseapps.feeder.R
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -39,26 +39,32 @@ object SamePage {
 
     @OptIn(ExperimentalTextApi::class)
     private fun literata(
-        res: Int,
+        assets: AssetManager,
+        file: String,
         weight: FontWeight,
         style: FontStyle,
-    ) = Font(res, weight, style, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight), FontVariation.Setting("opsz", 12f)))
+    ) = Font(file, assets, weight, style, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight), FontVariation.Setting("opsz", 12f)))
 
-    val literata: FontFamily =
-        FontFamily(
-            literata(R.font.literata, FontWeight.Normal, FontStyle.Normal),
-            literata(R.font.literata, FontWeight.Bold, FontStyle.Normal),
-            literata(R.font.literata_italic, FontWeight.Normal, FontStyle.Italic),
-            literata(R.font.literata_italic, FontWeight.Bold, FontStyle.Italic),
-        )
+    @Volatile
+    private var family: FontFamily? = null
+
+    /** Literata from the app's assets (assets/fonts: the ebook and ZIM pages use the same files). */
+    fun literata(assets: AssetManager): FontFamily =
+        family ?: FontFamily(
+            literata(assets, "fonts/Literata.ttf", FontWeight.Normal, FontStyle.Normal),
+            literata(assets, "fonts/Literata.ttf", FontWeight.Bold, FontStyle.Normal),
+            literata(assets, "fonts/Literata-Italic.ttf", FontWeight.Normal, FontStyle.Italic),
+            literata(assets, "fonts/Literata-Italic.ttf", FontWeight.Bold, FontStyle.Italic),
+        ).also { family = it }
 
     /** The paragraph style at text size [sizeDp]; [fontScale] undoes the system's text scale. */
     fun textStyle(
         sizeDp: Float,
         fontScale: Float,
+        assets: AssetManager,
     ): TextStyle =
         TextStyle(
-            fontFamily = literata,
+            fontFamily = literata(assets),
             fontSize = (sizeDp / fontScale).sp,
             lineHeight = (sizeDp * LINE_HEIGHT / fontScale).sp,
             letterSpacing = 0.sp,

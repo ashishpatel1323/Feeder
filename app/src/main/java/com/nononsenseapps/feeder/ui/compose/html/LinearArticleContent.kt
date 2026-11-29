@@ -285,6 +285,7 @@ fun ColumnArticleContent(
         // Same page on every device: 30 text sizes wide, the text size set by the width (SamePage)
         val samePage = LocalTypographySettings.current.samePage
         val systemFontScale = LocalDensity.current.fontScale
+        val assets = LocalContext.current.assets
         // Writing is caught across the whole width, margins too (the column can be narrower)
         BoxWithConstraints(Modifier.fillMaxWidth().articleInkCapture(articleInk), contentAlignment = Alignment.TopCenter) {
             // As wide as the reader column may be (paragraphs are kept to it too)
@@ -300,7 +301,7 @@ fun ColumnArticleContent(
                         MaterialTheme.typography.bodyLarge
                             .merge(
                                 TextStyle(color = MaterialTheme.colorScheme.onBackground),
-                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, systemFontScale)) else it },
+                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, systemFontScale, assets)) else it },
                     ) {
                         BoxWithConstraints(
                             modifier =

@@ -89,6 +89,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.model.PlaybackStatus
@@ -148,6 +149,8 @@ data class ReaderPrefs(
     val theme: String = "auto",
     val flow: String = "paginated",
     val publisherFont: Boolean = true,
+    /** Same page on every device: the app's setting, sent along to the page (not saved here). */
+    val samePage: Boolean = false,
 )
 
 private val prefsJson = Json { ignoreUnknownKeys = true }
@@ -255,7 +258,13 @@ fun EbookReaderScreen(
 
     /** Read aloud reached the end of a chapter: keep reading once the next one is shown. */
     // Home's Play on an ebook starts read aloud once the first page shows
-    val continueNext = remember { mutableStateOf(com.nononsenseapps.feeder.ui.compose.home.HomeBooks.takeListen(bookId)) }
+    val continueNext =
+        remember {
+            mutableStateOf(
+                com.nononsenseapps.feeder.ui.compose.home.HomeBooks
+                    .takeListen(bookId),
+            )
+        }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
 
@@ -578,9 +587,11 @@ fun EbookReaderScreen(
     }
 
     LaunchedEffect(highlights, opened) { if (opened) js("feeder.setHighlights(${q(highlightsJson())})") }
-    LaunchedEffect(prefs, dark, opened) {
+    // Same page on every device: the app's setting goes along with the reader settings
+    val samePage by repository.samePage.collectAsStateWithLifecycle()
+    LaunchedEffect(prefs, dark, opened, samePage) {
         savePrefs(context, prefs)
-        if (opened) js("feeder.setPrefs(${q(prefsJson.encodeToString(ReaderPrefs.serializer(), prefs))}, $dark)")
+        if (opened) js("feeder.setPrefs(${q(prefsJson.encodeToString(ReaderPrefs.serializer(), prefs.copy(samePage = samePage)))}, $dark)")
     }
     LaunchedEffect(at, opened) { if (opened && !at.isNullOrBlank()) js("feeder.goTo(${q(at)})") }
 
@@ -788,9 +799,12 @@ fun EbookReaderScreen(
                                                         "html" -> "text/html"
                                                         "js", "mjs" -> "text/javascript"
                                                         "css" -> "text/css"
+                                                        "ttf" -> "font/ttf"
                                                         else -> "application/octet-stream"
                                                     }
-                                                WebResourceResponse(mime, "utf-8", ctx.assets.open("ebook/$name"))
+                                                // The app's fonts (same page on every device) are shared with the article view
+                                                val asset = if (name.startsWith("fonts/")) name else "ebook/$name"
+                                                WebResourceResponse(mime, "utf-8", ctx.assets.open(asset))
                                             }
                                         } catch (e: Exception) {
                                             WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
@@ -816,7 +830,9 @@ fun EbookReaderScreen(
                                         val name = "book.${b?.ext ?: f.ext}"
                                         view.evaluateJavascript(
                                             "feeder.open(${q("https://$HOST/book/$name")}, ${q(name)}, ${q(start)}, " +
-                                                "${q(prefsJson.encodeToString(ReaderPrefs.serializer(), currentPrefs))}, $currentDark, ${q(highlightsJson())})",
+                                                "${q(
+                                                    prefsJson.encodeToString(ReaderPrefs.serializer(), currentPrefs.copy(samePage = repository.samePage.value)),
+                                                )}, $currentDark, ${q(highlightsJson())})",
                                             null,
                                         )
                                     }
