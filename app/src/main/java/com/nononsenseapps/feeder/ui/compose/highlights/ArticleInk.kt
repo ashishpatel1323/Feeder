@@ -218,7 +218,8 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                     val d =
                         when {
                             point.y < r.top -> r.top - point.y
-                            point.y > r.bottom -> point.y - r.bottom
+                            // Below a paragraph counts less: an underline belongs to the line above it
+                            point.y > r.bottom -> (point.y - r.bottom) * 0.5f
                             else -> 0f
                         }
                     if (d < bestDist) {
@@ -249,7 +250,17 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                     }
                 }
                 // Points are in container px here
-                val (text, rect) = paraAt(Offset(minX, minY)) ?: return
+                // The paragraph the note is about: the one most of the ink is on. Not the one by its
+                // top left corner: a tick's top or a loop can reach up into the paragraph above.
+                val votes = HashMap<LinearText, Pair<Rect, Int>>()
+                for (st in strokes) {
+                    var i = 0
+                    while (i < st.p.size - 1) {
+                        paraAt(Offset(st.p[i], st.p[i + 1]))?.let { (t, r) -> votes[t] = r to ((votes[t]?.second ?: 0) + 1) }
+                        i += 8
+                    }
+                }
+                val (text, rect) = votes.maxByOrNull { it.value.second }?.let { it.key to it.value.first } ?: paraAt(Offset(minX, minY)) ?: return
                 val para = ink.paras[text] ?: return
                 val layout = para.layout ?: return
                 val local = Offset(minX - rect.left, minY - rect.top)

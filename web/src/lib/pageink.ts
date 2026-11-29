@@ -511,10 +511,26 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
         maxY = Math.max(maxY, st.p[i + 1] + st.w)
       }
     const rr = o.root.getBoundingClientRect()
-    // The words under the note: from its top left to its bottom right corner (kept inside the text)
     const clampX = (x: number) => Math.min(Math.max(x, rr.left + 1), rr.right - 1)
-    const a = caretAt(doc, clampX(rr.left + minX + 2), rr.top + minY + 2)
-    const b = caretAt(doc, clampX(rr.left + maxX - 2), rr.top + maxY - 2)
+    // The paragraph the note is about: the one most of the ink is on. Not the one under its top
+    // left corner: a tick's top or a loop can reach up into the paragraph above.
+    const votes = new Map<Element, number>()
+    for (const st of strokes)
+      for (let i = 0; i < st.p.length; i += 8) {
+        const c = caretAt(doc, clampX(rr.left + st.p[i]), rr.top + st.p[i + 1])
+        if (!c || !o.root.contains(c.node)) continue
+        let b = blockOf(c.node, o.root)
+        // In the gap above a paragraph (an underline below the last line): the paragraph above
+        if (b !== o.root && rr.top + st.p[i + 1] < b.getBoundingClientRect().top) b = blockBefore(b, o.root) ?? b
+        votes.set(b, (votes.get(b) ?? 0) + 1)
+      }
+    let home: Element | null = null
+    for (const [b, n] of votes) if (!home || n > (votes.get(home) ?? 0)) home = b
+    // The words under the note: from its top left to its bottom right corner, kept inside that paragraph
+    const hr = home && home !== o.root ? home.getBoundingClientRect() : null
+    const clampY = (y: number) => (hr ? Math.min(Math.max(y, hr.top + 2), hr.bottom - 2) : y)
+    const a = caretAt(doc, clampX(rr.left + minX + 2), clampY(rr.top + minY + 2))
+    const b = caretAt(doc, clampX(rr.left + maxX - 2), clampY(rr.top + maxY - 2))
     if (!a || !o.root.contains(a.node)) return
     const range = doc.createRange()
     range.setStart(a.node, a.offset)
@@ -709,6 +725,21 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     doc.removeEventListener('touchstart', touchStart, { capture: true } as EventListenerOptions)
     doc.removeEventListener('touchmove', touchMove, { capture: true } as EventListenerOptions)
   }
+}
+
+/** The paragraph with text just before this one, if any. */
+function blockBefore(block: Element, root: Element): Element | null {
+  const doc = block.ownerDocument
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const first = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode()
+  if (!first) return null
+  walker.currentNode = first
+  for (let n = walker.previousNode(); n; n = walker.previousNode()) {
+    if (!(n as Text).data.trim()) continue
+    const b = blockOf(n, root)
+    if (b !== block && !b.contains(block)) return b
+  }
+  return null
 }
 
 function farFrom(strokes: InkStroke[], x: number, y: number, r: number) {
