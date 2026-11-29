@@ -29,7 +29,7 @@ import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightBar } from './Highlights'
 import { SketchEditor } from './SketchEditor'
 import { InkPreview, PenBar, usePenState } from './PageInk'
-import { attachInkCapture, encodeInk, inkMarkAt, type InkData } from '../lib/pageink'
+import { attachInkCapture, encodeInk, flushInk, inkMarkAt, type InkData } from '../lib/pageink'
 import { HistoryList } from './History'
 import { ImageZoom } from './ImageZoom'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
@@ -355,6 +355,8 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       setStyles(view, bookCss(loadReaderPrefs()))
 
       view.addEventListener('relocate', (e) => {
+        // A note never spans a page turn
+        for (const { doc } of view.renderer.getContents()) flushInk(doc)
         const l = (e as CustomEvent<Location>).detail
         setLoc(l)
         opened.touch()

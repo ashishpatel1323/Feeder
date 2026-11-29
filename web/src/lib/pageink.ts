@@ -615,6 +615,10 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     if (erase) eraseAt(e)
     else {
       const [x, y] = rootPoint(e)
+      // Far from the strokes waiting to be saved (another page or column, or further down the
+      // page): those are one note, this starts the next. Otherwise their box would cover all
+      // the text in between.
+      if (pending.length && farFrom(pending, x, y, Math.max(160, Math.min(view.innerWidth, view.innerHeight) * 0.4))) finish()
       current.stroke = { c: o.color(), w: widthFor(e), p: [x, y] }
       drawLive()
     }
@@ -705,6 +709,21 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     doc.removeEventListener('touchstart', touchStart, { capture: true } as EventListenerOptions)
     doc.removeEventListener('touchmove', touchMove, { capture: true } as EventListenerOptions)
   }
+}
+
+function farFrom(strokes: InkStroke[], x: number, y: number, r: number) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const st of strokes)
+    for (let i = 0; i < st.p.length; i += 2) {
+      minX = Math.min(minX, st.p[i])
+      maxX = Math.max(maxX, st.p[i])
+      minY = Math.min(minY, st.p[i + 1])
+      maxY = Math.max(maxY, st.p[i + 1])
+    }
+  return x < minX - r || x > maxX + r || y < minY - r || y > maxY + r
 }
 
 function near(p: number[], x: number, y: number, r: number) {
