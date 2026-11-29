@@ -168,6 +168,8 @@ async function smallCover(blob: Blob): Promise<string | null> {
 function listen(v: FoliateView) {
   let lastFixedIndex = -1
   v.addEventListener('relocate', (e) => {
+    // A note never spans a page turn
+    flushPageInk()
     const l = (e as CustomEvent<Location>).detail
     // Fixed-layout pages (PDF) may already be loaded: tell the app a new page shows, for read aloud
     const index = l.section?.current ?? -1

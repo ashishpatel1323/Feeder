@@ -218,7 +218,8 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                     val d =
                         when {
                             point.y < r.top -> r.top - point.y
-                            point.y > r.bottom -> point.y - r.bottom
+                            // Below a paragraph counts less: an underline belongs to the line above it
+                            point.y > r.bottom -> (point.y - r.bottom) * 0.5f
                             else -> 0f
                         }
                     if (d < bestDist) {
@@ -249,7 +250,17 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                     }
                 }
                 // Points are in container px here
-                val (text, rect) = paraAt(Offset(minX, minY)) ?: return
+                // The paragraph the note is about: the one most of the ink is on. Not the one by its
+                // top left corner: a tick's top or a loop can reach up into the paragraph above.
+                val votes = HashMap<LinearText, Pair<Rect, Int>>()
+                for (st in strokes) {
+                    var i = 0
+                    while (i < st.p.size - 1) {
+                        paraAt(Offset(st.p[i], st.p[i + 1]))?.let { (t, r) -> votes[t] = r to ((votes[t]?.second ?: 0) + 1) }
+                        i += 8
+                    }
+                }
+                val (text, rect) = votes.maxByOrNull { it.value.second }?.let { it.key to it.value.first } ?: paraAt(Offset(minX, minY)) ?: return
                 val para = ink.paras[text] ?: return
                 val layout = para.layout ?: return
                 val local = Offset(minX - rect.left, minY - rect.top)
@@ -483,6 +494,8 @@ internal fun DrawScope.drawParagraphInks(
     dark: Boolean,
     markerColor: Color,
     upgrade: (ParagraphInk, InkData) -> Unit = { _, _ -> },
+    /** Space beside the paragraph on the screen, left and right (dp): margin notes may use it. */
+    room: Pair<Float, Float> = 12f to 12f,
     shown: (ParagraphInk, List<FloatArray>?) -> Unit,
 ) {
     val widthDp = size.width / density
@@ -499,9 +512,9 @@ internal fun DrawScope.drawParagraphInks(
         }
         val placed =
             layout?.let { l ->
-                // A little past the paragraph, into the screen's side padding
+                // Past the paragraph, into the space beside it on the screen (the margin)
                 val (letters, before, _) = letterBoxes(l, k.range.first, end, density)
-                InkReflow.reflowStrokes(k.data.strokes, letters, InkReflow.Span(-12f, widthDp + 12f), InkReflow.Span(0f, widthDp), before)
+                InkReflow.reflowStrokes(k.data.strokes, letters, InkReflow.Span(-maxOf(4f, room.first - 4f), widthDp + maxOf(4f, room.second - 4f)), InkReflow.Span(0f, widthDp), before)
             }
         if (placed != null) {
             drawInkStrokes(placed, dark, density)
@@ -513,7 +526,15 @@ internal fun DrawScope.drawParagraphInks(
         val at = k.range.first.coerceIn(0, maxOf(0, l.layoutInput.text.length - 1))
         val box = l.getBoundingBox(at)
         markerRect(box, density).let { r ->
-            drawRoundRect(markerColor, topLeft = r.topLeft, size = r.size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3 * density), style = Stroke(1.5f * density))
+            drawRoundRect(
+                markerColor,
+                topLeft = r.topLeft,
+                size = r.size,
+                cornerRadius =
+                    androidx.compose.ui.geometry
+                        .CornerRadius(3 * density),
+                style = Stroke(1.5f * density),
+            )
             // A small pen: a slanted line with a tip
             val p = Path()
             p.moveTo(r.left + r.width * 0.3f, r.bottom - r.height * 0.25f)

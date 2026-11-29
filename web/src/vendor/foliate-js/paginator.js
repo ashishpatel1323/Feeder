@@ -568,7 +568,23 @@ export class Paginator extends HTMLElement {
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
         this.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
         this.addEventListener('touchend', this.#onTouchEnd.bind(this))
+        // Feeder: which pens are on the page. Pointer events come before the touch events of
+        // the same contact and always say "pen" for a stylus (Touch.touchType is often missing,
+        // e.g. in Android's WebView)
+        const penDown = e => {
+            if (e.pointerType !== 'pen') return
+            this.#pens.add(e.pointerId)
+            // A palm that touched first must not carry on turning the page either
+            this.#touchState = { pinched: true }
+        }
+        const penUp = e => this.#pens.delete(e.pointerId)
+        this.addEventListener('pointerdown', penDown, true)
+        this.addEventListener('pointerup', penUp, true)
+        this.addEventListener('pointercancel', penUp, true)
         this.addEventListener('load', ({ detail: { doc } }) => {
+            doc.addEventListener('pointerdown', penDown, true)
+            doc.addEventListener('pointerup', penUp, true)
+            doc.addEventListener('pointercancel', penUp, true)
             doc.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
             doc.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
             doc.addEventListener('touchend', this.#onTouchEnd.bind(this))
@@ -822,8 +838,10 @@ export class Paginator extends HTMLElement {
     }
     // Feeder: a stylus writes on the page instead of turning it, and so does any touch while
     // "Draw on page" is on (lib/pageink.ts)
+    #pens = new Set()
     #inking(e) {
-        return this.noSwipe || e?.changedTouches?.[0]?.touchType === 'stylus'
+        return this.noSwipe || this.#pens.size > 0 ||
+            Array.from(e?.changedTouches ?? []).some(t => t.touchType === 'stylus')
     }
     #onTouchStart(e) {
         if (this.#inking(e)) { this.#touchState = { pinched: true }; return }

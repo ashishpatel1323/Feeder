@@ -59,7 +59,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -132,24 +134,23 @@ import com.nononsenseapps.feeder.ui.compose.coil.RestrainedFitScaling
 import com.nononsenseapps.feeder.ui.compose.coil.rememberTintedVectorPainter
 import com.nononsenseapps.feeder.ui.compose.feedarticle.YouTubeVideoBlock
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightTextColor
+import com.nononsenseapps.feeder.ui.compose.highlights.LocalArticleInk
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalHighlightMarks
-import com.nononsenseapps.feeder.ui.compose.highlights.LocalUserHighlights
-import com.nononsenseapps.feeder.ui.compose.highlights.SketchStrip
-import androidx.compose.ui.graphics.luminance
-import com.nononsenseapps.feeder.ui.compose.highlights.paragraphSig
-import com.nononsenseapps.feeder.ui.compose.highlights.highlightTexts
-import com.nononsenseapps.feeder.ui.compose.highlights.paragraphInks
-import com.nononsenseapps.feeder.ui.compose.highlights.markerRect
-import com.nononsenseapps.feeder.ui.compose.highlights.drawParagraphInks
-import com.nononsenseapps.feeder.ui.compose.highlights.articleInkCapture
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphIndex
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphInks
-import com.nononsenseapps.feeder.ui.compose.highlights.LocalArticleInk
+import com.nononsenseapps.feeder.ui.compose.highlights.LocalUserHighlights
 import com.nononsenseapps.feeder.ui.compose.highlights.ShownInk
-import com.nononsenseapps.feeder.ui.compose.highlights.sameLayout
+import com.nononsenseapps.feeder.ui.compose.highlights.SketchStrip
+import com.nononsenseapps.feeder.ui.compose.highlights.articleInkCapture
 import com.nononsenseapps.feeder.ui.compose.highlights.background
+import com.nononsenseapps.feeder.ui.compose.highlights.drawParagraphInks
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightLocator
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightMarks
+import com.nononsenseapps.feeder.ui.compose.highlights.highlightTexts
+import com.nononsenseapps.feeder.ui.compose.highlights.markerRect
+import com.nononsenseapps.feeder.ui.compose.highlights.paragraphInks
+import com.nononsenseapps.feeder.ui.compose.highlights.paragraphSig
+import com.nononsenseapps.feeder.ui.compose.highlights.sameLayout
 import com.nononsenseapps.feeder.ui.compose.highlights.sketchStrips
 import com.nononsenseapps.feeder.ui.compose.images.rememberImageViewer
 import com.nononsenseapps.feeder.ui.compose.layouts.Table
@@ -287,56 +288,56 @@ fun ColumnArticleContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxWidth().articleInkCapture(articleInk),
         ) {
-        articleContent.elements.forEachIndexed { index, element ->
-            ProvideTextStyle(
-                MaterialTheme.typography.bodyLarge.merge(
-                    TextStyle(color = MaterialTheme.colorScheme.onBackground),
-                ),
-            ) {
-                BoxWithConstraints(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coordinates ->
-                                onElementPosition(index, coordinates.positionInRoot().y)
-                            },
-                    contentAlignment = Alignment.Center,
+            articleContent.elements.forEachIndexed { index, element ->
+                ProvideTextStyle(
+                    MaterialTheme.typography.bodyLarge.merge(
+                        TextStyle(color = MaterialTheme.colorScheme.onBackground),
+                    ),
                 ) {
-                    val elementSketches = strips[index]
-                    if (elementSketches.isNullOrEmpty()) {
-                        LinearElementContent(
-                            linearElement = element,
-                            idToIndex = articleContent.idToIndex,
-                            allowHorizontalScroll = true,
-                            onLinkClick = onLinkClick,
-                            modifier =
-                                Modifier
-                                    .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                    .fillMaxWidth(),
-                        )
-                    } else {
-                        // Margin sketches show as strips right after their paragraph
-                        Column(
+                    BoxWithConstraints(
+                        modifier =
                             Modifier
-                                .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                .fillMaxWidth(),
-                        ) {
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coordinates ->
+                                    onElementPosition(index, coordinates.positionInRoot().y)
+                                },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val elementSketches = strips[index]
+                        if (elementSketches.isNullOrEmpty()) {
                             LinearElementContent(
                                 linearElement = element,
                                 idToIndex = articleContent.idToIndex,
                                 allowHorizontalScroll = true,
                                 onLinkClick = onLinkClick,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier =
+                                    Modifier
+                                        .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
+                                        .fillMaxWidth(),
                             )
-                            for (h in elementSketches) {
-                                SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                        } else {
+                            // Margin sketches show as strips right after their paragraph
+                            Column(
+                                Modifier
+                                    .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
+                                    .fillMaxWidth(),
+                            ) {
+                                LinearElementContent(
+                                    linearElement = element,
+                                    idToIndex = articleContent.idToIndex,
+                                    allowHorizontalScroll = true,
+                                    onLinkClick = onLinkClick,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                for (h in elementSketches) {
+                                    SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -913,12 +914,15 @@ fun LinearTextContent(
                 if (layout != null && articleInk != null) {
                     val sig = articleInk.paras[linearText]?.sig
                     val slop = 10f * density.density
-                    paragraphInks.firstOrNull { k ->
-                        !sameLayout(k.data.sig, sig ?: "", k.data.strokes.all { it.a != null }) && !articleInk.shown.containsKey(k.id) && markerRect(layout.getBoundingBox(k.range.first.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))), density.density).inflate(slop).contains(position)
-                    }?.let {
-                        articleInk.onMark(it.id)
-                        return@rememberUpdatedState
-                    }
+                    paragraphInks
+                        .firstOrNull { k ->
+                            !sameLayout(k.data.sig, sig ?: "", k.data.strokes.all { it.a != null }) &&
+                                !articleInk.shown.containsKey(k.id) &&
+                                markerRect(layout.getBoundingBox(k.range.first.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))), density.density).inflate(slop).contains(position)
+                        }?.let {
+                            articleInk.onMark(it.id)
+                            return@rememberUpdatedState
+                        }
                 }
                 // Tapping a highlight opens it (color, note, share, delete)
                 val tappedMark =
@@ -994,6 +998,13 @@ fun LinearTextContent(
                                                         // An old note seen with its own layout: save its anchors once
                                                         if (articleInk.upgraded.add("${k.id}:${k.data.strokes.size}")) articleInk.onErase(k.id, data)
                                                     },
+                                                    room =
+                                                        articleInk.paras[linearText]?.coords?.takeIf { it.isAttached }?.let { c ->
+                                                            val px = this@drawWithContent.density
+                                                            val left = c.positionInRoot().x / px
+                                                            val rootW = c.findRootCoordinates().size.width / px
+                                                            left to (rootW - left - c.size.width / px)
+                                                        } ?: (12f to 12f),
                                                 ) { k, placed ->
                                                     if (placed != null) articleInk.shown[k.id] = ShownInk(linearText, k.data, placed) else articleInk.shown.remove(k.id)
                                                 }
