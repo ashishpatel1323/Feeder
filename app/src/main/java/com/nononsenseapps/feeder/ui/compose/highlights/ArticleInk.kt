@@ -494,6 +494,8 @@ internal fun DrawScope.drawParagraphInks(
     dark: Boolean,
     markerColor: Color,
     upgrade: (ParagraphInk, InkData) -> Unit = { _, _ -> },
+    /** Space beside the paragraph on the screen, left and right (dp): margin notes may use it. */
+    room: Pair<Float, Float> = 12f to 12f,
     shown: (ParagraphInk, List<FloatArray>?) -> Unit,
 ) {
     val widthDp = size.width / density
@@ -510,9 +512,9 @@ internal fun DrawScope.drawParagraphInks(
         }
         val placed =
             layout?.let { l ->
-                // A little past the paragraph, into the screen's side padding
+                // Past the paragraph, into the space beside it on the screen (the margin)
                 val (letters, before, _) = letterBoxes(l, k.range.first, end, density)
-                InkReflow.reflowStrokes(k.data.strokes, letters, InkReflow.Span(-12f, widthDp + 12f), InkReflow.Span(0f, widthDp), before)
+                InkReflow.reflowStrokes(k.data.strokes, letters, InkReflow.Span(-maxOf(4f, room.first - 4f), widthDp + maxOf(4f, room.second - 4f)), InkReflow.Span(0f, widthDp), before)
             }
         if (placed != null) {
             drawInkStrokes(placed, dark, density)
@@ -524,7 +526,15 @@ internal fun DrawScope.drawParagraphInks(
         val at = k.range.first.coerceIn(0, maxOf(0, l.layoutInput.text.length - 1))
         val box = l.getBoundingBox(at)
         markerRect(box, density).let { r ->
-            drawRoundRect(markerColor, topLeft = r.topLeft, size = r.size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3 * density), style = Stroke(1.5f * density))
+            drawRoundRect(
+                markerColor,
+                topLeft = r.topLeft,
+                size = r.size,
+                cornerRadius =
+                    androidx.compose.ui.geometry
+                        .CornerRadius(3 * density),
+                style = Stroke(1.5f * density),
+            )
             // A small pen: a slanted line with a tip
             val p = Path()
             p.moveTo(r.left + r.width * 0.3f, r.bottom - r.height * 0.25f)

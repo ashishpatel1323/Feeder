@@ -32,6 +32,11 @@ data class SketchStroke(
      * (see InkStroke.a in web/src/lib/pageink.ts and [InkReflow]).
      */
     val a: FloatArray? = null,
+    /**
+     * Page ink only, a big drawing over the text: [k1, k2, x0, y0, x1, y1], the first and last
+     * letter it covers and their box when written (see InkStroke.b in web/src/lib/pageink.ts).
+     */
+    val b: FloatArray? = null,
 )
 
 const val SKETCH_W = 1000f
@@ -142,6 +147,7 @@ object InkCodec {
         return runCatching {
             val o = json.parseToJsonElement(raw).jsonObject
             val sig = o["sig"]?.jsonPrimitive?.content ?: return null
+
             fun num(k: String) = o[k]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 0f
             val strokes =
                 (o["s"] as? JsonArray).orEmpty().mapNotNull { el ->
@@ -150,10 +156,21 @@ object InkCodec {
                     if (pts.size < 2) return@mapNotNull null
                     val a =
                         (st["a"] as? JsonArray)
-                            ?.mapNotNull { it.jsonPrimitive.doubleOrNull?.toFloat()?.takeIf { f -> f.isFinite() } }
-                            ?.takeIf { (it.size == 4 || it.size == 5) && it[3] > 0f }
+                            ?.mapNotNull {
+                                it.jsonPrimitive.doubleOrNull
+                                    ?.toFloat()
+                                    ?.takeIf { f -> f.isFinite() }
+                            }?.takeIf { (it.size == 4 || it.size == 5) && it[3] > 0f }
                             ?.toFloatArray()
-                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts, a)
+                    val b =
+                        (st["b"] as? JsonArray)
+                            ?.mapNotNull {
+                                it.jsonPrimitive.doubleOrNull
+                                    ?.toFloat()
+                                    ?.takeIf { f -> f.isFinite() }
+                            }?.takeIf { it.size == 6 && it[1] >= it[0] && it[4] > it[2] && it[5] > it[3] }
+                            ?.toFloatArray()
+                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts, a, if (a != null) b else null)
                 }
             if (strokes.isEmpty()) return null
             InkData(sig, num("ox"), num("oy"), maxOf(1f, num("w")), maxOf(1f, num("h")), strokes, (o["prefs"] as? JsonObject)?.toMap().orEmpty())
@@ -189,6 +206,16 @@ object InkCodec {
                                             if (a.size > 4 && a[4] != 0f) add(kotlinx.serialization.json.JsonPrimitive(if (a[4] > 0f) 1 else -1))
                                         },
                                     )
+                                    st.b?.let { b ->
+                                        put(
+                                            "b",
+                                            buildJsonArray {
+                                                add(kotlinx.serialization.json.JsonPrimitive(b[0].roundToInt()))
+                                                add(kotlinx.serialization.json.JsonPrimitive(b[1].roundToInt()))
+                                                for (i in 2..5) add(kotlinx.serialization.json.JsonPrimitive(r(b[i])))
+                                            },
+                                        )
+                                    }
                                 }
                             },
                         )

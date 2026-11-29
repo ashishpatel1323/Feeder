@@ -58,4 +58,41 @@ class InkReflowTest {
         val web = InkCodec.parse("""{"v":1,"sig":"s","ox":0,"oy":0,"w":1,"h":1,"s":[{"c":"blue","w":2,"p":[0,0],"a":[3,1.5,-2,18]}]}""")!!
         assertArrayEquals(floatArrayOf(3f, 1.5f, -2f, 18f), web.strokes[0].a, 0f)
     }
+
+    /** A paragraph of [lines] lines of [n] letters, [fs] font size, starting at (0, 0). */
+    private fun para(
+        lines: Int,
+        n: Int,
+        fs: Float = 16f,
+    ) = (0 until lines).flatMap { r -> line(0f, r * fs * 1.5f, n, fs) }
+
+    @Test
+    fun aCircleRoundAParagraphStillGoesRoundItAfterReflow() {
+        // Written round 3 lines of 40 letters (24 dp line height); reflowed to 6 lines of 20
+        val circle =
+            FloatArray(52) { i ->
+                val t = (i / 2) / 25.0 * 2 * Math.PI
+                if (i % 2 == 0) (192 + 210 * Math.cos(t)).toFloat() else (28 + 46 * Math.sin(t)).toFloat()
+            }
+        val st = InkReflow.anchorStrokes(0f, 0f, listOf(SketchStroke(HighlightColor.PINK, 2f, circle)), para(3, 40))[0]
+        val b = st.b!!
+        assertEquals(0f, b[0])
+        assertEquals(119f, b[1])
+        val after = para(6, 20)
+        val placed = InkReflow.reflowStrokes(listOf(st), after)!![0]
+        val xs = placed.p.filterIndexed { i, _ -> i % 2 == 0 }
+        val ys = placed.p.filterIndexed { i, _ -> i % 2 == 1 }
+        // Encloses all the reflowed letters
+        assertTrue(xs.min() < 0f && xs.max() > 20 * 9.6f)
+        assertTrue(ys.min() < 0f && ys.max() > 5 * 24f + 16f)
+    }
+
+    @Test
+    fun aTickOrUnderlineHasNoCoverAndTheCodecKeepsIt() {
+        val under = InkReflow.anchorStrokes(0f, 0f, listOf(stroke(0f, 18f, 100f, 18f)), para(3, 40))[0]
+        assertNull(under.b)
+        val circle = InkReflow.anchorStrokes(0f, 0f, listOf(stroke(-5f, -5f, 400f, -5f, 400f, 60f, -5f, 60f, -5f, -5f)), para(3, 40))
+        val back = InkCodec.parse(InkCodec.encode(InkData("s", 0f, 0f, 1f, 1f, circle)))!!
+        assertArrayEquals(circle[0].b, back.strokes[0].b, 0.06f)
+    }
 }

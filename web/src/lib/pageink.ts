@@ -35,6 +35,13 @@ export interface InkStroke {
    * of it; then ax is that edge of the paragraph instead, so the note stays in the margin.
    */
   a?: [number, number, number, number] | [number, number, number, number, number]
+  /**
+   * A big drawing over the text (a circle round lines, a scribble or bracket across them):
+   * [k1, k2, x0, y0, x1, y1], the first and last letter it covers (counted like a[0]) and the box
+   * of those letters in the note's coordinates when written. On another layout the drawing is
+   * stretched to cover the same letters, so it still goes round the same words.
+   */
+  b?: [number, number, number, number, number, number]
 }
 
 export interface InkData {
@@ -72,7 +79,8 @@ export function parseInk(raw: string | null | undefined): InkData | null {
       .filter((st): st is InkStroke => !!st && Array.isArray(st.p) && st.p.length >= 2)
       .map((st) => {
         const a = Array.isArray(st.a) && (st.a.length === 4 || st.a.length === 5) && st.a.every((n) => typeof n === 'number' && Number.isFinite(n)) && st.a[3] > 0 ? (st.a.slice() as InkStroke['a']) : undefined
-        return { c: COLORS.includes(st.c) ? st.c : 'blue', w: typeof st.w === 'number' && st.w > 0 ? st.w : 2, p: st.p.map((n) => (Number.isFinite(n) ? n : 0)), ...(a ? { a } : {}) }
+        const b = Array.isArray(st.b) && st.b.length === 6 && st.b.every((n) => typeof n === 'number' && Number.isFinite(n)) && st.b[1] >= st.b[0] && st.b[4] > st.b[2] && st.b[5] > st.b[3] ? (st.b.slice() as InkStroke['b']) : undefined
+        return { c: COLORS.includes(st.c) ? st.c : 'blue', w: typeof st.w === 'number' && st.w > 0 ? st.w : 2, p: st.p.map((n) => (Number.isFinite(n) ? n : 0)), ...(a ? { a } : {}), ...(a && b ? { b } : {}) }
       })
     if (!s.length) return null
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
@@ -84,7 +92,7 @@ export function parseInk(raw: string | null | undefined): InkData | null {
 
 export function encodeInk(d: InkData): string {
   const r = (n: number) => Math.round(n * 10) / 10
-  return JSON.stringify({ ...d, ox: r(d.ox), oy: r(d.oy), w: r(d.w), h: r(d.h), s: d.s.map((st) => ({ c: st.c, w: r(st.w), p: st.p.map(r), ...(st.a ? { a: [Math.round(st.a[0]), r(st.a[1]), r(st.a[2]), r(st.a[3]), ...(st.a[4] ? [Math.sign(st.a[4])] : [])] } : {}) })) })
+  return JSON.stringify({ ...d, ox: r(d.ox), oy: r(d.oy), w: r(d.w), h: r(d.h), s: d.s.map((st) => ({ c: st.c, w: r(st.w), p: st.p.map(r), ...(st.a ? { a: [Math.round(st.a[0]), r(st.a[1]), r(st.a[2]), r(st.a[3]), ...(st.a[4] ? [Math.sign(st.a[4])] : [])] } : {}), ...(st.a && st.b ? { b: [Math.round(st.b[0]), Math.round(st.b[1]), r(st.b[2]), r(st.b[3]), r(st.b[4]), r(st.b[5])] } : {}) })) })
 }
 
 /** A letter of a note's words: its box, relative to the paragraph's top left corner, and font size (CSS px). */
@@ -131,6 +139,15 @@ export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: Lett
         b = boxes[j]
       if (a.x0 - pad <= b.x1 && b.x0 - pad <= a.x1 && a.y0 - pad <= b.y1 && b.y0 - pad <= a.y1) parent[find(i)] = find(j)
     }
+  // Everything written in the same margin is one note there (lines of handwriting stay together)
+  if (edges && edges.right - edges.left > 40) {
+    const sideOf = (b: { x0: number; x1: number }) => (b.x0 >= edges.right - 2 ? 1 : b.x1 <= edges.left + 2 ? -1 : 0)
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const si = sideOf(boxes[i])
+        if (si && si === sideOf(boxes[j])) parent[find(i)] = find(j)
+      }
+  }
   const groups = new Map<number, number[]>()
   boxes.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]))
   const out = d.s.map((st) => ({ ...st }))
@@ -159,9 +176,61 @@ export function anchorStrokes(d: Pick<InkData, 'ox' | 'oy' | 's'>, letters: Lett
     const ax = side === 1 ? edges!.right : side === -1 ? edges!.left : l.x
     // k counts from the start of the note's words (letters before them count negative)
     const k = best - before
-    for (const i of members) out[i].a = side ? [k, ax - d.ox, l.y - d.oy, l.fs || fsMid, side] : [k, ax - d.ox, l.y - d.oy, l.fs || fsMid]
+    const cover = side ? null : coverOf(letters, x0, y0, x1, y1)
+    for (const i of members) {
+      out[i].a = side ? [k, ax - d.ox, l.y - d.oy, l.fs || fsMid, side] : [k, ax - d.ox, l.y - d.oy, l.fs || fsMid]
+      if (cover) out[i].b = [cover.k1 - before, cover.k2 - before, cover.x0 - d.ox, cover.y0 - d.oy, cover.x1 - d.ox, cover.y1 - d.oy]
+      else delete out[i].b
+    }
   }
   return out
+}
+
+/**
+ * The letters a big drawing covers: those whose middles are inside its box, when they run over
+ * two lines or more (a tick or an underline covers no lines and keeps its one letter). Returns the
+ * first and last of them and the box of all the letters between, or null.
+ */
+export function coverOf(letters: LetterBox[], x0: number, y0: number, x1: number, y1: number): { k1: number; k2: number; x0: number; y0: number; x1: number; y1: number } | null {
+  let k1 = -1,
+    k2 = -1
+  const lines = new Set<number>()
+  letters.forEach((l, k) => {
+    const cx = l.x + l.w / 2,
+      cy = l.y + l.h / 2
+    if (cx < x0 || cx > x1 || cy < y0 || cy > y1) return
+    if (k1 < 0) k1 = k
+    k2 = k
+    lines.add(Math.round(cy / Math.max(1, l.h * 0.8)))
+  })
+  if (k1 < 0 || k2 - k1 < 5 || lines.size < 2) return null
+  return { k1, k2, ...letterExtent(letters, k1, k2) }
+}
+
+/** The box round letters k1..k2. */
+function letterExtent(letters: LetterBox[], k1: number, k2: number) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity
+  for (let k = Math.max(0, k1); k <= Math.min(letters.length - 1, k2); k++) {
+    const l = letters[k]
+    x0 = Math.min(x0, l.x)
+    y0 = Math.min(y0, l.y)
+    x1 = Math.max(x1, l.x + l.w)
+    y1 = Math.max(y1, l.y + l.h)
+  }
+  return { x0, y0, x1, y1 }
+}
+
+/**
+ * Stretches a value from the box it covered when written to the box those letters have now. Past
+ * the box's edges (a circle's curve round the words) it moves by the text's scale instead.
+ */
+function stretch(v: number, a0: number, a1: number, b0: number, b1: number, scale: number) {
+  if (v < a0) return b0 - (a0 - v) * scale
+  if (v > a1) return b1 + (v - a1) * scale
+  return b0 + ((v - a0) / Math.max(1e-6, a1 - a0)) * (b1 - b0)
 }
 
 /**
@@ -178,18 +247,30 @@ export function reflowStrokes(strokes: InkStroke[], letters: LetterBox[], bounds
     const scale = Math.min(3, Math.max(0.33, (l.fs || fs) / fs))
     // A margin note starts from the paragraph's edge now; others from their letter
     const x = side === 1 && edges ? edges.right : side === -1 && edges ? edges.left : l.x
-    return { st: { ...st, w: st.w * scale, p: st.p.map((n, i) => (i % 2 ? l.y + (n - ay) * scale : x + (n - ax) * scale)) }, key: st.a!.join(','), side }
+    // A big drawing over the text: stretched to cover the same letters as when written
+    if (st.b && !side) {
+      const [k1, k2, bx0, by0, bx1, by1] = st.b
+      const i1 = before + Math.round(k1),
+        i2 = before + Math.round(k2)
+      if (i1 >= 0 && i2 < letters.length && i2 >= i1) {
+        const e = letterExtent(letters, i1, i2)
+        const p = st.p.map((n, i) => (i % 2 ? stretch(n, by0, by1, e.y0, e.y1, scale) : stretch(n, bx0, bx1, e.x0, e.x1, scale)))
+        // A stretched drawing isn't moved back into the column: it covers its words
+        return { st: { ...st, w: st.w * scale, p }, key: st.a!.join(',') + ':' + st.b.join(','), side, stretched: true }
+      }
+    }
+    return { st: { ...st, w: st.w * scale, p: st.p.map((n, i) => (i % 2 ? l.y + (n - ay) * scale : x + (n - ax) * scale)) }, key: st.a!.join(','), side, stretched: false }
   })
   if (bounds && bounds.right > bounds.left) {
     const groups = new Map<string, { g: InkStroke[]; side: number }>()
-    for (const { st, key, side } of placed) groups.set(key, { g: [...(groups.get(key)?.g ?? []), st], side })
+    for (const { st, key, side, stretched } of placed) if (!stretched) groups.set(key, { g: [...(groups.get(key)?.g ?? []), st], side })
     for (const { g, side } of groups.values()) {
       let x0 = Math.min(...g.map((st) => bboxOf(st.p).x0 - st.w))
       let x1 = Math.max(...g.map((st) => bboxOf(st.p).x1 + st.w))
-      // A margin note in a narrow margin: shrink it to fit (down to half size) before it covers text
+      // A margin note in a narrow margin: shrink it to fit (down to about a third) before it covers text
       const room = side === 1 && edges ? bounds.right - edges.right : side === -1 && edges ? edges.left - bounds.left : 0
       if (side && room > 0 && x1 - x0 > room) {
-        const f = Math.max(0.5, room / (x1 - x0))
+        const f = Math.max(0.35, room / (x1 - x0))
         const ox = side === 1 ? x0 : x1
         const oy = Math.min(...g.map((st) => bboxOf(st.p).y0))
         for (const st of g) {
@@ -358,7 +439,10 @@ export function paintInk(doc: Document, root: Element, inks: PageInk[], onUpgrad
       } else if (letters.length) {
         // Keep it within the text column: the page's width, or the column a paginated book shows
         const rr = root.getBoundingClientRect()
-        let b = { left: rr.left, right: rr.right }
+        // The page's width (margin notes may use the space beside the text), or the column a
+        // paginated book shows
+        const vw = doc.documentElement.clientWidth || rr.right
+        let b = { left: Math.min(rr.left, 4), right: Math.max(rr.right, vw - 4) }
         if (rr.width > first.width * 1.6) {
           const lx = first.left + letters[0].x
           const frag = [...block.getClientRects()].find((f) => lx >= f.left - 1 && lx <= f.right + 1) ?? first

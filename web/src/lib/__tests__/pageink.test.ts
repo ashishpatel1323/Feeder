@@ -80,3 +80,28 @@ describe('strokes next to letters before the words', () => {
     expect(p.p[1]).toBeCloseTo(120)
   })
 })
+
+describe('big drawings over the text', () => {
+  const para = (lines: number, n: number, fs = 16) =>
+    Array.from({ length: lines * n }, (_, i) => ({ x: (i % n) * fs * 0.6, y: Math.floor(i / n) * fs * 1.5, w: fs * 0.6, h: fs, fs }))
+  const circle = Array.from({ length: 26 }, (_, i) => [192 + 210 * Math.cos((i / 25) * 2 * Math.PI), 28 + 46 * Math.sin((i / 25) * 2 * Math.PI)]).flat()
+
+  it('a circle round a paragraph still goes round it after the text reflows', () => {
+    const [st] = anchorStrokes({ ox: 0, oy: 0, s: [{ c: 'pink', w: 2, p: circle }] }, para(3, 40))
+    expect(st.b?.slice(0, 2)).toEqual([0, 119])
+    const [placed] = reflowStrokes([st], para(6, 20))!
+    const xs = placed.p.filter((_, i) => i % 2 === 0)
+    const ys = placed.p.filter((_, i) => i % 2 === 1)
+    expect(Math.min(...xs)).toBeLessThan(0)
+    expect(Math.max(...xs)).toBeGreaterThan(20 * 9.6)
+    expect(Math.min(...ys)).toBeLessThan(0)
+    expect(Math.max(...ys)).toBeGreaterThan(5 * 24 + 16)
+  })
+
+  it('a tick or underline keeps its one letter, and the cover survives the codec', () => {
+    const [under] = anchorStrokes({ ox: 0, oy: 0, s: [{ c: 'pink', w: 2, p: [0, 18, 100, 18] }] }, para(3, 40))
+    expect(under.b).toBeUndefined()
+    const s = anchorStrokes({ ox: 0, oy: 0, s: [{ c: 'pink', w: 2, p: [-5, -5, 400, -5, 400, 60, -5, 60, -5, -5] }] }, para(3, 40))
+    expect(parseInk(encodeInk({ v: 1, sig: 's', ox: 0, oy: 0, w: 1, h: 1, s }))!.s[0].b).toEqual(s[0].b)
+  })
+})
