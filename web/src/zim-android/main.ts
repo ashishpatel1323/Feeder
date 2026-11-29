@@ -9,6 +9,7 @@
 import { indexText, rangeFor, type TextIndex } from '../ebook-android/textindex'
 import { attachInkCapture, encodeInk, flushInk, inkMarkAt, paintInk, parseInk, type InkData, type PageInk } from '../lib/pageink'
 import { locateRange, textOf } from '../lib/textanchor'
+import { applyZimReadingView } from '../lib/zim/readingview'
 import type { SketchColor } from '../lib/sketch'
 import { anchorOf } from '../lib/textanchor'
 import { rangeAt, firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
@@ -35,6 +36,10 @@ if (!w.feederZim && document.body) {
   let tts: TextIndex | null = null
   let following = true
   let lastMark: Range | null = null
+
+  // Same page on every device: the page's main text in the article layout (the app says so)
+  const reading = (w as unknown as { FEEDER_ZIM_READING?: { on: boolean; fontBase: string; dark: boolean } }).FEEDER_ZIM_READING
+  if (reading?.on) applyZimReadingView(document, reading.fontBase, reading.dark)
 
   injectMarkStyles(document)
 

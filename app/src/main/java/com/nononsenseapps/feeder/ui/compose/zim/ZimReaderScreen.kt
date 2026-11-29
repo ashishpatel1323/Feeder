@@ -38,12 +38,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.model.PlaybackStatus
@@ -169,6 +173,12 @@ fun ZimReaderScreen(
     val highlightStore: HighlightStore by di.instance()
     val ttsStateHolder: TTSStateHolder by di.instance()
     val repository: Repository by di.instance()
+    // Same page on every device: ZIM pages show their main text in the article layout, unless
+    // this book is set to show its original pages (lib/zim/readingview.ts)
+    val samePage by repository.samePage.collectAsStateWithLifecycle()
+    val zimPrefs = remember { context.getSharedPreferences("zim", android.content.Context.MODE_PRIVATE) }
+    var originalPages by remember(bookId) { mutableStateOf(zimPrefs.getBoolean("original:$bookId", false)) }
+    val readingDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val recentHistory: com.nononsenseapps.feeder.model.history.CentralHistoryRecorder by di.instance()
 
     /** The page shown, as its path in the book; null until a page of the book has loaded. */
@@ -233,6 +243,9 @@ fun ZimReaderScreen(
     val currentPageTitle by rememberUpdatedState(pageTitle)
     val currentBookTitle by rememberUpdatedState(bookTitle)
     val currentTtsId by rememberUpdatedState(ttsId)
+    val currentSamePage by rememberUpdatedState(samePage)
+    val currentOriginal by rememberUpdatedState(originalPages)
+    val currentReadingDark by rememberUpdatedState(readingDark)
     val currentItemKey by rememberUpdatedState(itemKey)
     val currentPenColor by rememberUpdatedState(pen.color)
     val bridge =
@@ -473,6 +486,19 @@ fun ZimReaderScreen(
                         IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
                             Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
                         }
+                        if (samePage) {
+                            // Reading view (same page on every device) or the site as it was saved
+                            IconButton(onClick = {
+                                originalPages = !originalPages
+                                zimPrefs.edit().putBoolean("original:$bookId", originalPages).apply()
+                                webView?.reload()
+                            }) {
+                                Icon(
+                                    if (originalPages) Icons.Outlined.Article else Icons.Outlined.Language,
+                                    contentDescription = stringResource(if (originalPages) R.string.zim_reading_view else R.string.zim_original_page),
+                                )
+                            }
+                        }
                         IconButton(onClick = { mainPath?.let { open(it) } }) {
                             Icon(Icons.Outlined.Home, contentDescription = stringResource(R.string.zim_main_page))
                         }
@@ -595,6 +621,16 @@ fun ZimReaderScreen(
                                             view: WebView,
                                             request: WebResourceRequest,
                                         ): WebResourceResponse? {
+                                            // The app's fonts, for the reading view (same page on every device)
+                                            if (request.url.host == ZimWebContent.HOST &&
+                                                request.url.path
+                                                    .orEmpty()
+                                                    .startsWith("/__feeder/fonts/")
+                                            ) {
+                                                return runCatching {
+                                                    WebResourceResponse("font/ttf", null, ctx.assets.open("fonts/" + request.url.lastPathSegment))
+                                                }.getOrNull()
+                                            }
                                             if (request.url.host == ZimWebContent.HOST) return ZimWebContent.respond(library, request)
                                             // Anything outside the book stays offline
                                             return WebResourceResponse("text/plain", "utf-8", 403, "Offline", emptyMap(), "".byteInputStream())
@@ -638,6 +674,11 @@ fun ZimReaderScreen(
                                             // History: every page shown is its own entry
                                             at?.let { (_, path) -> recentHistory.zimPage(bookId, path, pageTitle, currentBookTitle) }
                                             if (at != null && script != null) {
+                                                val readingOn = currentSamePage && !currentOriginal
+                                                view.evaluateJavascript(
+                                                    "window.FEEDER_ZIM_READING={on:$readingOn,fontBase:'https://${ZimWebContent.HOST}/__feeder/fonts/',dark:$currentReadingDark};",
+                                                    null,
+                                                )
                                                 view.evaluateJavascript(script, null)
                                                 library.pendingHighlight?.let {
                                                     library.pendingHighlight = null
