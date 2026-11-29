@@ -1252,7 +1252,7 @@ class QueryParamsBuilder {
     override fun toString(): String = sb.toString()
 }
 
-/** Home (redesign): Jump back in, then a shelf per playlist. The bar's first tab. */
+/** Home: books in progress (Continue), then the playlists. The bar's first tab. */
 data object ShelvesDestination : NavigationDestination(
     path = "shelves",
     navArguments = emptyList(),
@@ -1285,6 +1285,8 @@ data object ShelvesDestination : NavigationDestination(
                         ),
                     openPlaylist = { id -> PlaylistsDestination.navigate(navController, open = id) },
                     openSettings = { SettingsDestination.navigate(navController) },
+                    openBooks = { BooksDestination.navigate(navController) },
+                    openPlaylists = { PlaylistsDestination.navigate(navController) },
                 ),
         )
     }

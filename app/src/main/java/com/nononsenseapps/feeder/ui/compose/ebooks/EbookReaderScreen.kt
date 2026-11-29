@@ -254,7 +254,8 @@ fun EbookReaderScreen(
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     /** Read aloud reached the end of a chapter: keep reading once the next one is shown. */
-    val continueNext = remember { mutableStateOf(false) }
+    // Home's Play on an ebook starts read aloud once the first page shows
+    val continueNext = remember { mutableStateOf(com.nononsenseapps.feeder.ui.compose.home.HomeBooks.takeListen(bookId)) }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
 

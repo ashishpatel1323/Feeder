@@ -250,6 +250,8 @@ class PlaylistsViewModel(
 
     fun open(id: String?) {
         openId.value = id
+        // Home counts what's new since the playlist was last opened
+        if (id != null) com.nononsenseapps.feeder.ui.compose.home.HomeBooks.markSeen(app, id)
     }
 
     /**
