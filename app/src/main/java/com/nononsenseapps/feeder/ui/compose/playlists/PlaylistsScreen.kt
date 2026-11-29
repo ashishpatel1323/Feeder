@@ -98,11 +98,16 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.archmodel.DateBucketBounds
+import com.nononsenseapps.feeder.archmodel.DateBucketKey
+import com.nononsenseapps.feeder.archmodel.Repository
+import com.nononsenseapps.feeder.archmodel.SwipeAsRead
 import com.nononsenseapps.feeder.model.playlists.ItemKind
 import com.nononsenseapps.feeder.model.playlists.PLAYLIST_COLORS
 import com.nononsenseapps.feeder.model.playlists.PLAYLIST_ICONS
 import com.nononsenseapps.feeder.model.playlists.PlayStatus
 import com.nononsenseapps.feeder.model.playlists.Playlist
+import com.nononsenseapps.feeder.model.playlists.PlaylistSort
 import com.nononsenseapps.feeder.model.playlists.QueueState
 import com.nononsenseapps.feeder.model.playlists.SmartRules
 import com.nononsenseapps.feeder.model.playlists.describe
@@ -121,11 +126,15 @@ import com.nononsenseapps.feeder.ui.compose.components.DeleteRequest
 import com.nononsenseapps.feeder.ui.compose.components.DeleteScope
 import com.nononsenseapps.feeder.ui.compose.components.DeleteVerb
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
+import com.nononsenseapps.feeder.ui.compose.feed.FeedListGroupHeader
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
+import com.nononsenseapps.feeder.ui.compose.feed.dateHeaderText
+import com.nononsenseapps.feeder.ui.compose.feed.rememberGroupHeaderLabels
 import com.nononsenseapps.feeder.ui.compose.item.ItemActionButton
 import com.nononsenseapps.feeder.ui.compose.item.ItemRow
 import com.nononsenseapps.feeder.ui.compose.item.ItemRowActions
 import com.nononsenseapps.feeder.ui.compose.item.ItemRowModel
+import com.nononsenseapps.feeder.ui.compose.item.SwipeToReadOrSave
 import com.nononsenseapps.feeder.ui.compose.item.ageText
 import com.nononsenseapps.feeder.ui.compose.item.rememberItemCommands
 import com.nononsenseapps.feeder.ui.compose.item.rememberItemProgress
@@ -134,6 +143,10 @@ import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.SensibleTopAppBar
 import kotlinx.coroutines.launch
+import org.kodein.di.compose.LocalDI
+import org.kodein.di.instance
+import java.time.Instant
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -427,6 +440,15 @@ private fun PlaylistDetail(
         onOpenArticle(id)
     }
 
+    val swipeAsRead by rememberSwipeAsRead()
+    // A smart playlist that only holds unread items drops a row once read, so it is not slid back
+    val staysAfterRead = !(pl.smart && pl.rules.statuses.isNotEmpty() && PlayStatus.READ !in pl.rules.statuses)
+    // Date groups as in the article list, when the playlist is in date order
+    val groupKeys = remember(items, pl.smart, pl.sort) { playlistDateGroups(pl, items) }
+    var collapsedGroups by remember(pl.id) { mutableStateOf(emptySet<DateBucketKey>()) }
+    val groupLabels = rememberGroupHeaderLabels()
+    val locale = LocalConfiguration.current.locales.get(0)
+
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(
@@ -524,84 +546,119 @@ private fun PlaylistDetail(
                 )
             }
         }
-        itemsIndexed(items, key = { _, it -> it.id }) { index, it ->
-            val kind = it.kind
-            val pos = state.ctx.positions[it.id]
-            // Episodes from the podcast player's positions, videos from YouTube's as well
-            val progress = rememberItemProgress(it.id, if (kind == ItemKind.YOUTUBE) VideoPositions.articleKey(it.feedUrl, it.guid) else "")
-            ItemRow(
-                model =
-                    ItemRowModel(
-                        id = it.id,
-                        title = it.title,
-                        feedTitle = it.feedTitle,
-                        age = ageText(it.sortTime),
-                        kind = kind,
-                        lengthSeconds =
-                            itemSeconds(
+        items.forEachIndexed { index, it ->
+            val groupKey = groupKeys?.get(index)
+            if (groupKey != null && (index == 0 || groupKeys[index - 1] != groupKey)) {
+                item(key = "group:$groupKey") {
+                    val inGroup = remember(items, groupKeys, groupKey) { items.filterIndexed { i, _ -> groupKeys[i] == groupKey } }
+                    FeedListGroupHeader(
+                        text = dateHeaderText(groupKey, groupLabels, locale),
+                        collapsed = groupKey in collapsedGroups,
+                        onToggle = {
+                            collapsedGroups = if (groupKey in collapsedGroups) collapsedGroups - groupKey else collapsedGroups + groupKey
+                        },
+                        unreadCount = inGroup.count { c -> !c.read },
+                        onMarkGroupAsRead = { inGroup.filter { c -> !c.read }.forEach { c -> commands.setRead(c.id, true) } },
+                        onToggleAll = {
+                            val all = groupKeys.filterNotNull().toSet()
+                            collapsedGroups = if (collapsedGroups.containsAll(all)) emptySet() else all
+                        },
+                    )
+                }
+            }
+            if (groupKey != null && groupKey in collapsedGroups) return@forEachIndexed
+            item(key = it.id) {
+                val kind = it.kind
+                val pos = state.ctx.positions[it.id]
+                // Episodes from the podcast player's positions, videos from YouTube's as well
+                val progress = rememberItemProgress(it.id, if (kind == ItemKind.YOUTUBE) VideoPositions.articleKey(it.feedUrl, it.guid) else "")
+                SwipeToReadOrSave(
+                    read = it.read,
+                    saved = it.bookmarked,
+                    kind = kind,
+                    swipeAsRead = swipeAsRead,
+                    onToggleRead = { commands.setRead(it.id, !it.read) },
+                    onToggleSave = { commands.setSaved(it.id, !it.bookmarked) },
+                    staysAfterRead = staysAfterRead,
+                    // Taps are taken here, around the swipe layer, as in the article list
+                    modifier = Modifier.clickable { openArticle(it.id) },
+                ) { rowModifier, onContentLayout ->
+                    ItemRow(
+                        modifier = rowModifier,
+                        onContentLayout = onContentLayout,
+                        model =
+                            ItemRowModel(
+                                id = it.id,
+                                title = it.title,
+                                feedTitle = it.feedTitle,
+                                age = ageText(it.sortTime),
                                 kind = kind,
-                                wordCount = if (it.fullTextByDefault && it.wordCountFull > 0) it.wordCountFull else it.wordCount,
-                                enclosureDuration = it.enclosureDuration,
-                                knownLength = state.ctx.knownLengths[it.id],
-                                positionLength = pos?.second,
-                            ),
-                        read = it.read,
-                        saved = it.bookmarked,
-                        image = it.image?.url ?: it.feedImage,
-                        progress = progress,
-                        offlineAudio =
-                            when {
-                                it.id in offline.ready -> 1f
-                                it.id == offline.preparingId -> offline.progress
-                                else -> null
-                            },
-                    ),
-                actions =
-                    ItemRowActions(
-                        // Episodes and videos play here, in this playlist's order; articles open
-                        onPrimary = { if (kind == ItemKind.PODCAST) viewModel.play(pl, start = index) else openArticle(it.id) },
-                        onToggleSave = { commands.setSaved(it.id, !it.bookmarked) },
-                        onPlaylist = { addToPlaylist(it.id, it.title) },
-                        onToggleRead = { commands.setRead(it.id, !it.read) },
-                        onDelete = { commands.delete(it.id, snackbar) },
-                    ),
-                onOpen = { openArticle(it.id) },
-                highlighted = it.id == playingId,
-                primaryLabel = if (it.id == playingId) stringResource(R.string.item_now_playing) else null,
-                extras = {
-                    if (!pl.smart) {
-                        ItemActionButton(
-                            icon = Icons.Default.KeyboardArrowUp,
-                            label = stringResource(R.string.item_action_move_up),
-                            onClick = { viewModel.move(pl.id, it.id, index - 1) },
-                            enabled = index > 0,
-                        )
-                        ItemActionButton(
-                            icon = Icons.Default.KeyboardArrowDown,
-                            label = stringResource(R.string.item_action_move_down),
-                            onClick = { viewModel.move(pl.id, it.id, index + 1) },
-                            enabled = index < items.size - 1,
-                        )
-                        ItemActionButton(
-                            icon = Icons.Default.Close,
-                            label = stringResource(R.string.item_action_remove),
-                            onClick = {
-                                deleteConfirmer.ask(
-                                    DeleteRequest(
-                                        title = R.string.confirm_delete_title_remove_from_playlist,
-                                        itemName = it.title,
-                                        scope = DeleteScope.ALL_DEVICES,
-                                        verb = DeleteVerb.REMOVE,
-                                        extra = R.string.confirm_delete_extra_playlist_entry,
-                                        onConfirm = { viewModel.remove(pl.id, it.id) },
+                                lengthSeconds =
+                                    itemSeconds(
+                                        kind = kind,
+                                        wordCount = if (it.fullTextByDefault && it.wordCountFull > 0) it.wordCountFull else it.wordCount,
+                                        enclosureDuration = it.enclosureDuration,
+                                        knownLength = state.ctx.knownLengths[it.id],
+                                        positionLength = pos?.second,
                                     ),
+                                read = it.read,
+                                saved = it.bookmarked,
+                                image = it.image?.url ?: it.feedImage,
+                                progress = progress,
+                                offlineAudio =
+                                    when {
+                                        it.id in offline.ready -> 1f
+                                        it.id == offline.preparingId -> offline.progress
+                                        else -> null
+                                    },
+                            ),
+                        actions =
+                            ItemRowActions(
+                                // Episodes and videos play here, in this playlist's order; articles open
+                                onPrimary = { if (kind == ItemKind.PODCAST) viewModel.play(pl, start = index) else openArticle(it.id) },
+                                onToggleSave = { commands.setSaved(it.id, !it.bookmarked) },
+                                onPlaylist = { addToPlaylist(it.id, it.title) },
+                                onToggleRead = { commands.setRead(it.id, !it.read) },
+                                onDelete = { commands.delete(it.id, snackbar) },
+                            ),
+                        highlighted = it.id == playingId,
+                        primaryLabel = if (it.id == playingId) stringResource(R.string.item_now_playing) else null,
+                        extras = {
+                            if (!pl.smart) {
+                                ItemActionButton(
+                                    icon = Icons.Default.KeyboardArrowUp,
+                                    label = stringResource(R.string.item_action_move_up),
+                                    onClick = { viewModel.move(pl.id, it.id, index - 1) },
+                                    enabled = index > 0,
                                 )
-                            },
-                        )
-                    }
-                },
-            )
-            HorizontalDivider()
+                                ItemActionButton(
+                                    icon = Icons.Default.KeyboardArrowDown,
+                                    label = stringResource(R.string.item_action_move_down),
+                                    onClick = { viewModel.move(pl.id, it.id, index + 1) },
+                                    enabled = index < items.size - 1,
+                                )
+                                ItemActionButton(
+                                    icon = Icons.Default.Close,
+                                    label = stringResource(R.string.item_action_remove),
+                                    onClick = {
+                                        deleteConfirmer.ask(
+                                            DeleteRequest(
+                                                title = R.string.confirm_delete_title_remove_from_playlist,
+                                                itemName = it.title,
+                                                scope = DeleteScope.ALL_DEVICES,
+                                                verb = DeleteVerb.REMOVE,
+                                                extra = R.string.confirm_delete_extra_playlist_entry,
+                                                onConfirm = { viewModel.remove(pl.id, it.id) },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+                HorizontalDivider()
+            }
         }
     }
 }
@@ -1118,3 +1175,24 @@ internal fun List<com.nononsenseapps.feeder.db.room.PlaylistCandidate>.playlistA
         .distinct()
         .take(4)
         .toList()
+
+/** Swipe to mark read / save: off, from the end, or from anywhere, as set for the article list. */
+@Composable
+private fun rememberSwipeAsRead(): androidx.compose.runtime.State<SwipeAsRead> {
+    val repository: Repository by LocalDI.current.instance()
+    return repository.swipeAsRead.collectAsStateWithLifecycle()
+}
+
+/**
+ * Date group of each item, as the article list groups by date: only for smart playlists in
+ * newest or oldest order (a playlist in my own order or by length has no date groups).
+ */
+internal fun playlistDateGroups(
+    pl: Playlist,
+    items: List<com.nononsenseapps.feeder.db.room.PlaylistCandidate>,
+): List<DateBucketKey>? {
+    if (!pl.smart || (pl.sort != PlaylistSort.NEWEST && pl.sort != PlaylistSort.OLDEST)) return null
+    val bounds = DateBucketBounds.current()
+    val zone = ZoneId.systemDefault()
+    return items.map { bounds.keyOf(Instant.ofEpochMilli(it.sortTime).atZone(zone).toLocalDate()) }
+}

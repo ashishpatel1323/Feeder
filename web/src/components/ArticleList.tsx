@@ -528,6 +528,7 @@ export function ArticleList(p: Props) {
                       onDelete={() => remove([item])}
                       inPlaylist={inPlaylists.has(item.id)}
                       snippetLines={s.snippetLines}
+                      swipe={!picked.size}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         // Right-click inside the selection acts on all of it; elsewhere, on that article only

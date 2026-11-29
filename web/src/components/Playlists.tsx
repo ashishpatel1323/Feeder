@@ -39,7 +39,8 @@ import { readAloud } from '../lib/readaloud'
 import { saveVideo, useVideoSavingAvailable } from '../lib/offline'
 import { articleVideoId } from '../lib/youtube'
 import { Icon, IconButton } from './Icon'
-import { deleteItemWithUndo, ItemRow, usePlaylistContext } from './ItemRow'
+import { deleteItemWithUndo, ItemRow, setItemRead, usePlaylistContext } from './ItemRow'
+import { dateBucketKey, dateLabel } from '../lib/listquery'
 import { MoreMenu } from './MoreMenu'
 import { BriefCard } from './BriefCard'
 import { briefItems, isPending, requestBrief, useBriefs } from '../lib/briefs'
@@ -312,6 +313,17 @@ function PlaylistDetail(p: {
   const offline = usePlaylistAudio()
   const { brief, briefEntry, prepareEntry } = usePlaylistActions(pl, its, p.ctx, p.feeds, p.toast)
   useEffect(() => markPlaylistSeen(pl.id), [pl.id])
+  // Date groups as in the article list, for smart playlists in date order
+  const groups = playlistGroups(pl, its)
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
+  useEffect(() => setClosed(new Set()), [pl.id])
+  const toggleGroup = (key: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
 
   const setSort = (sort: Playlist['sort']) => void savePlaylist({ ...pl, sort })
   const move = (id: string, to: number) => void savePlaylist(moveItem(pl, id, to))
@@ -405,95 +417,153 @@ function PlaylistDetail(p: {
           <p className="mf-note">{pl.smart ? 'Loosen a rule, or wait for new episodes and articles.' : 'Use the Playlist button on any article, episode or video to add it here.'}</p>
         </div>
       ) : (
-        <ol className="pl-items">
-          {its.map((it, index) => {
-            const kind = kindOf(it, p.ctx)
-            const needsDownload = kind === 'youtube' && !it.offlineVideo
+        <div className="pl-groups">
+          {groups.map((g) => {
+            const collapsed = !!g.label && closed.has(g.key)
+            const unread = g.rows.filter(({ it }) => !it.read)
             return (
-              <li key={it.id}>
-                <ItemRow
-                  item={it}
-                  feed={p.feeds.get(it.feedUrl)}
-                  ctx={p.ctx}
-                  className={`pl-item${it.id === playingId ? ' playing' : ''}${dragging === it.id ? ' dragging' : ''}`}
-                  rowProps={{
-                    draggable: !pl.smart,
-                    onDragStart: (e) => {
-                      setDragging(it.id)
-                      e.dataTransfer.effectAllowed = 'move'
-                      e.dataTransfer.setData('text/plain', it.id)
-                    },
-                    onDragEnd: () => setDragging(null),
-                    onDragOver: (e) => {
-                      if (!pl.smart && dragging) e.preventDefault()
-                    },
-                    onDrop: (e) => {
-                      e.preventDefault()
-                      if (dragging && dragging !== it.id) move(dragging, index)
-                      setDragging(null)
-                    },
-                  }}
-                  leading={
-                    pl.smart ? (
-                      <span className="ir-lead pl-num">{index + 1}</span>
-                    ) : (
-                      <span className="ir-lead pl-grip" aria-hidden="true">
-                        <Icon name="dragHandle" size={18} />
-                      </span>
-                    )
-                  }
-                  onOpen={() => p.onOpenArticle(it.id, its.map((x) => x.id))}
-                  onPrimary={() => p.onPlay(index)}
-                  primaryLabel={it.id === playingId ? 'Playing' : 'Play'}
-                  primaryIcon="play"
-                  metaExtra={
-                    needsDownload ? (
-                      <span>Needs download to play</span>
-                    ) : offline.ready.has(it.id) ? (
-                      <span className="pl-offline">
-                        <Icon name="check" size={14} />
-                        Ready offline
-                      </span>
-                    ) : offline.preparingId === it.id ? (
-                      <span className="pl-offline">Preparing · {Math.round(offline.progress * 100)}%</span>
-                    ) : null
-                  }
-                  inPlaylist
-                  onDelete={() => void deleteItemWithUndo(it, p.toast)}
-                  extras={
-                    !pl.smart ? (
-                      <>
-                        <button type="button" className="mf-btn ir-btn" onClick={() => move(it.id, index - 1)} disabled={index === 0}>
-                          <Icon name="collapse" size={16} />
-                          Move up
-                        </button>
-                        <button type="button" className="mf-btn ir-btn" onClick={() => move(it.id, index + 1)} disabled={index === its.length - 1}>
-                          <Icon name="expand" size={16} />
-                          Move down
-                        </button>
-                        <button
-                          type="button"
-                          className="mf-btn ir-btn"
-                          onClick={async () => {
-                            if (!(await confirmDelete({ title: 'Remove from playlist?', itemName: it.title || 'Untitled', scope: 'all-devices', confirmLabel: 'Remove', extra: `Only leaves ${pl.name}; it stays in Feeder.` }))) return
-                            void removeFromPlaylist(pl.id, [it.id])
-                            p.toast('Taken out of the playlist', { label: 'Undo', run: () => void savePlaylist(pl) })
-                          }}
-                        >
-                          <Icon name="close" size={16} />
-                          Remove
-                        </button>
-                      </>
-                    ) : null
-                  }
-                />
-              </li>
+              <div key={g.key || 'all'} className="group">
+                {g.label ? (
+                  <div
+                    className="group-header"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={!collapsed}
+                    title="Click to collapse"
+                    onClick={() => toggleGroup(g.key)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleGroup(g.key)}
+                  >
+                    <Icon name={collapsed ? 'next' : 'expand'} size={18} />
+                    <span className="group-label">{g.label}</span>
+                    <span className="group-count">{unread.length ? `${unread.length} unread` : `${g.rows.length}`}</span>
+                    {unread.length ? (
+                      <button
+                        className="group-read"
+                        title="Mark group as read"
+                        aria-label={`Mark ${g.label} as read`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          for (const { it } of unread) void setItemRead(it, true)
+                        }}
+                      >
+                        <Icon name="doneAll" size={18} />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {collapsed ? null : (
+                  <ol className="pl-items">
+                    {g.rows.map(({ it, index }) => {
+                  const kind = kindOf(it, p.ctx)
+                  const needsDownload = kind === 'youtube' && !it.offlineVideo
+                  return (
+                    <li key={it.id}>
+                      <ItemRow
+                        item={it}
+                        feed={p.feeds.get(it.feedUrl)}
+                        ctx={p.ctx}
+                        className={`pl-item${it.id === playingId ? ' playing' : ''}${dragging === it.id ? ' dragging' : ''}`}
+                        rowProps={{
+                          draggable: !pl.smart,
+                          onDragStart: (e) => {
+                            setDragging(it.id)
+                            e.dataTransfer.effectAllowed = 'move'
+                            e.dataTransfer.setData('text/plain', it.id)
+                          },
+                          onDragEnd: () => setDragging(null),
+                          onDragOver: (e) => {
+                            if (!pl.smart && dragging) e.preventDefault()
+                          },
+                          onDrop: (e) => {
+                            e.preventDefault()
+                            if (dragging && dragging !== it.id) move(dragging, index)
+                            setDragging(null)
+                          },
+                        }}
+                        leading={
+                          pl.smart ? undefined : (
+                            <span className="ir-lead pl-grip" aria-hidden="true">
+                              <Icon name="dragHandle" size={18} />
+                            </span>
+                          )
+                        }
+                        swipe={!dragging}
+                        onOpen={() => p.onOpenArticle(it.id, its.map((x) => x.id))}
+                        onPrimary={() => p.onPlay(index)}
+                        primaryLabel={it.id === playingId ? 'Playing' : 'Play'}
+                        primaryIcon="play"
+                        metaExtra={
+                          needsDownload ? (
+                            <span>Needs download to play</span>
+                          ) : offline.ready.has(it.id) ? (
+                            <span className="pl-offline">
+                              <Icon name="check" size={14} />
+                              Ready offline
+                            </span>
+                          ) : offline.preparingId === it.id ? (
+                            <span className="pl-offline">Preparing · {Math.round(offline.progress * 100)}%</span>
+                          ) : null
+                        }
+                        inPlaylist
+                        onDelete={() => void deleteItemWithUndo(it, p.toast)}
+                        extras={
+                          !pl.smart ? (
+                            <>
+                              <button type="button" className="mf-btn ir-btn" onClick={() => move(it.id, index - 1)} disabled={index === 0}>
+                                <Icon name="collapse" size={16} />
+                                Move up
+                              </button>
+                              <button type="button" className="mf-btn ir-btn" onClick={() => move(it.id, index + 1)} disabled={index === its.length - 1}>
+                                <Icon name="expand" size={16} />
+                                Move down
+                              </button>
+                              <button
+                                type="button"
+                                className="mf-btn ir-btn"
+                                onClick={async () => {
+                                  if (!(await confirmDelete({ title: 'Remove from playlist?', itemName: it.title || 'Untitled', scope: 'all-devices', confirmLabel: 'Remove', extra: `Only leaves ${pl.name}; it stays in Feeder.` }))) return
+                                  void removeFromPlaylist(pl.id, [it.id])
+                                  p.toast('Taken out of the playlist', { label: 'Undo', run: () => void savePlaylist(pl) })
+                                }}
+                              >
+                                <Icon name="close" size={16} />
+                                Remove
+                              </button>
+                            </>
+                          ) : null
+                        }
+                      />
+                    </li>
+                  )
+                    })}
+                  </ol>
+                )}
+              </div>
             )
           })}
-        </ol>
+        </div>
       )}
     </>
   )
+}
+
+type PlaylistGroup = { key: string; label: string; rows: { it: Item; index: number }[] }
+
+/**
+ * The playlist's rows in date groups (Today, Yesterday, This week…) as the article list shows them.
+ * Only smart playlists in newest or oldest order; others are one group without a header.
+ */
+function playlistGroups(pl: Playlist, its: Item[]): PlaylistGroup[] {
+  const rows = its.map((it, index) => ({ it, index }))
+  if (!pl.smart || (pl.sort !== 'newest' && pl.sort !== 'oldest')) return [{ key: '', label: '', rows }]
+  const out: PlaylistGroup[] = []
+  for (const r of rows) {
+    const key = dateBucketKey(r.it.sortTime)
+    const last = out[out.length - 1]
+    if (last && last.key === key) last.rows.push(r)
+    else out.push({ key, label: dateLabel(key), rows: [r] })
+  }
+  return out
 }
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
