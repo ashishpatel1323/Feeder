@@ -24,6 +24,7 @@ import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import { bookAudio } from '../lib/bookAudio'
 import { BookAudioStatus } from './BookAudioPanel'
 import type { Settings } from '../lib/settings'
+import { applySamePageBox, applySamePageSection, resetPageBox, samePageBookCss, samePageBookSize } from '../lib/ebooks/samepage'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightBar } from './Highlights'
@@ -261,6 +262,23 @@ interface Pending {
 }
 
 function BookReader({ id, at, settings, onBack, toast }: { id: string; at: string | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
+  // Same page on every device (settings.samePage): one page box and font on every screen
+  const samePageRef = useRef(settings.samePage)
+  samePageRef.current = settings.samePage
+  const samePageSizeRef = useRef(0)
+  const styleBook = (view: FoliateView, p: ReaderPrefs) => {
+    if (samePageRef.current && !view.isFixedLayout) {
+      const r = view.getBoundingClientRect()
+      const fs = samePageBookSize(r.width, r.height)
+      samePageSizeRef.current = fs
+      applySamePageBox(view, fs)
+      setStyles(view, bookCss(p) + samePageBookCss(fs, `${location.origin}/fonts/`))
+    } else {
+      if (samePageSizeRef.current) resetPageBox(view)
+      samePageSizeRef.current = 0
+      setStyles(view, bookCss(p))
+    }
+  }
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<FoliateView | null>(null)
   const book = useLiveQuery(() => db.books.get(id), [id])
@@ -352,7 +370,10 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       view.renderer.setAttribute('flow', loadReaderPrefs().flow)
       view.renderer.setAttribute('max-inline-size', '720px')
       view.renderer.setAttribute('gap', '6%')
-      setStyles(view, bookCss(loadReaderPrefs()))
+      styleBook(view, loadReaderPrefs())
+      // Same page: the page box and text size follow the reader's size
+      const ro = new ResizeObserver(() => samePageRef.current && styleBook(view, loadReaderPrefs()))
+      ro.observe(view)
 
       view.addEventListener('relocate', (e) => {
         // A note never spans a page turn
@@ -390,6 +411,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         markFixedPage(view, doc)
         drawFixedHighlights(view, doc, index, highlightsRef.current)
         placeBookSketches(view, doc, index, highlightsRef.current)
+        if (samePageRef.current && !view.isFixedLayout) applySamePageSection(doc)
         inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink), upgradeInk))
         if (!view.isFixedLayout && doc.body) {
           attachInkCapture(doc, {
@@ -551,10 +573,10 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   }, [sketchKey, status.loading])
 
   useEffect(() => {
-    setStyles(viewRef.current, bookCss(prefs))
+    if (viewRef.current) styleBook(viewRef.current, prefs)
     viewRef.current?.renderer?.setAttribute('flow', prefs.flow)
     saveReaderPrefs(prefs)
-  }, [prefs])
+  }, [prefs, settings.samePage])
 
   const onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null

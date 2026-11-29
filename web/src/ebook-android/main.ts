@@ -12,6 +12,7 @@
 // PDF.js finds its worker, fonts and character maps next to this page (assets/ebook/pdfjs)
 ;(globalThis as { FEEDER_PDFJS_BASE?: string }).FEEDER_PDFJS_BASE = './pdfjs/'
 import '../vendor/foliate-js/view.js'
+import { applySamePageBox, applySamePageSection, resetPageBox, samePageBookCss, samePageBookSize } from '../lib/ebooks/samepage'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
 import { authorString, bookCss, injectCsp, langString, type ReaderPrefs } from '../lib/ebooks/reader'
@@ -49,7 +50,10 @@ const bridge: Bridge =
 const COLORS: Record<string, string> = { yellow: '#ffe066', green: '#b7ebc8', blue: '#bcdcff', pink: '#f6c3e0' }
 
 let view: FoliateView | null = null
-let prefs: ReaderPrefs = { fontSize: 100, lineHeight: 1.5, theme: 'light', flow: 'paginated', publisherFont: true }
+let prefs: ReaderPrefs & { samePage?: boolean } = { fontSize: 100, lineHeight: 1.5, theme: 'light', flow: 'paginated', publisherFont: true }
+/** Same page on every device (the app's setting, sent with the reader settings): the page's text size. */
+let samePageSize = 0
+const samePageOn = () => !!prefs.samePage && !!view && !view.isFixedLayout
 let appDark = false
 let highlights = new Map<string, string>()
 /** Margin sketches: strips after their paragraph in reflowable books (as highlights on PDF pages). */
@@ -60,7 +64,11 @@ let sketches: SketchMark[] = []
 let inkNotes: { id: string; cfi: string; ink: string }[] = []
 let pen: { drawAll: boolean; color: SketchColor; erasing: boolean } = { drawAll: false, color: 'pink', erasing: false }
 const inkShown = new WeakMap<Document, Map<string, InkData>>()
-window.addEventListener('resize', () => window.setTimeout(paintAllInk, 400))
+window.addEventListener('resize', () => {
+  // Same page: the page box and text size follow the screen
+  if (samePageOn()) applyPrefs()
+  window.setTimeout(paintAllInk, 400)
+})
 /** An old note given anchors (seen with its own layout): saved like an erase that keeps every stroke. */
 function upgradeInk(id: string, data: InkData) {
   const n = inkNotes.find((x) => x.id === id)
@@ -96,7 +104,15 @@ function showMessage(text: string) {
 function applyPrefs() {
   if (!view?.renderer) return
   view.renderer.setAttribute('flow', prefs.flow)
-  setStyles(view, bookCss(prefs, appDark))
+  if (samePageOn()) {
+    samePageSize = samePageBookSize(window.innerWidth, window.innerHeight)
+    applySamePageBox(view, samePageSize)
+    setStyles(view, bookCss(prefs, appDark) + samePageBookCss(samePageSize, new URL('./fonts/', location.href).href))
+  } else {
+    if (samePageSize) resetPageBox(view)
+    samePageSize = 0
+    setStyles(view, bookCss(prefs, appDark))
+  }
   const bg = { light: '#ffffff', sepia: '#f4ecd8', dark: '#111412' }[prefs.theme === 'auto' ? (appDark ? 'dark' : 'light') : prefs.theme]
   document.documentElement.style.setProperty('--bg', bg)
 }
@@ -203,6 +219,7 @@ function listen(v: FoliateView) {
     markFixedPage(v, doc)
     drawFixedHighlights(v, doc, index, [...highlights].map(([cfi, color]) => ({ cfi, color })))
     placeBookSketches(v, doc, index, sketches)
+    if (samePageOn()) applySamePageSection(doc)
     inkShown.set(doc, paintBookInk(v, doc, index, inkNotes, upgradeInk))
     if (!v.isFixedLayout && doc.body) {
       attachInkCapture(doc, {
