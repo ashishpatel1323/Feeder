@@ -146,6 +146,7 @@ import kotlinx.coroutines.launch
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -444,7 +445,9 @@ private fun PlaylistDetail(
     // A smart playlist that only holds unread items drops a row once read, so it is not slid back
     val staysAfterRead = !(pl.smart && pl.rules.statuses.isNotEmpty() && PlayStatus.READ !in pl.rules.statuses)
     // Date groups as in the article list, when the playlist is in date order
-    val groupKeys = remember(items, pl.smart, pl.sort) { playlistDateGroups(pl, items) }
+    // Keyed on today too, so Today and Yesterday move on when the date changes
+    val today = LocalDate.now()
+    val groupKeys = remember(items, pl.smart, pl.sort, today) { playlistDateGroups(pl, items) }
     var collapsedGroups by remember(pl.id) { mutableStateOf(emptySet<DateBucketKey>()) }
     val groupLabels = rememberGroupHeaderLabels()
     val locale = LocalConfiguration.current.locales.get(0)

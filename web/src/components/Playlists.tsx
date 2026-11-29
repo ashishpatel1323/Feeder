@@ -431,7 +431,7 @@ function PlaylistDetail(p: {
                     aria-expanded={!collapsed}
                     title="Click to collapse"
                     onClick={() => toggleGroup(g.key)}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleGroup(g.key)}
+                    onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && toggleGroup(g.key)}
                   >
                     <Icon name={collapsed ? 'next' : 'expand'} size={18} />
                     <span className="group-label">{g.label}</span>

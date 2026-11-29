@@ -4,7 +4,7 @@
  * you got) on it, a type badge, and the same labeled buttons everywhere: Read/Play/Watch, Save,
  * Playlist, Mark read, Delete. A page adds its own buttons after those (extras).
  */
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, getKv, hideItems, unhideItems, type Feed, type Item } from '../lib/db'
@@ -152,26 +152,35 @@ const SWIPE_SHARE = 0.25
  */
 function useRowSwipe(enabled: boolean, onRead: () => void, onSave: () => void) {
   const [dx, setDx] = useState(0)
+  const [rtl, setRtl] = useState(false)
   const start = useRef<{ x: number; y: number; id: number; w: number; on: boolean } | null>(null)
   const swiped = useRef(false)
-  if (!enabled) return { dx: 0, handlers: {} as React.HTMLAttributes<HTMLDivElement> }
+  // Turned off mid-gesture (a drag, a selection): drop it so it can't come back later
+  useEffect(() => {
+    if (enabled) return
+    start.current = null
+    setDx(0)
+  }, [enabled])
+  // Toward the end of the line saves (right, or left in right-to-left languages)
+  const toSave = dx !== 0 && dx > 0 !== rtl
+  if (!enabled) return { dx: 0, toSave: false, handlers: {} as React.HTMLAttributes<HTMLDivElement> }
   const end = (e: React.PointerEvent<HTMLDivElement>) => {
     const s = start.current
+    if (!s || s.id !== e.pointerId) return
     start.current = null
-    if (!s || !s.on) return
+    if (!s.on) return
     const d = e.clientX - s.x
     setDx(0)
     swiped.current = true
     window.setTimeout(() => (swiped.current = false), 0)
     if (Math.abs(d) < s.w * SWIPE_SHARE) return
-    // Toward the end of the line saves (right, or left in right-to-left languages)
-    const towardEnd = d > 0 !== (getComputedStyle(e.currentTarget).direction === 'rtl')
-    if (towardEnd) onSave()
+    if (d > 0 !== rtl) onSave()
     else onRead()
   }
   const handlers: React.HTMLAttributes<HTMLDivElement> = {
     onPointerDown: (e) => {
-      if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.ir-trail, .ir-acts')) return
+      if (start.current || e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.ir-trail, .ir-acts')) return
+      setRtl(getComputedStyle(e.currentTarget).direction === 'rtl')
       start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth, on: false }
     },
     onPointerMove: (e) => {
@@ -192,7 +201,8 @@ function useRowSwipe(enabled: boolean, onRead: () => void, onSave: () => void) {
       setDx(Math.max(-s.w / 2, Math.min(s.w / 2, x)))
     },
     onPointerUp: end,
-    onPointerCancel: () => {
+    onPointerCancel: (e) => {
+      if (start.current?.id !== e.pointerId) return
       start.current = null
       setDx(0)
     },
@@ -204,7 +214,7 @@ function useRowSwipe(enabled: boolean, onRead: () => void, onSave: () => void) {
       }
     },
   }
-  return { dx, handlers }
+  return { dx, toSave, handlers }
 }
 
 export function ItemRow(p: RowProps) {
@@ -223,7 +233,7 @@ export function ItemRow(p: RowProps) {
   const primaryIcon: IconName = p.primaryIcon ?? (primaryLabel === 'Pause' ? 'pause' : facts.kind === 'article' ? 'article' : 'play')
   const trail = useRef<HTMLSpanElement>(null)
   const setRead = (read: boolean) => (p.onSetRead ? p.onSetRead(read) : void setItemRead(item, read))
-  const { dx, handlers } = useRowSwipe(!!p.swipe, () => setRead(!item.read), () => void toggleSaved(item))
+  const { dx, toSave, handlers } = useRowSwipe(!!p.swipe, () => setRead(!item.read), () => void toggleSaved(item))
   const row = (
     <div
       {...p.rowProps}
@@ -302,7 +312,7 @@ export function ItemRow(p: RowProps) {
     </div>
   )
   if (p.swipe === undefined) return row
-  const saving = dx > 0
+  const saving = toSave
   return (
     <div className={`ir-swipe${dx ? (saving ? ' to-save' : ' to-read') : ''}`} {...handlers}>
       {dx ? (
