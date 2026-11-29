@@ -84,12 +84,12 @@ object SmallerImageUrl {
     ): String? {
         // "…/s1600/name.jpg" or "…/w640-h360/name.jpg"
         Regex("""/(s\d+|w\d+-h\d+)(-[^/]*)?/(?=[^/]+$)""").find(u)?.let { m ->
-            val now = Regex("""\d+""").find(m.groupValues[1])!!.value.toInt()
+            val now = Regex("""\d+""").find(m.groupValues[1])!!.value.toIntOrNull() ?: return null
             return if (now <= width) null else u.replaceRange(m.range, "/w$width/")
         }
         // "…=w528-h297-n-nu" or "…=s900-c-k-no"
         Regex("""=([swh]\d+[^/=]*)$""").find(u)?.let { m ->
-            val now = Regex("""\d+""").find(m.groupValues[1])!!.value.toInt()
+            val now = Regex("""\d+""").find(m.groupValues[1])!!.value.toIntOrNull() ?: return null
             return if (now <= width) null else u.replaceRange(m.range, "=w$width")
         }
         return null
@@ -117,7 +117,7 @@ object SmallerImageUrl {
         width: Int,
     ): String? {
         val m = Regex("""/resize/(\d+)/""").find(u) ?: return null
-        if (m.groupValues[1].toInt() <= width) return null
+        if ((m.groupValues[1].toIntOrNull() ?: return null) <= width) return null
         return u.replaceRange(m.groups[1]!!.range, width.toString())
     }
 
@@ -154,7 +154,7 @@ object SmallerImageUrl {
         val base = u.substring(0, hash)
         val m = Regex("""([?&])$name=(\d+)""").find(base)
         if (m != null) {
-            if (m.groupValues[2].toInt() <= width) return null
+            if ((m.groupValues[2].toIntOrNull() ?: return null) <= width) return null
             return base.replaceRange(m.groups[2]!!.range, width.toString()) + u.substring(hash)
         }
         val sep = if ('?' in base) (if (base.endsWith("?") || base.endsWith("&")) "" else "&") else "?"

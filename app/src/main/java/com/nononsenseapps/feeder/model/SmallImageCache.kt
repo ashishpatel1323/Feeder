@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -41,6 +42,12 @@ class SmallImageCache(
     init {
         scope.launch {
             dir.mkdirs()
+            // Left by a save the app was closed during
+            dir
+                .listFiles()
+                .orEmpty()
+                .filter { it.name.endsWith(".tmp") }
+                .forEach { it.delete() }
             prune()
             names = ConcurrentHashMap.newKeySet<String>().apply { addAll(dir.list().orEmpty().filter { it.endsWith(EXT) }) }
         }
@@ -52,10 +59,9 @@ class SmallImageCache(
         val w = (chain.size.width as? Dimension.Pixels)?.px ?: return chain.proceed()
         val h = (chain.size.height as? Dimension.Pixels)?.px ?: return chain.proceed()
         val side = bucket(maxOf(w, h)) ?: return chain.proceed()
-        val known = names ?: return chain.proceed()
-
+        val known = names
         val name = fileName(url, side)
-        if (name in known) {
+        if (known != null && name in known) {
             val small = File(dir, name)
             val result =
                 chain
@@ -75,7 +81,7 @@ class SmallImageCache(
         val result = chain.proceed()
         if (result is SuccessResult && result.dataSource != DataSource.MEMORY_CACHE) {
             val bitmap = (result.image as? BitmapImage)?.bitmap
-            if (bitmap != null) scope.launch { save(bitmap, name, side, known) }
+            if (bitmap != null) scope.launch { save(bitmap, name, side) }
         }
         return result
     }
@@ -84,7 +90,6 @@ class SmallImageCache(
         bitmap: Bitmap,
         name: String,
         side: Int,
-        known: MutableSet<String>,
     ) {
         try {
             val soft = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return else bitmap
@@ -96,9 +101,20 @@ class SmallImageCache(
                 } else {
                     soft
                 }
-            val tmp = File(dir, "$name.tmp")
+            // Its own temporary file: two loads of one picture can save at the same time
+            val tmp = File.createTempFile(name, ".tmp", dir)
             tmp.outputStream().use { small.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, it) }
-            if (tmp.renameTo(File(dir, name))) known += name else tmp.delete()
+            val size = tmp.length()
+            if (tmp.renameTo(File(dir, name))) {
+                names?.add(name)
+                // Keep to the size limit while the app runs, not only at start
+                if (written.addAndGet(size) > PRUNE_EVERY_BYTES) {
+                    written.set(0)
+                    prune()
+                }
+            } else {
+                tmp.delete()
+            }
             if (small !== soft) small.recycle()
             if (soft !== bitmap) soft.recycle()
         } catch (e: Exception) {
@@ -106,16 +122,20 @@ class SmallImageCache(
         }
     }
 
+    /** Bytes saved since the last [prune]. */
+    private val written = AtomicLong(0)
+
     /** Drops the oldest copies when the folder grows past [MAX_BYTES]. */
+    @Synchronized
     private fun prune() {
         val files = dir.listFiles().orEmpty()
-        files.filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
         var total = files.sumOf { it.length() }
         if (total <= MAX_BYTES) return
         for (f in files.filter { it.name.endsWith(EXT) }.sortedBy { it.lastModified() }) {
             if (total <= MAX_BYTES * 3 / 4) break
             total -= f.length()
             f.delete()
+            names?.remove(f.name)
         }
     }
 
@@ -125,6 +145,7 @@ class SmallImageCache(
         private const val QUALITY = 82
         const val MAX_SIDE = 1024
         private const val MAX_BYTES = 80L * 1024 * 1024
+        private const val PRUNE_EVERY_BYTES = 4L * 1024 * 1024
         private val BUCKETS = intArrayOf(128, 256, 384, 512, 768, MAX_SIDE)
 
         /** The copy size for a picture shown [px] wide: one of a few steps, so near sizes share a copy. */
