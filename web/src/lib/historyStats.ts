@@ -204,3 +204,184 @@ export function chapterAt(chapters: { bookMs: number; lengthMs: number }[], book
   const len = c.lengthMs || (chapters[k + 1]?.bookMs ?? bookLengthMs) - c.bookMs
   return { k, into: len > 0 ? Math.max(0, Math.min(1, (at - c.bookMs) / len)) : 0 }
 }
+
+// ---------------------------------------------------------------------------------------------
+// "Left to finish": the amount still to go over time (a burndown), chapters finished on the way,
+// and when it would be done at the average pace. The Android app has the same in HistoryStats.kt.
+
+export const DAY_MS = 86_400_000
+/** The projection to the finish never stretches the axis further than this */
+export const MAX_PROJECTION_DAYS = 30
+
+/** A chapter finished: when, how far through the book it was then, and which chapter (0-based; -1 when not known) */
+export interface Crossing {
+  at: number
+  f: number
+  ch: number
+}
+
+/** Where each audiobook chapter ends, as a fraction of the book (the last one ends at the end). */
+export function chapterEnds(chapters: { bookMs: number; lengthMs: number }[], bookLengthMs: number): number[] {
+  if (!bookLengthMs) return []
+  return chapters.map((c, k) => {
+    const end = c.lengthMs ? c.bookMs + c.lengthMs : (chapters[k + 1]?.bookMs ?? bookLengthMs)
+    return Math.min(1, end / bookLengthMs)
+  })
+}
+
+/**
+ * When the line went past the end of a chapter (audiobooks): between two points where it moved
+ * forward, at the moment it reached that chapter's end, assuming a steady pace in between. The
+ * last chapter counts as finished at 99.9%, where the book counts as finished.
+ */
+export function crossingsByEnds(points: ProgressPoint[], ends: number[]): Crossing[] {
+  const out: Crossing[] = []
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1]
+    const b = points[k]
+    if (b.f <= a.f) continue
+    ends.forEach((end, ch) => {
+      const e = Math.min(end, 0.999)
+      if (a.f < e && e <= b.f) out.push({ at: a.at + ((e - a.f) / (b.f - a.f)) * (b.at - a.at), f: e, ch })
+    })
+  }
+  return out
+}
+
+/**
+ * When a chapter was finished (ebooks), from the contents label each event noted: moving forward
+ * into a later chapter of [labels] (the flattened table of contents) finishes every chapter in
+ * between. Without the contents (or a label not in it), moving forward into a differently named
+ * chapter finishes one unknown chapter. Only events from [from] on count.
+ */
+export function crossingsByToc(events: HistoryEvent[], from: number, labels: string[] = []): Crossing[] {
+  const known = [...events].sort((a, b) => a.at - b.at).filter((e) => typeof e.f === 'number' && Number.isFinite(e.f) && e.s)
+  const out: Crossing[] = []
+  for (let k = 1; k < known.length; k++) {
+    const a = known[k - 1]
+    const b = known[k]
+    if (b.at < from || b.f! <= a.f! || a.s === b.s) continue
+    const i0 = labels.indexOf(a.s!)
+    const i1 = labels.indexOf(b.s!)
+    if (i0 >= 0 && i1 >= 0) {
+      for (let ch = i0; ch < i1; ch++) out.push({ at: b.at, f: b.f!, ch })
+    } else {
+      out.push({ at: b.at, f: b.f!, ch: -1 })
+    }
+  }
+  return out
+}
+
+/** The chapter (index into [labels]) the latest event with a contents label was in, or -1. */
+export function tocIndexNow(events: HistoryEvent[], labels: string[] = []): number {
+  const last = [...events].sort((a, b) => b.at - a.at).find((e) => e.s)
+  return last ? labels.indexOf(last.s!) : -1
+}
+
+export interface Burndown {
+  /** Where the line starts (the start of today or of the 14 days) and ends (now) */
+  from: number
+  to: number
+  /** Amount left at each known moment, then now */
+  points: { at: number; left: number }[]
+  /** Left at the start, left now, and gone since the start (never below 0) */
+  start: number
+  left: number
+  done: number
+  /** Chapters finished in the range, on the line */
+  crossings: { at: number; left: number; ch: number }[]
+  /** Average pace a day over [days] days, and when it would be done at that pace (null when it isn't moving, or no [days]) */
+  perDay: number | null
+  finish: number | null
+}
+
+/**
+ * The burndown for [points] (how far through it was from [from] on) and [f] (how far now): each
+ * fraction turned into an amount left with [toLeft] (milliseconds, pages or percent), [leftNow]
+ * when the current amount is known more exactly (an ebook's "p. 41 of 310"). With [days], the
+ * average pace over that many days and the finish date at that pace.
+ */
+export function burndown(
+  points: ProgressPoint[],
+  f: number,
+  now: number,
+  from: number,
+  toLeft: (f: number) => number,
+  crossings: Crossing[] = [],
+  days?: number,
+  leftNow?: number,
+): Burndown {
+  const left = leftNow ?? toLeft(f)
+  const to = Math.max(now, points.length ? points[points.length - 1].at : now)
+  const line = [...points.map((p) => ({ at: Math.max(from, p.at), left: toLeft(p.f) })), { at: to, left }]
+  const start = line[0].left
+  const done = Math.max(0, start - left)
+  const perDay = days && done > 0 ? done / days : null
+  const finish = perDay && left > 0 ? now + (left / perDay) * DAY_MS : null
+  return {
+    from,
+    to,
+    points: line,
+    start,
+    left,
+    done,
+    crossings: crossings.filter((c) => c.at >= from && c.at <= to).map((c) => ({ at: c.at, left: toLeft(c.f), ch: c.ch })),
+    perDay,
+    finish,
+  }
+}
+
+/** Days past today the axis grows by to reach [finish], capped at [MAX_PROJECTION_DAYS] (0 without one). */
+export function projectionDays(finish: number | null, now: number): number {
+  if (finish === null) return 0
+  return Math.min(MAX_PROJECTION_DAYS, Math.max(1, Math.ceil((finish - now) / DAY_MS)))
+}
+
+/** The y range: Today zoomed on the line with some room above and below, 14 days from 0 to the top. */
+export function leftRange(b: Burndown, today: boolean): { lo: number; hi: number } {
+  const vals = b.points.map((p) => p.left)
+  const max = Math.max(...vals)
+  const min = Math.min(...vals)
+  if (!today) return { lo: 0, hi: max > 0 ? max : 1 }
+  const pad = Math.max((max - min) * 0.15, max * 0.01, 1e-9)
+  return { lo: Math.max(0, min - pad), hi: max + pad }
+}
+
+/** Chapters finished in each slot starting at [starts] (hours or days), the last slot ending at [end]. */
+export function crossingsPerSlot<T extends { at: number }>(crossings: T[], starts: number[], end: number): T[][] {
+  const out: T[][] = starts.map(() => [])
+  for (const c of crossings) {
+    if (c.at < starts[0] || c.at >= end) continue
+    let k = starts.length - 1
+    while (c.at < starts[k]) k--
+    out[k].push(c)
+  }
+  return out
+}
+
+/** "3h 35m", "35m", "2h" (time left; under a minute rounds up to 1m unless it is 0). */
+export function hmText(ms: number): string {
+  const m = ms > 0 ? Math.max(1, Math.round(ms / 60_000)) : 0
+  const h = Math.floor(m / 60)
+  const r = m % 60
+  if (!h) return `${r}m`
+  return r ? `${h}h ${r}m` : `${h}h`
+}
+
+/** "Ch 12 ✓" for a finished chapter (0-based [ch]), "Ch ✓" when the chapter isn't known. */
+export function chapterDoneText(ch: number): string {
+  return ch >= 0 ? `Ch ${ch + 1} ✓` : 'Ch ✓'
+}
+
+/**
+ * Chapter labels over the minutes bars: "Ch 12 ✓" over a bar where exactly one chapter was
+ * finished and no other bar within [room] bars has one (so the wider label has space), else "+N"
+ * for N chapters; null where none was.
+ */
+export function barTags(perSlot: { ch: number }[][], room: number): (string | null)[] {
+  return perSlot.map((cs, k) => {
+    if (!cs.length) return null
+    const crowded = perSlot.some((o, j) => j !== k && o.length > 0 && Math.abs(j - k) <= room)
+    return cs.length === 1 && !crowded ? chapterDoneText(cs[0].ch) : `+${cs.length}`
+  })
+}

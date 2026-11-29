@@ -17,6 +17,7 @@ export function HistoryList({
   onJump,
   chapters,
   bookLengthMs,
+  toc,
 }: {
   c: HistoryKind
   i: string
@@ -24,13 +25,15 @@ export function HistoryList({
   /** An audiobook's chapters and length, for the chapter bar under the progress line */
   chapters?: GraphChapter[]
   bookLengthMs?: number
+  /** An ebook's contents labels in reading order, for the chapters finished on the graphs */
+  toc?: string[]
 }) {
   const events = useLiveQuery(() => historyOf(c, i), [c, i])
   if (!events) return null
   if (!events.length) return <p className="muted hist-empty">{c === 'audiobook' ? 'Plays and pauses show up here.' : 'Each time it is opened and closed shows up here.'}</p>
   return (
     <div className="hist">
-      <HistoryGraphCard c={c} i={i} events={events} chapters={chapters} bookLengthMs={bookLengthMs} />
+      <HistoryGraphCard c={c} i={i} events={events} chapters={chapters} bookLengthMs={bookLengthMs} toc={toc} />
       {byDay(events).map((g) => (
         <section key={g.day} aria-label={g.day}>
           <h3 className="hist-day">{g.day}</h3>

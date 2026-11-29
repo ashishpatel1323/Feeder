@@ -8903,41 +8903,114 @@ mark.sr-mark {
   white-space: nowrap;
   transform: translateY(-50%);
 }
-.hgraph-axis-labels {
+/* Left to finish (burndown): headline, dashed gridlines at the start and now, chapter dots, projection */
+.hgraph-left {
   display: flex;
-  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+}
+.hgraph-left .hgraph-big {
+  flex: none;
+}
+.hgraph-left .hgraph-sub {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hgraph-burn {
+  height: 60px;
+  margin-top: var(--sp-2);
+}
+.hgraph-grid {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+.hgraph-proj {
+  stroke: var(--accent);
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+  stroke-width: 2;
+  opacity: 0.8;
+}
+.hgraph-cdot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface-2);
+  transform: translate(-50%, -50%);
+}
+.hgraph-ctag {
+  position: absolute;
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: translate(4px, -120%);
+  pointer-events: none;
+}
+/* Near the right edge: under the line to the left of the dot, where the filled area is */
+.hgraph-ctag.end {
+  transform: translate(calc(-100% - 4px), 20%);
+}
+.hgraph-gridlabel {
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+}
+.hgraph-gridlabel.now {
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.hgraph-xlabels {
+  position: relative;
+  height: 1.3em;
   margin: 2px 3.8em 0 0;
   color: var(--text-3);
   font-size: var(--fs-2xs);
 }
-.hgraph-axis-labels .today {
+.hgraph-xlabels span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.hgraph-xlabels span.l {
+  transform: none;
+}
+.hgraph-xlabels span.r {
+  transform: translateX(-100%);
+}
+.hgraph-xlabels .done {
+  color: var(--accent);
+  font-weight: 600;
+}
+.hgraph-xlabels .today {
   color: var(--accent);
   font-weight: 700;
 }
-.hgraph-chapters {
-  display: flex;
-  gap: 2px;
-  height: 6px;
+/* Chapters finished, over the minutes bars, in place of the minutes label */
+.hgraph-tag {
+  color: var(--text);
+  font-weight: 600;
 }
-.hgraph-chapters span {
-  flex: 1;
-  border-radius: var(--r-pill);
-  background: var(--surface-3);
+.hgraph-tag.start {
+  left: 0;
 }
-.hgraph-chapters span.done {
-  background: var(--accent);
+.hgraph-tag.end {
+  right: 0;
 }
-.hgraph-track {
-  display: block;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--r-pill);
-  background: var(--surface-3);
+:root[data-theme='paper'] .hgraph-area {
+  opacity: 0;
 }
-.hgraph-track span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
+:root[data-theme='paper'] .hgraph-proj {
+  opacity: 1;
 }
 .hgraph-foot {
   margin: var(--sp-2) 0 0;
