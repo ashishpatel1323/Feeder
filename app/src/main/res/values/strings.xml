@@ -329,6 +329,8 @@
   <string name="pref_animated_paging_description">Briefly animate page turns. May cause ghosting on some e-ink devices.</string>
   <string name="justify_article_text">Justify article text</string>
   <string name="justify_article_text_description">Align article paragraphs with both the left and right edges</string>
+  <string name="zim_reading_view">Reading view: the same page on every device</string>
+  <string name="zim_original_page">Original page: the site as it was saved</string>
   <string name="drawing_on_page">Drawing on this page</string>
   <plurals name="drawing_parts">
     <item quantity="one">%d part</item>

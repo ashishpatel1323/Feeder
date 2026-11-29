@@ -41,7 +41,7 @@ export function resolvedTheme(theme: ReaderPrefs['theme'], appDark: boolean): ke
   return theme === 'auto' ? (appDark ? 'dark' : 'light') : theme
 }
 
-const appIsDark = () => {
+export const appIsDark = () => {
   if (typeof document === 'undefined') return false
   const t = document.documentElement.dataset.theme
   if (t === 'dark') return true

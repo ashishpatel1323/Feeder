@@ -6,6 +6,8 @@ import { trackOpen } from '../lib/history'
 import { noteZimPage } from '../lib/recent'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import type { Settings } from '../lib/settings'
+import { applyZimReadingView } from '../lib/zim/readingview'
+import { appIsDark } from '../lib/ebooks/reader'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, parseZimItemId, readableRoot, scrollToRange, selectionAnchor, sketchAt, zimItemId } from '../lib/zim/marks'
 import { formatBytes } from '../lib/offline'
 import { onDropboxChange, type DropboxFile } from '../lib/dropbox'
@@ -396,6 +398,12 @@ function Catalog({ onDownload }: { onDownload: (e: CatalogEntry) => void }) {
 }
 
 function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: ZimJump | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
+  // Same page on every device: pages show their main text in the article layout, unless this book
+  // is set to its original pages (lib/zim/readingview.ts); remembered per book
+  const originalKey = `feeder.zimOriginal.${id}`
+  const [originalPages, setOriginalPages] = useState(() => localStorage.getItem(originalKey) === '1')
+  const readingRef = useRef(settings.samePage && !originalPages)
+  readingRef.current = settings.samePage && !originalPages
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [title, setTitle] = useState(id)
@@ -586,6 +594,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         void noteZimPage(id, at.path, w.document.title).catch(() => undefined)
       }
       const d = w.document
+      if (readingRef.current) applyZimReadingView(d, `${location.origin}/fonts/`, appIsDark())
       injectMarkStyles(d)
       // Links out of the book open in a new tab
       d.addEventListener('click', (e) => {
@@ -727,6 +736,18 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             </div>
           ) : null}
         </div>
+        {settings.samePage ? (
+          <IconButton
+            icon={originalPages ? 'article' : 'open'}
+            label={originalPages ? 'Reading view: the same page on every device' : 'Original page: the site as it was saved'}
+            onClick={() => {
+              const next = !originalPages
+              localStorage.setItem(originalKey, next ? '1' : '0')
+              setOriginalPages(next)
+              frame.current?.contentWindow?.location.reload()
+            }}
+          />
+        ) : null}
         <IconButton icon="home" label="Main page" onClick={() => go('')} />
         <IconButton icon="draw" label="Draw on page" active={pen.drawAll} onClick={() => pen.setDrawAll(!pen.drawAll)} />
         <IconButton icon="highlight" label={`Highlights in this book (${bookHighlights.length})`} onClick={() => setPanel((x) => (x === 'highlights' ? false : 'highlights'))} />
