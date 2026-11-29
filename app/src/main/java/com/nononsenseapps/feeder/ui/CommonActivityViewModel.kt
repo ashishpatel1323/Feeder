@@ -31,4 +31,7 @@ class CommonActivityViewModel(
 
     val justifyText: StateFlow<Boolean> =
         repository.justifyText
+
+    val samePage: StateFlow<Boolean> =
+        repository.samePage
 }

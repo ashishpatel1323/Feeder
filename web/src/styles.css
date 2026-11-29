@@ -6650,6 +6650,55 @@ input:focus-visible {
 }
 
 /* -- reading type: one serif for article titles and text, at every width */
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata.ttf') format('truetype');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('/fonts/Literata-Italic.ttf') format('truetype');
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: block;
+}
+/*
+ * Same page on every device (settings.samePage): the Android app lays text out the same way
+ * (LinearArticleContent, SamePage.kt). 30 em a line (about 60 letters) in Literata at its 12 pt
+ * optical size, line height 1.6, paragraphs 1 em apart, no letter spacing or hyphenation; the
+ * text size is whatever makes 30 em fill the column, so every device breaks lines at the same
+ * words. Handwriting is kept in the same units (lib/pageink.ts).
+ */
+.article.same-page {
+  --sp-measure: 30;
+  font-size: clamp(10px, calc((100cqw - 2 * var(--article-pad-x) - 2px) / var(--sp-measure)), 24px);
+  max-width: calc(var(--sp-measure) * 1em + 2 * var(--article-pad-x));
+  --article-w: calc(var(--sp-measure) * 1em + 2 * var(--article-pad-x));
+}
+.article.same-page .article-title,
+.article.same-page .article-body {
+  font-family: 'Literata', serif;
+  font-optical-sizing: none;
+  font-variation-settings: 'opsz' 12;
+  letter-spacing: 0;
+  word-spacing: 0;
+  hyphens: manual;
+  font-kerning: normal;
+}
+.article.same-page .article-body {
+  line-height: 1.6;
+  text-align: start;
+}
+.article.same-page .article-body p {
+  margin: 0 0 1em;
+}
+/* Lines broken by lib/samepage.ts: only at its newlines, never by the browser */
+.article.same-page .article-body p.sp-lines {
+  white-space: pre-line;
+  text-wrap-mode: nowrap;
+}
 .row-title,
 .article-title {
   font-family: var(--font-read);

@@ -438,10 +438,14 @@ export function SettingsDialog({
             ))}
           </select>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={s.samePage} onChange={(e) => updateSettings({ samePage: e.target.checked })} />
+          Same page on every device (one font, lines break at the same words; handwriting lands exactly)
+        </label>
         <label className="row-label">
           Text size
-          <input type="range" min={14} max={26} value={s.textSize} onChange={(e) => updateSettings({ textSize: Number(e.target.value) })} />
-          <span>{s.textSize}px</span>
+          <input type="range" min={14} max={26} value={s.textSize} disabled={s.samePage} onChange={(e) => updateSettings({ textSize: Number(e.target.value) })} />
+          <span>{s.samePage ? 'set by the width' : `${s.textSize}px`}</span>
         </label>
         <label className="row-label">
           Theme
