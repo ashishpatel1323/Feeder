@@ -8,6 +8,7 @@
  *   the selected one at the match, so you can go through results without losing them.
  */
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, type Feed, type Highlight, type Item } from '../lib/db'
 import { proxiedUrl } from '../lib/api'
@@ -197,7 +198,7 @@ function Thumb({ item, kind }: { item: Item; kind: ItemHit['kind'] }) {
   const src = broken ? null : thumbSrc(item)
   return (
     <span className={`cp-ic k-${kind}`} aria-hidden="true">
-      {src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[kind]} size={18} />}
+      {src ? <TileImage src={src} width={200} onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[kind]} size={18} />}
       {src && kind !== 'article' ? (
         <span className="cp-badge">
           <Icon name={KIND_ICONS[kind]} size={11} />

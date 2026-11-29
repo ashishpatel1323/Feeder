@@ -231,6 +231,7 @@ class OfflineDownloader(
                     val otherKey = OfflineFiles.imageKey(other)
                     if (otherKey == key || offlineFiles.imageFile(otherKey).isFile) continue
                     offlineFiles.aliasFile(otherKey).writeText(key)
+                    offlineFiles.noteSavedImage(otherKey)
                     keys += otherKey
                 }
             }
@@ -333,6 +334,7 @@ class OfflineDownloader(
                     tmp.delete()
                     null
                 } else {
+                    offlineFiles.noteSavedImage(key)
                     key
                 }
             }

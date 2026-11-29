@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { feedDisplayTitle, sortFolders, type Feed, type Item } from '../lib/db'
 import { proxiedUrl } from '../lib/api'
@@ -73,7 +74,7 @@ export function usePlaylists(): Playlist[] {
 function Tile({ pl, size = 44, art = [] }: { pl: Pick<Playlist, 'icon' | 'color'>; size?: number; /** First items' pictures: one fills the tile, four make a collage */ art?: string[] }) {
   return (
     <span className={`pl-tile${art.length >= 4 ? ' collage' : ''}`} style={{ background: pl.color, width: size, height: size, fontSize: size * 0.45 }} aria-hidden="true">
-      {art.length >= 4 ? art.slice(0, 4).map((u, i) => <img key={i} src={u} alt="" loading="lazy" referrerPolicy="no-referrer" />) : art.length ? <img src={art[0]} alt="" loading="lazy" referrerPolicy="no-referrer" /> : pl.icon}
+      {art.length >= 4 ? art.slice(0, 4).map((u, i) => <TileImage key={i} src={u} width={200} />) : art.length ? <TileImage src={art[0]} width={400} /> : pl.icon}
     </span>
   )
 }

@@ -5,6 +5,7 @@ import com.nononsenseapps.feeder.blob.blobFullFile
 import com.nononsenseapps.feeder.util.FilePathProvider
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Where downloads for offline reading live. Everything is under the files dir (not the cache
@@ -98,6 +99,39 @@ class OfflineFiles(
     fun manifestFile(itemId: Long): File = itemsDir.resolve("$itemId.txt")
 
     fun fullTextCopy(itemId: Long): File = blobFullFile(itemId, fullDir)
+
+    // Names of saved images (keys), so image loading can skip the disk for the many images that
+    // were never saved. Null until read once; [noteSavedImage] adds new ones.
+    @Volatile
+    private var savedImageKeys: Set<String>? = null
+    private val newImageKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * False when [url] certainly has no saved copy, without touching the disk (once the folder
+     * has been read, which the first call starts). True or null: ask [savedImage].
+     */
+    fun mightHaveSavedImage(url: String): Boolean? {
+        if (!url.startsWith("http")) return false
+        val keys = savedImageKeys ?: return null
+        val key = imageKey(url)
+        return key in keys || key in newImageKeys
+    }
+
+    /** Reads the saved images folder once, for [mightHaveSavedImage]. Call off the main thread. */
+    fun loadSavedImageKeys() {
+        if (savedImageKeys != null) return
+        savedImageKeys =
+            imagesDir
+                .list()
+                .orEmpty()
+                .filterNot { it.endsWith(".tmp") }
+                .mapTo(HashSet()) { it.removeSuffix(".alias") }
+    }
+
+    /** A newly saved image or alias, so [mightHaveSavedImage] knows about it. */
+    fun noteSavedImage(key: String) {
+        newImageKeys += key
+    }
 
     /** The saved copy of the image at [url], if there is one. */
     fun savedImage(url: String): File? {

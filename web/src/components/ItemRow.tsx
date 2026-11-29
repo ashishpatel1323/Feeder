@@ -5,6 +5,7 @@
  * Playlist, Mark read, Delete. A page adds its own buttons after those (extras).
  */
 import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, getKv, hideItems, unhideItems, type Feed, type Item } from '../lib/db'
 import { proxiedUrl } from '../lib/api'
@@ -66,7 +67,7 @@ export function ItemThumb({ item, facts, overlay }: { item: Item; facts: ItemFac
   const src = item.imageUrl && !broken ? (item.imageUrl.startsWith('http://') ? proxiedUrl(item.imageUrl) : item.imageUrl) : null
   return (
     <span className={`ir-thumb k-${facts.kind}`} aria-hidden="true">
-      {src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[facts.kind]} size={26} />}
+      {src ? <TileImage src={src} width={400} onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[facts.kind]} size={26} />}
       {overlay}
       {facts.badge ? <span className="ir-len">{facts.badge}</span> : null}
       {facts.progress != null ? (

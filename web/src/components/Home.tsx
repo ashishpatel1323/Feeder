@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addEmptyFolder, db, FEED_ORDER_KEY, FOLDER_ORDER_KEY, getKv, renameTag, type Feed, type Item } from '../lib/db'
 import {
@@ -78,7 +79,7 @@ function Art({ h, mini = false }: { h: HomeFeed; mini?: boolean }) {
   const [broken, setBroken] = useState(false)
   // Site favicons are tiny and look smudged on a tile
   const src = h.feed.imageUrl && !/\.ico$/i.test(h.feed.imageUrl.split('?')[0]) ? h.feed.imageUrl : null
-  if (src && !broken) return <img className="home-art" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  if (src && !broken) return <TileImage className="home-art" src={src} width={640} onError={() => setBroken(true)} />
   const [bg, fg] = tileColors(h.title)
   return (
     <span className="home-art home-gen" style={{ background: bg, color: fg }}>
