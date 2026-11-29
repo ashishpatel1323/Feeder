@@ -385,6 +385,10 @@ class Repository(
 
     fun setJustifyText(value: Boolean) = settingsStore.setJustifyText(value)
 
+    val samePage = settingsStore.samePage
+
+    fun setSamePage(value: Boolean) = settingsStore.setSamePage(value)
+
     val font = settingsStore.font
 
     fun setFont(value: FontSelection) = settingsStore.setFont(value)

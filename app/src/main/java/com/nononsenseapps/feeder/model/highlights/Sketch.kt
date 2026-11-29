@@ -137,6 +137,8 @@ data class InkData(
     val h: Float,
     val strokes: List<SketchStroke>,
     val prefs: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+    /** The text size (dp) on a same-page layout (InkData.em in pageink.ts): drawn back scaled by the size now. */
+    val em: Float? = null,
 )
 
 object InkCodec {
@@ -173,7 +175,7 @@ object InkCodec {
                     SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts, a, if (a != null) b else null)
                 }
             if (strokes.isEmpty()) return null
-            InkData(sig, num("ox"), num("oy"), maxOf(1f, num("w")), maxOf(1f, num("h")), strokes, (o["prefs"] as? JsonObject)?.toMap().orEmpty())
+            InkData(sig, num("ox"), num("oy"), maxOf(1f, num("w")), maxOf(1f, num("h")), strokes, (o["prefs"] as? JsonObject)?.toMap().orEmpty(), num("em").takeIf { it > 0f })
         }.getOrNull()
     }
 
@@ -186,6 +188,7 @@ object InkCodec {
             put("oy", r(d.oy))
             put("w", r(d.w))
             put("h", r(d.h))
+            d.em?.let { put("em", r(it)) }
             put(
                 "s",
                 buildJsonArray {

@@ -282,55 +282,64 @@ fun ColumnArticleContent(
         LocalReadAloudTapHandler provides tapHandler,
         LocalFastReading provides fastReading,
     ) {
-        // Same spacing and alignment as the reader column it sits in (ReaderView)
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxWidth().articleInkCapture(articleInk),
-        ) {
-            articleContent.elements.forEachIndexed { index, element ->
-                ProvideTextStyle(
-                    MaterialTheme.typography.bodyLarge.merge(
-                        TextStyle(color = MaterialTheme.colorScheme.onBackground),
-                    ),
-                ) {
-                    BoxWithConstraints(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { coordinates ->
-                                    onElementPosition(index, coordinates.positionInRoot().y)
-                                },
-                        contentAlignment = Alignment.Center,
+        // Same page on every device: 30 text sizes wide, the text size set by the width (SamePage)
+        val samePage = LocalTypographySettings.current.samePage
+        val systemFontScale = LocalDensity.current.fontScale
+        // Writing is caught across the whole width, margins too (the column can be narrower)
+        BoxWithConstraints(Modifier.fillMaxWidth().articleInkCapture(articleInk), contentAlignment = Alignment.TopCenter) {
+            // As wide as the reader column may be (paragraphs are kept to it too)
+            val samePageSize = SamePage.fontSizeDp(minOf(maxWidth, LocalDimens.current.maxReaderWidth).value)
+            // Same spacing and alignment as the reader column it sits in (ReaderView)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (samePage) samePageSize.dp else 16.dp),
+                modifier = if (samePage) Modifier.width((samePageSize * SamePage.MEASURE).dp) else Modifier.fillMaxWidth(),
+            ) {
+                articleContent.elements.forEachIndexed { index, element ->
+                    ProvideTextStyle(
+                        MaterialTheme.typography.bodyLarge
+                            .merge(
+                                TextStyle(color = MaterialTheme.colorScheme.onBackground),
+                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, systemFontScale)) else it },
                     ) {
-                        val elementSketches = strips[index]
-                        if (elementSketches.isNullOrEmpty()) {
-                            LinearElementContent(
-                                linearElement = element,
-                                idToIndex = articleContent.idToIndex,
-                                allowHorizontalScroll = true,
-                                onLinkClick = onLinkClick,
-                                modifier =
-                                    Modifier
-                                        .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                        .fillMaxWidth(),
-                            )
-                        } else {
-                            // Margin sketches show as strips right after their paragraph
-                            Column(
+                        BoxWithConstraints(
+                            modifier =
                                 Modifier
-                                    .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                    .fillMaxWidth(),
-                            ) {
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coordinates ->
+                                        onElementPosition(index, coordinates.positionInRoot().y)
+                                    },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val elementSketches = strips[index]
+                            if (elementSketches.isNullOrEmpty()) {
                                 LinearElementContent(
                                     linearElement = element,
                                     idToIndex = articleContent.idToIndex,
                                     allowHorizontalScroll = true,
                                     onLinkClick = onLinkClick,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier =
+                                        Modifier
+                                            .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
+                                            .fillMaxWidth(),
                                 )
-                                for (h in elementSketches) {
-                                    SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                            } else {
+                                // Margin sketches show as strips right after their paragraph
+                                Column(
+                                    Modifier
+                                        .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
+                                        .fillMaxWidth(),
+                                ) {
+                                    LinearElementContent(
+                                        linearElement = element,
+                                        idToIndex = articleContent.idToIndex,
+                                        allowHorizontalScroll = true,
+                                        onLinkClick = onLinkClick,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    for (h in elementSketches) {
+                                        SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                    }
                                 }
                             }
                         }
@@ -392,6 +401,7 @@ fun LinearElementContent(
                         onLinkClick = onLinkClick,
                         idToIndex = idToIndex,
                         modifier = modifier,
+                        samePageLines = true,
                     )
                 }
 
@@ -799,6 +809,8 @@ fun LinearTextContent(
     onLinkClick: (url: String, index: Int?) -> Unit,
     modifier: Modifier = Modifier,
     softWrap: Boolean = true,
+    /** A plain paragraph of the article: on a same-page layout its lines break by SamePage.breaks. */
+    samePageLines: Boolean = false,
 ) {
     ProvideScaledText {
         WithBidiDeterminedLayoutDirection(linearText.text) {
@@ -955,11 +967,38 @@ fun LinearTextContent(
                 modifier = modifier,
                 propagateMinConstraints = true,
             ) {
+                // Same page on every device: lines break at the same words as on the other devices
+                val samePageText =
+                    typographySettings.samePage &&
+                        samePageLines &&
+                        linearText.annotations.none { it.data in SAME_PAGE_HEADINGS }
+                val shownText = remember(annotatedString, samePageText) { if (samePageText) SamePage.withLines(annotatedString) else annotatedString }
                 Text(
-                    text = annotatedString,
+                    text = shownText,
                     onTextLayout = { layout ->
                         layoutHolder[0] = layout
-                        articleInk?.register(linearText, layout = layout, sig = paragraphSig(layout, density.density, if (typographySettings.justifyText) "justify" else "start"))
+                        articleInk?.register(
+                            linearText,
+                            layout = layout,
+                            sig =
+                                if (typographySettings.samePage) {
+                                    val px = density.density
+                                    SamePage.sig(
+                                        layout.size.width / px,
+                                        with(density) {
+                                            layout.layoutInput.style.fontSize
+                                                .toPx()
+                                        } / px,
+                                        with(density) {
+                                            layout.layoutInput.style.lineHeight
+                                                .toPx()
+                                        } / px,
+                                        SamePage.lettersPerLine(layout),
+                                    )
+                                } else {
+                                    paragraphSig(layout, density.density, if (typographySettings.justifyText) "justify" else "start")
+                                },
+                        )
                         // Link listeners are recreated during composition. Retain geometry only,
                         // so changing listener identities cannot trigger a layout feedback loop.
                         speechLines =
@@ -967,9 +1006,9 @@ fun LinearTextContent(
                                 layout.getLineEnd(line) to Rect(0f, layout.getLineTop(line), layout.size.width.toFloat(), layout.getLineBottom(line))
                             }
                     },
-                    softWrap = softWrap,
+                    softWrap = softWrap && !samePageText,
                     textAlign =
-                        if (typographySettings.justifyText) {
+                        if (typographySettings.justifyText && !typographySettings.samePage) {
                             TextAlign.Justify
                         } else {
                             null
@@ -2027,3 +2066,14 @@ internal fun LinearImage.getViewerImageSource(): LinearImageSource? {
     }
     return sources.maxByOrNull { it.pixelDensity ?: 1f }
 }
+
+/** Headings are set bigger: their lines are left to the text engine. */
+private val SAME_PAGE_HEADINGS =
+    setOf<Any>(
+        LinearTextAnnotationH1,
+        LinearTextAnnotationH2,
+        LinearTextAnnotationH3,
+        LinearTextAnnotationH4,
+        LinearTextAnnotationH5,
+        LinearTextAnnotationH6,
+    )

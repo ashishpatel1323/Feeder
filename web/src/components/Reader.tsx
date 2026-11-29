@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { applySamePageArticle } from '../lib/samepage'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hasEpisode, PodcastEpisode } from './Podcast'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, hideItems, unhideItems, type Feed, type Highlight, type HighlightColor, type Item } from '../lib/db'
@@ -256,6 +257,12 @@ export function Reader(p: Props) {
       CSS.highlights.delete('feeder-search')
     }
   }, [focusTerms, focusInTranscript, html, item.id])
+
+  // Same page on every device: break the paragraphs' lines the same way as the other devices
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    if (body && p.settings.samePage) applySamePageArticle(body)
+  }, [html, item.id, p.settings.samePage])
 
   const picture = useMemo(() => articlePicture(item.imageUrl, html), [item.imageUrl, html])
   const subjectOf = (h: Pick<Highlight, 'text' | 'note' | 'color'>): ShareSubject => ({
@@ -547,7 +554,7 @@ export function Reader(p: Props) {
           <i ref={progressRef} />
         </div>
         <div className="reader-scroll" ref={scrollRef} data-scroll onScroll={updateProgress} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-          <article className="article" style={{ fontSize: p.settings.textSize }}>
+          <article className={`article${p.settings.samePage ? ' same-page' : ''}`} style={p.settings.samePage ? undefined : { fontSize: p.settings.textSize }}>
             <h1 className="article-title">
               {item.link ? (
                 <a href={item.link} target="_blank" rel="noopener noreferrer">

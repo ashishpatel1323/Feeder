@@ -329,6 +329,8 @@
   <string name="pref_animated_paging_description">Briefly animate page turns. May cause ghosting on some e-ink devices.</string>
   <string name="justify_article_text">Justify article text</string>
   <string name="justify_article_text_description">Align article paragraphs with both the left and right edges</string>
+  <string name="same_page_setting">Same page on every device</string>
+  <string name="same_page_setting_description">One font, about 60 letters a line, text size set by the screen width, so lines break at the same words on every device and handwriting lands exactly where it was written. Text size and justify are not used then.</string>
   <string name="show_reading_time">Show estimated reading time</string>
   <string name="zero_words">%1$s words</string>
   <string name="one_word">%1$s word</string>
