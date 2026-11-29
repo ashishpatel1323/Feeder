@@ -42,7 +42,9 @@ export function anchorOf(root: Node, range: Range): { start: number; text: strin
   while (start < end && /\s/.test(full[start])) start++
   while (end > start && /\s/.test(full[end - 1])) end--
   if (end <= start) return null
-  return { start, text: full.slice(start, end), prefix: full.slice(Math.max(0, start - PREFIX_LEN), start) }
+  // Line breaks in the page (same-page lines, the source's own) are spaces in the text
+  const flat = (t: string) => t.replace(/[\t\n\r]/g, ' ')
+  return { start, text: flat(full.slice(start, end)), prefix: flat(full.slice(Math.max(0, start - PREFIX_LEN), start)) }
 }
 
 /**

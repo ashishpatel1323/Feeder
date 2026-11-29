@@ -20,6 +20,12 @@ export interface Settings {
   refreshMinutes: number
   theme: 'system' | 'light' | 'dark' | 'paper'
   textSize: number
+  /**
+   * Same page on every device: one font (Literata), about 60 letters a line, the text size set
+   * by the width, so lines break at the same words on the phone, tablet, Mac and web and
+   * handwriting lands exactly where it was written. The text size setting is not used then.
+   */
+  samePage: boolean
   /** Bold the start of every word in the reader ("fast reading"). */
   fastReading: boolean
   readAloudRate: number
@@ -66,6 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
   refreshMinutes: 30,
   theme: 'system',
   textSize: 18,
+  samePage: true,
   fastReading: false,
   readAloudRate: 1,
   readAloudVoice: '',

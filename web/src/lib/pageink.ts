@@ -54,6 +54,12 @@ export interface InkData {
   w: number
   h: number
   s: InkStroke[]
+  /**
+   * The text size it was written at (CSS px), on a "same page" layout (settings.samePage), where
+   * the page is the same on every device but bigger or smaller: there the note is drawn back at
+   * the same place scaled by the text size now.
+   */
+  em?: number
   /** The reader settings it was written with, to switch back to (surface-specific). */
   prefs?: Record<string, unknown>
 }
@@ -84,7 +90,7 @@ export function parseInk(raw: string | null | undefined): InkData | null {
       })
     if (!s.length) return null
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
-    return { v: 1, sig: v.sig, ox: num(v.ox), oy: num(v.oy), w: Math.max(1, num(v.w)), h: Math.max(1, num(v.h)), s, ...(v.prefs && typeof v.prefs === 'object' ? { prefs: v.prefs } : {}) }
+    return { v: 1, sig: v.sig, ox: num(v.ox), oy: num(v.oy), w: Math.max(1, num(v.w)), h: Math.max(1, num(v.h)), s, ...(typeof v.em === 'number' && v.em > 0 ? { em: v.em } : {}), ...(v.prefs && typeof v.prefs === 'object' ? { prefs: v.prefs } : {}) }
   } catch {
     return null
   }
@@ -360,8 +366,48 @@ export function blockOf(node: Node, root: Element): Element {
 export function layoutSig(block: Element): string {
   const cs = block.ownerDocument.defaultView!.getComputedStyle(block)
   const first = block.getClientRects()[0] ?? block.getBoundingClientRect()
+  // Same page on every device: the layout in text-size units, the same on every screen (and the
+  // same as the Android app's for a body paragraph, see SamePage.kt)
+  if (block.closest('.same-page')) return samePageSig(first.width, parseFloat(cs.fontSize), parseFloat(cs.lineHeight), lettersPerLine(block))
   const family = cs.fontFamily.split(',')[0].trim().replace(/["']/g, '')
   return [Math.round(first.width), cs.fontSize, cs.lineHeight, family, textOf(block).length].join('|')
+}
+
+/** A same-page layout's signature: the column width and line height in text-size units. */
+export function samePageSig(width: number, fontSize: number, lineHeight: number, lines: number[]): string {
+  const fs = fontSize > 0 ? fontSize : 16
+  const lh = Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight / fs : 1.6
+  // The letters on each line: two text engines can still break a nearly full line differently,
+  // and then the note follows its words instead of being drawn at the same place
+  return `same1|${(Math.round((width / fs) * 2) / 2).toFixed(1)}|${lh.toFixed(2)}|literata|${lines.join('.')}`
+}
+
+/** How many letters (not spaces) each line of a paragraph has. */
+export function lettersPerLine(block: Element): number[] {
+  const doc = block.ownerDocument
+  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const r = doc.createRange()
+  const out: number[] = []
+  let lastTop = -Infinity
+  let lastH = 0
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    if (n.parentElement?.closest('.feeder-ink, .feeder-ink-mark, .feeder-sketch')) continue
+    for (let i = 0; i < n.length; i++) {
+      if (/\s/.test(n.data[i])) continue
+      r.setStart(n, i)
+      r.setEnd(n, i + 1)
+      const b = r.getClientRects()[0]
+      if (!b) continue
+      if (!out.length || b.top > lastTop + Math.max(2, lastH * 0.5)) out.push(0), (lastTop = b.top), (lastH = b.height)
+      out[out.length - 1]++
+    }
+  }
+  return out
+}
+
+/** The text size of a paragraph, CSS px. */
+function fontSizeOf(block: Element): number {
+  return parseFloat(block.ownerDocument.defaultView!.getComputedStyle(block).fontSize) || 16
 }
 
 /** The pressure-aware width of a stroke point, CSS px. */
@@ -463,7 +509,9 @@ export function paintInk(doc: Document, root: Element, inks: PageInk[], onUpgrad
       svg.setAttribute('data-ink', k.id)
       svg.setAttribute('aria-hidden', 'true')
       if (match) {
-        svg.setAttribute('style', `left:${k.data.ox}px;top:${k.data.oy}px;width:${k.data.w}px;height:${k.data.h}px`)
+        // A same-page note: the same place, scaled with the text size now
+        const sc = k.data.em ? fontSizeOf(block) / k.data.em : 1
+        svg.setAttribute('style', `left:${k.data.ox * sc}px;top:${k.data.oy * sc}px;width:${k.data.w * sc}px;height:${k.data.h * sc}px`)
         svg.setAttribute('viewBox', `0 0 ${k.data.w} ${k.data.h}`)
         svg.innerHTML = pathsOf(k.data.s, dark)
       } else {
@@ -651,6 +699,7 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     const data: InkData = {
       v: 1,
       sig: layoutSig(block),
+      ...(block.closest('.same-page') ? { em: fontSizeOf(block) } : {}),
       ox: minX - bx,
       oy: minY - by,
       w: maxX - minX,
@@ -676,11 +725,13 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
       const d = shown.get(id)
       if (!d) return
       const r = svg.getBoundingClientRect()
-      const lx = e.clientX - r.left
-      const ly = e.clientY - r.top
-      if (lx < -12 || ly < -12 || lx > r.width + 12 || ly > r.height + 12) return
+      if (e.clientX - r.left < -12 || e.clientY - r.top < -12 || e.clientX - r.left > r.width + 12 || e.clientY - r.top > r.height + 12) return
       // A drawing moved with its words has its own coordinates; same strokes, same order
       const local = svg.feederLocal && svg.feederLocal.length === d.s.length ? svg.feederLocal : d.s
+      // A same-page note drawn bigger or smaller: back to its own units
+      const sc = !svg.feederLocal && d.em ? r.width / Math.max(1, d.w) : 1
+      const lx = (e.clientX - r.left) / sc
+      const ly = (e.clientY - r.top) / sc
       const keep = local.map((st) => !near(st.p, lx, ly, 10 + st.w))
       if (keep.every(Boolean)) return
       const left = d.s.filter((_, i) => keep[i])

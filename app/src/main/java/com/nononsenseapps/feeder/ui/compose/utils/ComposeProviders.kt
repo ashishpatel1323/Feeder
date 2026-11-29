@@ -28,10 +28,11 @@ fun DIAwareComponentActivity.withAllProviders(content: @Composable () -> Unit) {
         val textScale by viewModel.textScale.collectAsStateWithLifecycle()
         val font by viewModel.font.collectAsStateWithLifecycle()
         val justifyText by viewModel.justifyText.collectAsStateWithLifecycle()
+        val samePage by viewModel.samePage.collectAsStateWithLifecycle()
         withFoldableHinge {
             withWindowMetrics {
                 withWindowSize {
-                    ProvideTypographySettings(fontScale = textScale, font = font, justifyText = justifyText) {
+                    ProvideTypographySettings(fontScale = textScale, font = font, justifyText = justifyText, samePage = samePage) {
                         FeederTheme(
                             currentTheme = currentTheme,
                             darkThemePreference = darkThemePreference,

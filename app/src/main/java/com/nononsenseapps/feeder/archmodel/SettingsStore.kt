@@ -437,6 +437,16 @@ class SettingsStore(
         sp.edit().putBoolean(PREF_JUSTIFY_TEXT, value).apply()
     }
 
+    /** Same page on every device: one font, the same words a line (see SamePage.kt). On by default. */
+    private val _samePage = MutableStateFlow(sp.getBoolean(PREF_SAME_PAGE, true))
+
+    val samePage = _samePage.asStateFlow()
+
+    fun setSamePage(value: Boolean) {
+        _samePage.value = value
+        sp.edit().putBoolean(PREF_SAME_PAGE, value).apply()
+    }
+
     private val _maximumCountPerFeed =
         MutableStateFlow(sp.getStringNonNull(PREF_MAX_ITEM_COUNT_PER_FEED, "100").toInt())
     val maximumCountPerFeed = _maximumCountPerFeed.asStateFlow()
@@ -835,6 +845,7 @@ const val PREF_TEXT_SCALE = "pref_body_text_scale"
 const val PREF_FONT = "pref_font"
 
 private const val PREF_JUSTIFY_TEXT = "pref_justify_text"
+private const val PREF_SAME_PAGE = "pref_same_page"
 
 const val PREF_IS_MARK_AS_READ_ON_SCROLL = "pref_is_mark_as_read_on_scroll"
 
