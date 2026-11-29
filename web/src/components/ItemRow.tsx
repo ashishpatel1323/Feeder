@@ -135,7 +135,11 @@ interface RowProps {
   picked?: boolean
   onContextMenu?: (e: MouseEvent) => void
   rowProps?: React.HTMLAttributes<HTMLDivElement>
-  /** Touch swipe as on Android: toward the end saves or unsaves, toward the start marks read or unread. */
+  /**
+   * Touch swipe as on Android: toward the end saves or unsaves, toward the start marks read or
+   * unread. false = off for now (a drag, a selection) while keeping the same DOM, so a native drag
+   * that turns it off is not cut short; undefined = no swipe on this list.
+   */
   swipe?: boolean
 }
 
@@ -297,7 +301,7 @@ export function ItemRow(p: RowProps) {
         ) : null}
     </div>
   )
-  if (!p.swipe) return row
+  if (p.swipe === undefined) return row
   const saving = dx > 0
   return (
     <div className={`ir-swipe${dx ? (saving ? ' to-save' : ' to-read') : ''}`} {...handlers}>
