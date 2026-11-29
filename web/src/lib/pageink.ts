@@ -646,8 +646,11 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
   // A finger scrolling the page while writing: the note is done. A palm resting on the page
   // (often down before the pen) leaves it open.
   const fingers = new Map<number, [number, number]>()
+  // Pens on the page now: pointer events come before the touch events of the same contact
+  const pens = new Set<number>()
   const fingerDown = (e: PointerEvent) => {
-    if (e.pointerType !== 'pen') fingers.set(e.pointerId, [e.clientX, e.clientY])
+    if (e.pointerType === 'pen') pens.add(e.pointerId)
+    else fingers.set(e.pointerId, [e.clientX, e.clientY])
   }
   const fingerMove = (e: PointerEvent) => {
     const at = fingers.get(e.pointerId)
@@ -658,6 +661,7 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
     // A cancelled touch is one the browser took to scroll
     if (e.type === 'pointercancel' && fingers.has(e.pointerId) && !current && pending.length && o.mode() === 'pen') finish()
     fingers.delete(e.pointerId)
+    pens.delete(e.pointerId)
   }
   const opts = { capture: true, passive: false } as AddEventListenerOptions
   doc.addEventListener('pointerdown', fingerDown, true)
@@ -669,10 +673,11 @@ export function attachInkCapture(doc: Document, o: InkCapture): () => void {
   doc.addEventListener('pointerup', up, opts)
   doc.addEventListener('pointercancel', up, opts)
   // Stops the browser from scrolling, selecting or following a link under a pen, also when a
-  // palm or finger touched first (Chrome tells a stylus touch apart by touchType).
+  // palm or finger touched first. Touch.touchType is often missing (Android's WebView), so a pen
+  // pointer that is down counts too.
   const stylusTouch = (e: TouchEvent) =>
     o.mode() !== 'off' &&
-    Array.from(e.changedTouches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus')
+    (pens.size > 0 || Array.from(e.changedTouches).some((t) => (t as Touch & { touchType?: string }).touchType === 'stylus'))
   const touchStart = (e: TouchEvent) => {
     if (stylusTouch(e) && e.cancelable) e.preventDefault()
   }
