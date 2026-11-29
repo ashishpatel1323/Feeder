@@ -15,7 +15,8 @@ const MARGIN = 48
 
 /** The text size for a reader this big: 30 text sizes wide and 24 lines tall must fit. */
 export function samePageBookSize(width: number, height: number): number {
-  const w = width * 0.9
+  // foliate's column is the width less its gaps (6 to 7 %) and padding: 30 text sizes must fit inside it
+  const w = width * 0.84
   const h = Math.max(1, height - 2 * MARGIN)
   return Math.min(24, Math.max(10, Math.min(w / MEASURE, h / (BOOK_LINES * LINE_HEIGHT))))
 }
@@ -59,10 +60,11 @@ export function applySamePageSection(doc: Document) {
   doc.documentElement.classList.add('same-page')
   const body = doc.body
   if (!body) return
-  const width = body.getBoundingClientRect().width
+  // The first box: a book page is in columns, and a paragraph's whole box spans several of them
+  const width = (body.getClientRects()[0] ?? body.getBoundingClientRect()).width
   for (const p of body.querySelectorAll('p')) {
     if (p.closest('li, blockquote, td, th, aside, figure')) continue
-    if (Math.abs(p.getBoundingClientRect().width - width) > 1) continue
+    if (Math.abs((p.getClientRects()[0] ?? p.getBoundingClientRect()).width - width) > 1) continue
     applySamePageLines(p)
   }
 }

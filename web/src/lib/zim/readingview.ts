@@ -93,10 +93,11 @@ export function applyZimReadingView(doc: Document, fontBase: string, dark = fals
 
 /** Breaks the lines of the plain paragraphs that run the full width of the text. */
 function breakLines(body: Element) {
-  const width = body.getBoundingClientRect().width
+  // The first box: a book page is in columns, and a paragraph's whole box spans several of them
+  const width = (body.getClientRects()[0] ?? body.getBoundingClientRect()).width
   for (const p of body.querySelectorAll('p')) {
     if (p.closest('li, blockquote, td, th, aside, figure, table')) continue
-    if (Math.abs(p.getBoundingClientRect().width - width) > 1) continue
+    if (Math.abs((p.getClientRects()[0] ?? p.getBoundingClientRect()).width - width) > 1) continue
     applySamePageLines(p)
   }
 }
