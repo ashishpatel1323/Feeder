@@ -734,6 +734,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
               <HistoryList
                 c="ebook"
                 i={id}
+                toc={flatToc(toc)}
                 onJump={(e) => {
                   if (e.x) void viewRef.current?.goTo(e.x)
                   if (window.innerWidth < 900) setPanel(null)
@@ -894,6 +895,11 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       ) : null}
     </section>
   )
+}
+
+/** The contents in reading order, sub-chapters after their chapter: what the History card counts chapters by */
+function flatToc(items: TocItem[]): string[] {
+  return items.flatMap((t) => [t.label, ...flatToc(t.subitems ?? [])])
 }
 
 function TocList({ items, current, onGo, depth = 0 }: { items: TocItem[]; current: string | null; onGo: (href: string) => void; depth?: number }) {

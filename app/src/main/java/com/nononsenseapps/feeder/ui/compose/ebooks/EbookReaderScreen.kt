@@ -1024,7 +1024,7 @@ fun EbookReaderScreen(
                     val days = rememberHistory(ItemHistory.EBOOK, bookId)
                     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 8.dp)) {
                         item { SheetTitle(stringResource(R.string.history)) }
-                        item { HistoryGraphCard(ItemHistory.EBOOK, bookId, Modifier.padding(horizontal = 8.dp)) }
+                        item { HistoryGraphCard(ItemHistory.EBOOK, bookId, Modifier.padding(horizontal = 8.dp), toc = toc.map { it.label }) }
                         historyItems(days, R.string.history_empty_read) { e ->
                             js("feeder.goTo(${q(e.x)})")
                             sheet = null

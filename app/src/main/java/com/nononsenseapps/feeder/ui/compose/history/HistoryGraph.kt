@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,9 +35,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -48,15 +48,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.audiobooks.Chapter
 import com.nononsenseapps.feeder.model.history.CentralHistory
+import com.nononsenseapps.feeder.model.history.Crossing
 import com.nononsenseapps.feeder.model.history.HistoryEvent
 import com.nononsenseapps.feeder.model.history.HistoryGraph
 import com.nononsenseapps.feeder.model.history.HistoryStats
 import com.nononsenseapps.feeder.model.history.ItemHistory
-import com.nononsenseapps.feeder.model.history.ProgressPoint
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import java.text.SimpleDateFormat
@@ -65,12 +66,14 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * The card at the top of an item's History: minutes a day over the last 14 days (or, with the
- * Today | 14d switch, minutes an hour today, which the progress line follows too) with this week's
- * total and the streak, then how far through it is over time (a ZIM site has no end, so it shows
+ * Today | 14d switch, minutes an hour today, which the burndown follows too) with this week's
+ * total, the streak and the chapters finished over the bars, then how much is left to finish
+ * over time (a ZIM site has no end, so it shows
  * pages visited a day instead). Everything comes from the history already recorded. The same as
  * the web app's components/HistoryGraph.tsx.
  */
@@ -82,6 +85,8 @@ fun HistoryGraphCard(
     /** An audiobook's chapters and length, for the chapter bar under the progress line */
     chapters: List<Chapter> = emptyList(),
     bookLengthMs: Long = 0,
+    /** An ebook's contents labels in reading order, for the chapters finished on the graphs */
+    toc: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
     val history = remember { ItemHistory.get(context) }
@@ -92,6 +97,14 @@ fun HistoryGraphCard(
     if (events.isEmpty()) return
     val now = remember(events, today) { System.currentTimeMillis() }
     val g = remember(events) { HistoryStats.graphOf(events) }
+    val crossings = remember(g, events, chapters, bookLengthMs, toc) { chapterCrossings(c, g, events, chapters, bookLengthMs, toc) }
+    // Chapters finished, as labels over the bars they were finished in
+    val tags =
+        remember(crossings, today, now) {
+            val starts = if (today) HistoryStats.hoursOfToday(now) else g.days
+            val per = HistoryStats.crossingsPerSlot(crossings, { it.at }, starts, HistoryStats.dayStart(now, -1))
+            HistoryStats.barTags(per.map { s -> s.map { it.ch } }, if (today) 3 else 1)
+        }
     Column(
         modifier
             .fillMaxWidth()
@@ -142,14 +155,14 @@ fun HistoryGraphCard(
         }
         if (today) {
             val minutes = remember(events, now) { HistoryStats.minutesByHour(HistoryStats.sessions(events, now), now) }
-            Bars(hourSlots(now), minutes, height = 76, suffix = "m") { minutesText(it) }
+            Bars(hourSlots(now), minutes, height = 76, suffix = "m", tags = tags) { minutesText(it) }
         } else {
-            Bars(daySlots(g), g.minutes, height = 76, suffix = "m") { minutesText(it) }
+            Bars(daySlots(g), g.minutes, height = 76, suffix = "m", tags = tags) { minutesText(it) }
         }
         if (c == ItemHistory.ZIM) {
             ZimPages(g, i, today, now)
         } else {
-            Progress(c, g, events, chapters, bookLengthMs, today, now)
+            LeftToFinish(c, g, events, chapters, bookLengthMs, crossings, today, now)
         }
     }
 }
@@ -283,15 +296,22 @@ private fun Bars(
     values: List<Int>,
     height: Int,
     suffix: String = "",
+    /** Chapters finished in each bar ("Ch 12 ✓", "+2"), shown over it in place of the minutes label */
+    tags: List<String?> = emptyList(),
     what: @Composable (Int) -> String,
 ) {
     val max = max(1, values.maxOrNull() ?: 0)
-    val top = values.indexOf(max)
+    val hours = slots.size > 14
+    // The minutes label gives way to a chapter label on its bar or close enough to touch it
+    val near = if (hours) 3 else 0
+    val top = if (tags.withIndex().any { (k, t) -> t != null && abs(k - values.indexOf(max)) <= near }) -1 else values.indexOf(max)
     val texts = values.map { what(it) }
-    val summary = slots.indices.filter { !slots[it].future }.joinToString { "${slots[it].title}: ${texts.getOrElse(it) { "" }}" }
+    val summary =
+        slots.indices.filter { !slots[it].future }.joinToString {
+            "${slots[it].title}: ${texts.getOrElse(it) { "" }}" + (tags.getOrNull(it)?.let { t -> ", $t" } ?: "")
+        }
     val bar = MaterialTheme.colorScheme.primary
     val empty = MaterialTheme.colorScheme.surfaceContainerHighest
-    val hours = slots.size > 14
     Row(
         horizontalArrangement = Arrangement.spacedBy(if (hours) 2.dp else 4.dp),
         modifier = Modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = summary },
@@ -301,7 +321,29 @@ private fun Bars(
             val current = slot.current
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    if (v > 0 && k == top) {
+                    val tag = tags.getOrNull(k)
+                    if (tag != null) {
+                        Text(
+                            tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopCenter)
+                                    .wrapContentWidth(
+                                        align =
+                                            when {
+                                                k >= slots.size - 2 -> Alignment.End
+                                                k <= 1 -> Alignment.Start
+                                                else -> Alignment.CenterHorizontally
+                                            },
+                                        unbounded = true,
+                                    ),
+                        )
+                    } else if (v > 0 && k == top) {
                         // May be wider than a thin hour bar, so it isn't held to the bar's width
                         Text(
                             "$v$suffix",
@@ -351,13 +393,83 @@ private fun Bars(
     }
 }
 
-@Composable
-private fun Progress(
+/** Chapters finished over the last 14 days (today's are the ones from midnight on). */
+private fun chapterCrossings(
     c: String,
     g: HistoryGraph,
     events: List<HistoryEvent>,
     chapters: List<Chapter>,
     bookLengthMs: Long,
+    toc: List<String>,
+): List<Crossing> =
+    when {
+        c == ItemHistory.AUDIOBOOK && chapters.size > 1 && bookLengthMs > 0 ->
+            HistoryStats.crossingsByEnds(g.progress, HistoryStats.chapterEnds(chapters.map { it.bookMs to it.lengthMs }, bookLengthMs))
+        c == ItemHistory.EBOOK -> HistoryStats.crossingsByToc(events, g.days.first(), toc)
+        else -> emptyList()
+    }
+
+/** What the amount left is counted in: book time, pages, or percent when neither is known */
+private enum class LeftUnit { MS, PAGES, PCT }
+
+@Composable
+private fun leftText(
+    u: LeftUnit,
+    v: Double,
+): String =
+    when (u) {
+        LeftUnit.MS -> HistoryStats.hmText(v)
+        LeftUnit.PAGES -> pluralStringResource(R.plurals.history_graph_pages, v.roundToInt(), v.roundToInt())
+        LeftUnit.PCT -> "${v.roundToInt()}%"
+    }
+
+/** The short form for the gridline labels and the "−46 today" line */
+private fun leftShort(
+    u: LeftUnit,
+    v: Double,
+): String =
+    when {
+        v <= 0 -> "0"
+        u == LeftUnit.MS -> HistoryStats.hmText(v)
+        u == LeftUnit.PAGES -> v.roundToInt().toString()
+        else -> "${v.roundToInt()}%"
+    }
+
+/**
+ * Places a child of a Box at ([x], [y]) as fractions of the Box, its own point ([ax], [ay])
+ * (fractions of its size) on that spot, nudged by [dx], [dy]. With [y] null it sits at the top
+ * and the Box is as tall as it.
+ */
+private fun Modifier.placeAt(
+    x: Float,
+    y: Float?,
+    ax: Float = 0.5f,
+    ay: Float = 0.5f,
+    dx: Dp = 0.dp,
+    dy: Dp = 0.dp,
+) = layout { m, c ->
+    val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+    val h = if (y == null) p.height else c.maxHeight
+    layout(c.maxWidth, h) {
+        val px = (x * c.maxWidth - ax * p.width + dx.toPx()).roundToInt()
+        val py = if (y == null) 0 else (y * c.maxHeight - ay * p.height + dy.toPx()).roundToInt()
+        p.place(px, py)
+    }
+}
+
+/**
+ * "Left to finish": how much of the book is still to go over today (hour by hour) or the last 14
+ * days, the chapters finished on the way as dots, and on 14d a dashed line on to the finish at
+ * the average pace. The same as the web app's LeftToFinish.
+ */
+@Composable
+private fun LeftToFinish(
+    c: String,
+    g: HistoryGraph,
+    events: List<HistoryEvent>,
+    chapters: List<Chapter>,
+    bookLengthMs: Long,
+    crossings: List<Crossing>,
     today: Boolean,
     now: Long,
 ) {
@@ -369,127 +481,268 @@ private fun Progress(
             Label(stringResource(R.string.history_graph_progress_later))
             return@Column
         }
-        val to = max(now, points.last().at)
-        val gain = ((f - points.first().f) * 100).roundToInt()
-        var lo = points.minOf { it.f }
-        var hi = points.maxOf { it.f }
-        if (hi - lo < 0.02) {
-            lo = (lo - 0.01).coerceAtLeast(0.0)
-            hi = (hi + 0.01).coerceAtMost(1.0)
-        }
-        val pts = points + ProgressPoint(to, f)
-        val step = c == ItemHistory.EBOOK
-        val end = if (c == ItemHistory.EBOOK && g.page != null) "p. ${g.page.first}" else "${(f * 100).roundToInt()}%"
-        val line = MaterialTheme.colorScheme.primary
-        val axis = MaterialTheme.colorScheme.surfaceContainerHighest
-        val ring = MaterialTheme.colorScheme.surfaceContainer
-        val span = (to - from).coerceAtLeast(1).toFloat()
-        val range = (hi - lo).takeIf { it > 0 } ?: 1.0
-
-        if (today) {
-            Label(stringResource(R.string.history_graph_progress_today), if (gain > 0) stringResource(R.string.history_graph_gain_today, gain) else null)
-        } else {
-            Label(stringResource(R.string.history_graph_progress))
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
-            val endWidth = 52.dp
-            val plotWidth = maxWidth - endWidth
-            val lastY = (1 - (f - lo) / range).toFloat()
-            Canvas(Modifier.width(plotWidth).fillMaxHeight()) {
-                fun x(t: Long) = (t - from) / span * size.width
-
-                fun y(v: Double) = (size.height - 4.dp.toPx()) - ((v - lo) / range).toFloat() * (size.height - 10.dp.toPx())
-                val base = size.height - 1f
-                drawLine(axis, Offset(0f, base), Offset(size.width, base), strokeWidth = 1.dp.toPx())
-                val path = Path()
-                pts.forEachIndexed { k, p ->
-                    if (k == 0) {
-                        path.moveTo(x(p.at), y(p.f))
-                    } else if (step) {
-                        path.lineTo(x(p.at), y(pts[k - 1].f))
-                        path.lineTo(x(p.at), y(p.f))
-                    } else {
-                        path.lineTo(x(p.at), y(p.f))
+        val page = if (c == ItemHistory.EBOOK) g.page else null
+        val unit =
+            when {
+                c == ItemHistory.AUDIOBOOK && bookLengthMs > 0 -> LeftUnit.MS
+                page != null -> LeftUnit.PAGES
+                else -> LeftUnit.PCT
+            }
+        val b =
+            remember(points, f, now, from, unit, crossings, page, bookLengthMs) {
+                val toLeft = { x: Double ->
+                    val rest = max(0.0, 1 - x)
+                    when (unit) {
+                        LeftUnit.MS -> rest * bookLengthMs
+                        LeftUnit.PAGES -> (rest * page!!.second).roundToInt().toDouble()
+                        LeftUnit.PCT -> rest * 100
                     }
                 }
-                val area =
-                    Path().apply {
-                        addPath(path)
-                        lineTo(x(to), base)
-                        lineTo(x(pts.first().at), base)
-                        close()
-                    }
-                drawPath(area, line.copy(alpha = 0.12f))
+                HistoryStats.burndown(points, f, now, from, toLeft, crossings, if (today) null else HistoryStats.DAYS, page?.let { max(0, it.second - it.first).toDouble() })
+            }
+        val finished = f >= 0.999
+
+        // Today runs midnight to midnight (later hours empty); 14 days runs to today, or on to the finish
+        val ext = if (today) 0 else HistoryStats.projectionDays(b.finish, now)
+        val xEnd =
+            when {
+                today -> HistoryStats.dayStart(now, -1)
+                ext > 0 -> now + ext * HistoryStats.DAY_MS
+                else -> b.to
+            }
+        val span = (xEnd - from).coerceAtLeast(1).toFloat()
+
+        fun xf(t: Long) = ((t - from) / span).coerceIn(0f, 1f)
+        val (lo, hi) = HistoryStats.leftRange(b, today)
+        val range = (hi - lo).takeIf { it > 0 } ?: 1.0
+
+        fun yf(v: Double) = ((37 - (v - lo) / range * 34) / 40).toFloat()
+        val proj =
+            if (!today && b.finish != null && !finished) {
+                val t = min(b.finish, xEnd)
+                Triple(xf(t), yf(b.left * (1 - (t - now).toDouble() / (b.finish - now))), b.finish)
+            } else {
+                null
+            }
+
+        // Chapter labels: each one today (a later one wins where two would overlap), only the latest on 14d
+        val labelled = mutableSetOf<Int>()
+        if (today) {
+            var lastX = Float.MAX_VALUE
+            for (k in b.crossings.indices.reversed()) {
+                val x = xf(b.crossings[k].at)
+                if (x < lastX - 0.16f) {
+                    labelled += k
+                    lastX = x
+                }
+            }
+        } else if (b.crossings.isNotEmpty()) {
+            labelled += b.crossings.size - 1
+        }
+
+        // Gridline labels on the right: where it started and where it is (and 0 on 14d), never on top of each other
+        val close = 8f / 40
+        val grid = mutableListOf(b.left to true)
+        if (abs(yf(b.start) - yf(b.left)) >= close) grid += b.start to false
+        if (!today && yf(0.0) - yf(b.left) >= close && yf(0.0) - yf(b.start) >= close) grid += 0.0 to false
+
+        val extra =
+            when {
+                c == ItemHistory.AUDIOBOOK && today && chapters.size > 1 && bookLengthMs > 0 && !finished ->
+                    HistoryStats
+                        .chapterAt(chapters.map { it.bookMs to it.lengthMs }, bookLengthMs, f)
+                        ?.let { stringResource(R.string.history_graph_ch_to_go, chapters.size - it.first) }
+                c == ItemHistory.EBOOK && b.crossings.isNotEmpty() -> stringResource(R.string.history_graph_ch_done, b.crossings.size)
+                else -> null
+            }
+        val doneShort = leftShort(unit, b.done)
+        val delta =
+            if (b.done > 0 && doneShort != "0") {
+                stringResource(if (today) R.string.history_graph_down_today else R.string.history_graph_down_14d, doneShort)
+            } else {
+                null
+            }
+        val headline = if (finished) stringResource(R.string.history_graph_finished) else stringResource(R.string.history_graph_left, leftText(unit, b.left))
+        val short = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+        val clock = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+        val startText = leftText(unit, b.start)
+        val summary =
+            listOfNotNull(
+                headline,
+                if (b.done > 0) stringResource(R.string.history_graph_left_summary_from, startText) else null,
+                *b.crossings
+                    .map {
+                        stringResource(
+                            R.string.history_graph_chapter_finished,
+                            HistoryStats.chapterDoneText(it.ch).removeSuffix(" ✓"),
+                            if (today) clock.format(Date(it.at)) else short.format(Date(it.at)),
+                        )
+                    }.toTypedArray(),
+                proj?.let { stringResource(R.string.history_graph_done_around, short.format(Date(it.third))) },
+            ).joinToString()
+
+        Label(stringResource(if (today) R.string.history_graph_left_today else R.string.history_graph_left_14d))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(headline, style = MaterialTheme.typography.titleLarge)
+            val sub = listOfNotNull(delta, extra).joinToString(" · ")
+            if (sub.isNotEmpty()) {
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = FeederTokens.Space.sm, bottom = 3.dp),
+                )
+            }
+        }
+
+        val paper = LocalPaperMode.current
+        val line = MaterialTheme.colorScheme.primary
+        val gridColor = MaterialTheme.colorScheme.outlineVariant
+        val axis = MaterialTheme.colorScheme.surfaceContainerHighest
+        val ring = MaterialTheme.colorScheme.surfaceContainer
+        val gutter = 56.dp
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = FeederTokens.Space.sm)
+                .height(60.dp)
+                .semantics { contentDescription = summary },
+        ) {
+            val plotWidth = maxWidth - gutter
+            Canvas(Modifier.width(plotWidth).fillMaxHeight()) {
+                val w = size.width
+                val h = size.height
+
+                fun x(t: Long) = xf(t) * w
+
+                fun y(v: Double) = yf(v) * h
+                val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
+                grid.filter { it.first != 0.0 }.forEach { (v, _) ->
+                    drawLine(gridColor, Offset(0f, y(v)), Offset(w, y(v)), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                }
+                val base = if (today) h - 0.5f else y(0.0)
+                drawLine(axis, Offset(0f, base), Offset(w, base), strokeWidth = 1.dp.toPx())
+                val path = Path()
+                b.points.forEachIndexed { k, p -> if (k == 0) path.moveTo(x(p.at), y(p.left)) else path.lineTo(x(p.at), y(p.left)) }
+                if (!paper) {
+                    val area =
+                        Path().apply {
+                            addPath(path)
+                            lineTo(x(b.to), base)
+                            lineTo(x(b.points.first().at), base)
+                            close()
+                        }
+                    drawPath(area, line.copy(alpha = 0.12f))
+                }
                 drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                val dot = Offset(x(to), y(f))
+                if (proj != null) {
+                    drawLine(
+                        line.copy(alpha = if (paper) 1f else 0.8f),
+                        Offset(x(b.to), y(b.left)),
+                        Offset(proj.first * w, proj.second * h),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+                    )
+                }
+                b.crossings.forEach {
+                    val o = Offset(x(it.at), y(it.left))
+                    drawCircle(ring, radius = 4.dp.toPx(), center = o)
+                    drawCircle(line, radius = 4.dp.toPx(), center = o, style = Stroke(width = 2.dp.toPx()))
+                }
+                val dot = Offset(x(b.to), y(b.left))
                 drawCircle(ring, radius = 6.dp.toPx(), center = dot)
                 drawCircle(line, radius = 4.dp.toPx(), center = dot)
             }
-            Text(
-                end,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier.offset(x = plotWidth + FeederTokens.Space.sm, y = (56 - 10).dp * lastY - 4.dp),
-            )
-        }
-        val short = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
-        Row(Modifier.fillMaxWidth().padding(end = 52.dp, top = 2.dp)) {
-            Text(if (today) "00:00" else short.format(Date(from)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(
-                stringResource(if (today) R.string.history_graph_now else R.string.history_graph_today),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-
-        if (c == ItemHistory.AUDIOBOOK && chapters.size > 1 && bookLengthMs > 0) {
-            val at = HistoryStats.chapterAt(chapters.map { it.bookMs to it.lengthMs }, bookLengthMs, f)
-            if (at != null) {
-                val (k, into) = at
-                val title = chapters[k].title
-                Label(
-                    stringResource(R.string.history_graph_chapter, k + 1, chapters.size) + if (title.isNotBlank()) " · $title" else "",
-                    stringResource(R.string.history_graph_done, k),
-                )
-                if (chapters.size > 40) {
-                    Track(f)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth().height(6.dp)) {
-                        chapters.indices.forEach { j ->
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            ) {
-                                val fill =
-                                    when {
-                                        j < k -> 1f
-                                        j == k -> into.toFloat()
-                                        else -> 0f
-                                    }
-                                if (fill > 0f) {
-                                    Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
-                                }
-                            }
-                        }
+            Box(Modifier.width(plotWidth).fillMaxHeight()) {
+                b.crossings.forEachIndexed { k, cr ->
+                    if (k in labelled) {
+                        val x = xf(cr.at)
+                        val end = x > 0.75f
+                        Text(
+                            HistoryStats.chapterDoneText(cr.ch),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            // Above and to the right of the dot (the line is lower there); near the right edge, under the line to the left
+                            modifier = Modifier.placeAt(x, yf(cr.left), ax = if (end) 1f else 0f, ay = if (end) -0.2f else 1.2f, dx = if (end) (-4).dp else 4.dp),
+                        )
                     }
                 }
             }
-        } else if (c == ItemHistory.AUDIOBOOK && bookLengthMs > 0) {
-            Label(
-                stringResource(R.string.history_graph_of, ItemHistory.clockText((f * bookLengthMs).toLong()), ItemHistory.clockText(bookLengthMs)),
-                stringResource(R.string.history_graph_left, minutesText(((1 - f) * bookLengthMs / 60_000).roundToInt())),
+            grid.forEach { (v, current) ->
+                Text(
+                    leftShort(unit, v),
+                    style = if (current) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
+                    fontWeight = if (current) FontWeight.SemiBold else null,
+                    color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.placeAt(0f, yf(v), ax = 0f, dx = plotWidth + FeederTokens.Space.sm),
+                )
+            }
+        }
+
+        // Under the line: 00 06 12 18 and Now (today), or the first day, Today and the finish (14 days)
+        val nowX = xf(min(now, xEnd))
+        val nowText = stringResource(if (today) R.string.history_graph_now else R.string.history_graph_today)
+        val doneText = proj?.let { stringResource(R.string.history_graph_done_on, short.format(Date(it.third))) }
+        Box(Modifier.fillMaxWidth().padding(end = gutter, top = 2.dp)) {
+            val small = MaterialTheme.typography.labelSmall
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+            @Composable
+            fun Tick(
+                x: Float,
+                text: String,
+                accent: Boolean = false,
+            ) = Text(
+                text,
+                style = small,
+                color = if (accent) MaterialTheme.colorScheme.primary else muted,
+                fontWeight = if (accent) FontWeight.Bold else null,
+                maxLines = 1,
+                softWrap = false,
+                modifier =
+                    Modifier.placeAt(
+                        x,
+                        null,
+                        ax =
+                            when {
+                                x < 0.06f -> 0f
+                                x > 0.94f -> 1f
+                                else -> 0.5f
+                            },
+                    ),
             )
-            Track(f)
-        } else if (c == ItemHistory.EBOOK) {
-            val title = events.sortedByDescending { it.at }.firstOrNull { it.s.isNotBlank() }?.s
-            if (title != null || g.page != null) {
-                Label(title.orEmpty(), g.page?.let { stringResource(R.string.history_graph_pages_left, it.second - it.first) })
+            if (today) {
+                HistoryStats.hoursOfToday(now).forEach { h ->
+                    val hour =
+                        Calendar
+                            .getInstance()
+                            .apply { timeInMillis = h }
+                            .get(Calendar.HOUR_OF_DAY)
+                    if (hour % 6 == 0 && abs(xf(h) - nowX) > 0.09f) Tick(xf(h), "%02d".format(hour))
+                }
+                Tick(nowX, nowText, accent = true)
+            } else {
+                if (nowX > 0.22f) Tick(0f, short.format(Date(from)))
+                if (proj == null || proj.first - nowX >= 0.3f) Tick(nowX, nowText, accent = true)
+                if (proj != null && doneText != null) {
+                    Text(
+                        doneText,
+                        style = small,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.placeAt(proj.first, null, ax = 1f),
+                    )
+                }
             }
         }
 
@@ -499,23 +752,9 @@ private fun Progress(
             } else {
                 stringResource(R.string.history_graph_min_a_day, g.minutesPerDay)
             }
-        when {
-            f >= 0.999 -> Foot(stringResource(R.string.history_graph_finished))
-            g.daysLeft != null -> Foot(stringResource(R.string.history_graph_days_left, pluralStringResource(R.plurals.history_graph_days, g.daysLeft, g.daysLeft), pace))
+        if (!finished && g.daysLeft != null) {
+            Foot(stringResource(R.string.history_graph_days_left, pluralStringResource(R.plurals.history_graph_days, g.daysLeft, g.daysLeft), pace))
         }
-    }
-}
-
-@Composable
-private fun Track(f: Double) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-    ) {
-        Box(Modifier.fillMaxWidth(f.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
     }
 }
 
