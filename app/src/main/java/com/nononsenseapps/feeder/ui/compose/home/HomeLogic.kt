@@ -102,23 +102,37 @@ fun List<HomeFeed>.sortHome(sort: HomeSort): List<HomeFeed> =
         HomeSort.LATEST -> sortedWith(compareByDescending<HomeFeed> { it.latest }.then(byTitle))
     }
 
-/** Folders (each sorted inside), then the feeds in no folder. */
-fun List<HomeFeed>.groupByFolder(sort: HomeSort): Pair<List<HomeFolder>, List<HomeFeed>> {
+/**
+ * Folder names in [order] (the folder order set on Manage feeds, synced from the web app), then
+ * the ones never placed, A–Z. Same as the web app's sortFolders.
+ */
+fun sortFolderNames(
+    names: Collection<String>,
+    order: List<String>,
+): List<String> {
+    val pos = order.withIndex().associate { (i, name) -> name to i }
+    return names.sortedWith(compareBy<String> { pos[it] ?: Int.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it })
+}
+
+/** Folders in [folderOrder] whatever the sort (each sorted inside by [sort]), then the feeds in no folder. */
+fun List<HomeFeed>.groupByFolder(
+    sort: HomeSort,
+    folderOrder: List<String> = emptyList(),
+): Pair<List<HomeFolder>, List<HomeFeed>> {
     val (inFolder, loose) = partition { it.tag.isNotBlank() }
-    val folders =
-        inFolder
-            .groupBy { it.tag }
-            .map { (name, feeds) -> HomeFolder(name, feeds.sortHome(sort)) }
-            .let { list ->
-                val byName = compareBy<HomeFolder, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
-                when (sort) {
-                    HomeSort.AZ -> list.sortedWith(byName)
-                    HomeSort.UNREAD -> list.sortedWith(compareByDescending<HomeFolder> { it.unread }.then(byName))
-                    HomeSort.LATEST -> list.sortedWith(compareByDescending<HomeFolder> { it.latest }.then(byName))
-                }
-            }
+    val byTag = inFolder.groupBy { it.tag }
+    val folders = sortFolderNames(byTag.keys, folderOrder).map { name -> HomeFolder(name, byTag.getValue(name).sortHome(sort)) }
     return folders to loose.sortHome(sort)
 }
+
+/** The folder order from the synced "layout" record the web app writes ({ folderOrder: [...] }). */
+fun parseFolderOrder(json: String?): List<String> =
+    try {
+        val arr = json?.let { org.json.JSONObject(it).optJSONArray("folderOrder") }
+        if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotEmpty() } }
+    } catch (_: Exception) {
+        emptyList()
+    }
 
 private val SMALL_WORDS = setOf("the", "a", "an", "of", "on", "and", "www")
 

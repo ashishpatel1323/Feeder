@@ -220,7 +220,7 @@ private fun LazyGridScope.homeBody(
                 }
             }
         state.asFolders -> {
-            val (folders, loose) = shown.groupByFolder(state.sort)
+            val (folders, loose) = shown.groupByFolder(state.sort, state.folderOrder)
             val sections = folders.map { it.name to it } + if (loose.isEmpty()) emptyList() else listOf("" to HomeFolder("", loose))
             for ((name, f) in sections) {
                 if (list) {

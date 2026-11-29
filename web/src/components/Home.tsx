@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { addEmptyFolder, db, FEED_ORDER_KEY, FOLDER_ORDER_KEY, getKv, renameTag, type Feed, type Item } from '../lib/db'
@@ -89,6 +89,36 @@ function Art({ h, mini = false }: { h: HomeFeed; mini?: boolean }) {
   )
 }
 
+/** Until the live queries answer: the same empty values every render, so the memos don't rerun. */
+const NO_OVERRIDES: Record<string, FeedKind> = {}
+const NO_ORDER: string[] = []
+
+/**
+ * The open folder and filters outlive the page: opening a feed and coming back (or Latest and
+ * back) returns to the same folder with the same chips, as before leaving.
+ */
+let keptFolder: string | null = null
+let keptFilter: HomeFilter = NO_FILTER
+
+/** Keeps last time's object for a feed whose numbers didn't change, so its tile isn't drawn again. */
+function reuseUnchanged(next: HomeFeed[], prev: Map<string, HomeFeed>): HomeFeed[] {
+  return next.map((h) => {
+    const o = prev.get(h.feed.url)
+    const same =
+      o &&
+      o.feed === h.feed &&
+      o.title === h.title &&
+      o.kind === h.kind &&
+      o.unread === h.unread &&
+      o.latest === h.latest &&
+      o.hasError === h.hasError &&
+      o.total === h.total &&
+      o.saved === h.saved &&
+      o.inProgress === h.inProgress
+    return same ? o : h
+  })
+}
+
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 function feedLabel(h: HomeFeed): string {
@@ -96,7 +126,7 @@ function feedLabel(h: HomeFeed): string {
 }
 
 /** Artwork with an unread badge and type mark, then the feed's name and "N new" under it. */
-function NamedTile({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }) {
+const NamedTile = memo(function NamedTile({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }) {
   const label = feedLabel(h)
   return (
     <button type="button" className="home-ntile" title={label} aria-label={label} onClick={() => onOpen(h.feed.url)}>
@@ -114,10 +144,10 @@ function NamedTile({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }
       <span className="home-ntile-m">{h.unread ? `${h.unread} new` : 'Up to date'}</span>
     </button>
   )
-}
+})
 
 /** One feed as a list row: artwork, name, then unread · total · saved · in progress, and when it last posted. */
-function FeedRow({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }) {
+const FeedRow = memo(function FeedRow({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }) {
   const rest = [`${h.total} total`, h.saved ? `${h.saved} saved` : '', h.inProgress ? `${h.inProgress} in progress` : ''].filter(Boolean).join(' · ')
   const age = shortAge(h.latest)
   return (
@@ -142,7 +172,7 @@ function FeedRow({ h, onOpen }: { h: HomeFeed; onOpen: (url: string) => void }) 
       {age ? <span className="home-row-age">{age}</span> : null}
     </button>
   )
-}
+})
 
 /** A folder's title line: name, feed count and unread. Opens the folder (tiles) or folds it (list). */
 function FolderHead({ f, foldable, folded, onClick }: { f: HomeFolder; foldable: boolean; folded: boolean; onClick: () => void }) {
@@ -168,14 +198,14 @@ function FolderHead({ f, foldable, folded, onClick }: { f: HomeFolder; foldable:
 }
 
 /** A folder as a sideways row of named tiles, ending in "All N" when it has more than LANE_MAX. */
-function Lane({ f, onOpen, onAll }: { f: HomeFolder; onOpen: (url: string) => void; onAll: () => void }) {
+function LaneRow({ f, onOpen, onAll }: { f: HomeFolder; onOpen: (url: string) => void; onAll: (name: string) => void }) {
   return (
     <div className="home-lane">
       {f.feeds.slice(0, LANE_MAX).map((h) => (
         <NamedTile key={h.feed.url} h={h} onOpen={onOpen} />
       ))}
       {f.feeds.length > LANE_MAX ? (
-        <button type="button" className="home-all" onClick={onAll}>
+        <button type="button" className="home-all" onClick={() => onAll(f.name)}>
           <Icon name="next" size={20} />
           All {f.feeds.length}
         </button>
@@ -183,23 +213,40 @@ function Lane({ f, onOpen, onAll }: { f: HomeFolder; onOpen: (url: string) => vo
     </div>
   )
 }
+// Same folder, same tiles: a refresh that changed other folders leaves this row alone
+const Lane = memo(
+  LaneRow,
+  (a, b) => a.onOpen === b.onOpen && a.onAll === b.onAll && a.f.name === b.f.name && a.f.feeds.length === b.f.feeds.length && a.f.feeds.slice(0, LANE_MAX).every((h, i) => h === b.f.feeds[i]),
+)
 
 /**
  * The Home page: every feed as a tile (artwork or a generated tile), with type and folder filters
  * that show how many feeds each would leave, and folders as tiles of their own.
  */
 export function HomePage(p: Props) {
-  const overrides = useLiveQuery(() => getKv<Record<string, FeedKind>>(FEED_KINDS_KEY, {}), []) ?? {}
-  const feedOrder = useLiveQuery(() => getKv<string[]>(FEED_ORDER_KEY, []), []) ?? []
-  const folderOrder = useLiveQuery(() => getKv<string[]>(FOLDER_ORDER_KEY, []), []) ?? []
-  const [filter, setFilter] = useState<HomeFilter>(NO_FILTER)
-  const [openFolder, setOpenFolder] = useState<string | null>(null)
+  const overrides = useLiveQuery(() => getKv<Record<string, FeedKind>>(FEED_KINDS_KEY, {}), []) ?? NO_OVERRIDES
+  const feedOrder = useLiveQuery(() => getKv<string[]>(FEED_ORDER_KEY, []), []) ?? NO_ORDER
+  const folderOrder = useLiveQuery(() => getKv<string[]>(FOLDER_ORDER_KEY, []), []) ?? NO_ORDER
+  const [filter, setFilter] = useState<HomeFilter>(keptFilter)
+  const [openFolder, setOpenFolder] = useState<string | null>(keptFolder)
+  keptFilter = filter
+  keptFolder = openFolder
   const positionRows = useLiveQuery(() => db.videoPos.toArray(), [])
   const positions = useMemo(() => new Map((positionRows ?? []).map((r) => [r.id, r])), [positionRows])
   const { homeGroup: group, homeSort: sort, homeSize: size, homeLayout: layout = 'tiles', homeFolded: folded = [] } = p.settings
   const list = layout === 'list'
 
-  const all = useMemo(() => buildHomeFeeds(p.feeds, p.items, overrides, positions), [p.feeds, p.items, overrides, positions])
+  const lastBuilt = useRef(new Map<string, HomeFeed>())
+  const all = useMemo(() => {
+    const built = reuseUnchanged(buildHomeFeeds(p.feeds, p.items, overrides, positions), lastBuilt.current)
+    lastBuilt.current = new Map(built.map((h) => [h.feed.url, h]))
+    return built
+  }, [p.feeds, p.items, overrides, positions])
+  // A folder renamed or emptied elsewhere (or since it was left open) closes. Only when the feeds
+  // change: right after Rename the new name isn't in them yet.
+  useEffect(() => {
+    if (openFolder !== null && p.feeds.length && !p.feeds.some((f) => f.tag === openFolder)) setOpenFolder(null)
+  }, [p.feeds]) // eslint-disable-line react-hooks/exhaustive-deps
   // Inside a folder, every count and filter is about that folder's feeds
   const scope = useMemo(() => (openFolder === null ? all : all.filter((h) => h.feed.tag === openFolder)), [all, openFolder])
   const active: HomeFilter = openFolder === null ? filter : { ...filter, folder: null }
@@ -316,7 +363,7 @@ export function HomePage(p: Props) {
         return (
           <section key={f.name} className="home-sec">
             <FolderHead f={f} foldable={false} folded={false} onClick={() => setOpenFolder(f.name)} />
-            <Lane f={f} onOpen={p.onOpenFeed} onAll={() => setOpenFolder(f.name)} />
+            <Lane f={f} onOpen={p.onOpenFeed} onAll={setOpenFolder} />
           </section>
         )
       }

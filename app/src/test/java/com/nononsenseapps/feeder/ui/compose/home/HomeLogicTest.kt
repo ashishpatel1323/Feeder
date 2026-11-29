@@ -57,6 +57,16 @@ class HomeLogicTest {
     }
 
     @Test
+    fun keepsFoldersInManageFeedsOrderWhateverTheSort() {
+        for (sort in HomeSort.entries) {
+            assertEquals(listOf("Tech", "Fun"), feeds.groupByFolder(sort, listOf("Tech", "Fun")).first.map { it.name })
+        }
+        // Folders never placed come after the placed ones, A–Z
+        assertEquals(listOf("Tech", "Fun"), feeds.groupByFolder(HomeSort.LATEST, listOf("Tech")).first.map { it.name })
+        assertEquals(listOf("Fun", "Tech"), feeds.groupByFolder(HomeSort.UNREAD).first.map { it.name })
+    }
+
+    @Test
     fun initialsAndColors() {
         assertEquals("HN", initials("Hacker News"))
         assertEquals("VE", initials("The Verge"))

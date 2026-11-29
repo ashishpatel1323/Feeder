@@ -39,6 +39,9 @@ interface Props {
 
 type SavedKind = 'all' | 'links' | 'videos'
 
+/** Article rows drawn at first, and added each time the list is scrolled near its end. */
+const ROW_PAGE = 120
+
 /** Saved only: paste any web page or YouTube link to keep it here. */
 function AddLinkBar(p: { onAdd: (text: string) => Promise<boolean>; kind: SavedKind; onKind: (k: SavedKind) => void }) {
   const [text, setText] = useState('')
@@ -274,6 +277,22 @@ export function ArticleList(p: Props) {
   // Articles in list order, for Shift-click ranges, Select all, and dropping ones that left the list
   const shown = groups.flatMap((g) => (grouped && s.collapsedGroups.includes(`${s.grouping}:${g.key}`) ? [] : g.items))
   const selected = shown.filter((i) => picked.has(i.id))
+
+  // Rows are drawn a page at a time as the list scrolls: drawing thousands at once froze the
+  // Feeds tab's Latest view for over a second. A new list starts again from the first page.
+  const [limit, setLimit] = useState(ROW_PAGE)
+  useEffect(() => setLimit(ROW_PAGE), [p.title, s.show, s.grouping, s.sorting, savedKind])
+  // The open article is always drawn (keyboard next/previous, Flip, coming back from the reader)
+  const openAt = p.selectedId ? shown.findIndex((i) => i.id === p.selectedId) : -1
+  const drawn = Math.max(limit, openAt + 1 + ROW_PAGE / 2)
+  const more = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = more.current
+    if (!el || drawn >= shown.length) return
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setLimit((n) => Math.max(n, drawn) + ROW_PAGE), { root: el.closest('.list-scroll'), rootMargin: '1200px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [drawn, shown.length])
   useEffect(() => {
     if (picked.size && selected.length !== picked.size) setPicked(new Set(selected.map((i) => i.id)))
   }, [selected.length, picked.size]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -334,6 +353,7 @@ export function ArticleList(p: Props) {
     await db.items.bulkUpdate(ids.map((key) => ({ key, changes: { read: 1, readTime: Date.now(), readSynced: 0 } })))
   }
 
+  let budgetUsed = 0
   return (
     <section className="list-pane" aria-label="Articles">
       <header className="pane-bar">
@@ -446,6 +466,11 @@ export function ArticleList(p: Props) {
         {total === 0 ? <p className="empty">Nothing here. Try another tab, turn off Today, or refresh.</p> : null}
         {groups.map((g) => {
           const collapsed = grouped && s.collapsedGroups.includes(`${s.grouping}:${g.key}`)
+          // Rows still to draw before this group, within the page budget
+          const room = drawn - budgetUsed
+          if (room <= 0) return null
+          const rows = collapsed ? [] : g.items.slice(0, room)
+          budgetUsed += rows.length
           return (
             <div key={g.key} className="group">
               {grouped ? (
@@ -488,7 +513,7 @@ export function ArticleList(p: Props) {
               ) : null}
               {collapsed
                 ? null
-                : g.items.map((item) => (
+                : rows.map((item) => (
                     <ItemRow
                       key={item.id}
                       item={item}
@@ -517,6 +542,7 @@ export function ArticleList(p: Props) {
             </div>
           )
         })}
+        {drawn < shown.length ? <div ref={more} className="list-more" aria-hidden="true" /> : null}
       </div>
       {menu ? (
         <RowMenu
