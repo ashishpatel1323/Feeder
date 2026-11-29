@@ -5268,21 +5268,11 @@ label.check.inline {
   margin: 0;
   padding: 0;
 }
-.pl-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--border);
-}
 .pl-item.playing {
   background: var(--accent-soft);
 }
 .pl-item.dragging {
   opacity: 0.4;
-}
-.pl-item.read .pl-item-title {
-  color: var(--text-3);
 }
 .pl-num {
   width: 22px;
@@ -12384,4 +12374,36 @@ span.pl-brief-title {
 .hl-drawing-more {
   color: var(--text-3);
   font-size: var(--fs-sm);
+}
+
+/* ---------------------------------------------------------------- row swipe (touch), as on Android:
+   toward the end saves, toward the start marks read. The row slides over a band saying which. */
+.ir-swipe {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+.ir-swipe-band {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-5);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ir-swipe.to-save .ir-swipe-band {
+  justify-content: flex-start;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ir-swipe.to-read .ir-swipe-band {
+  justify-content: flex-end;
+  background: var(--surface-3);
+  color: var(--text);
+}
+.row.ir.swiping {
+  position: relative;
+  background: var(--bg);
 }

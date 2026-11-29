@@ -4,7 +4,7 @@
  * you got) on it, a type badge, and the same labeled buttons everywhere: Read/Play/Watch, Save,
  * Playlist, Mark read, Delete. A page adds its own buttons after those (extras).
  */
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, getKv, hideItems, unhideItems, type Feed, type Item } from '../lib/db'
@@ -135,6 +135,86 @@ interface RowProps {
   picked?: boolean
   onContextMenu?: (e: MouseEvent) => void
   rowProps?: React.HTMLAttributes<HTMLDivElement>
+  /**
+   * Touch swipe as on Android: toward the end saves or unsaves, toward the start marks read or
+   * unread. false = off for now (a drag, a selection) while keeping the same DOM, so a native drag
+   * that turns it off is not cut short; undefined = no swipe on this list.
+   */
+  swipe?: boolean
+}
+
+/** How far (share of the row's width) a swipe must go to act, as on Android (a quarter of the screen). */
+const SWIPE_SHARE = 0.25
+
+/**
+ * Touch swipe on a row (phones and tablets): the row slides over a band that says what letting go
+ * does. Mouse and pen keep clicks, drags and text selection.
+ */
+function useRowSwipe(enabled: boolean, onRead: () => void, onSave: () => void) {
+  const [dx, setDx] = useState(0)
+  const [rtl, setRtl] = useState(false)
+  const start = useRef<{ x: number; y: number; id: number; w: number; on: boolean } | null>(null)
+  const swiped = useRef(false)
+  // Turned off mid-gesture (a drag, a selection): drop it so it can't come back later
+  useEffect(() => {
+    if (enabled) return
+    start.current = null
+    setDx(0)
+  }, [enabled])
+  // Toward the end of the line saves (right, or left in right-to-left languages)
+  const toSave = dx !== 0 && dx > 0 !== rtl
+  if (!enabled) return { dx: 0, toSave: false, handlers: {} as React.HTMLAttributes<HTMLDivElement> }
+  const end = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = start.current
+    if (!s || s.id !== e.pointerId) return
+    start.current = null
+    if (!s.on) return
+    const d = e.clientX - s.x
+    setDx(0)
+    swiped.current = true
+    window.setTimeout(() => (swiped.current = false), 0)
+    if (Math.abs(d) < s.w * SWIPE_SHARE) return
+    if (d > 0 !== rtl) onSave()
+    else onRead()
+  }
+  const handlers: React.HTMLAttributes<HTMLDivElement> = {
+    onPointerDown: (e) => {
+      if (start.current || e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.ir-trail, .ir-acts')) return
+      setRtl(getComputedStyle(e.currentTarget).direction === 'rtl')
+      start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth, on: false }
+    },
+    onPointerMove: (e) => {
+      const s = start.current
+      if (!s || s.id !== e.pointerId) return
+      const x = e.clientX - s.x
+      const y = e.clientY - s.y
+      if (!s.on) {
+        // Up and down scrolls the list; only a mostly sideways move becomes a swipe
+        if (Math.abs(y) > 10 && Math.abs(y) >= Math.abs(x)) {
+          start.current = null
+          return
+        }
+        if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
+        s.on = true
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }
+      setDx(Math.max(-s.w / 2, Math.min(s.w / 2, x)))
+    },
+    onPointerUp: end,
+    onPointerCancel: (e) => {
+      if (start.current?.id !== e.pointerId) return
+      start.current = null
+      setDx(0)
+    },
+    // A swipe is not a tap on the row
+    onClickCapture: (e) => {
+      if (swiped.current) {
+        e.stopPropagation()
+        e.preventDefault()
+      }
+    },
+  }
+  return { dx, toSave, handlers }
 }
 
 export function ItemRow(p: RowProps) {
@@ -153,10 +233,12 @@ export function ItemRow(p: RowProps) {
   const primaryIcon: IconName = p.primaryIcon ?? (primaryLabel === 'Pause' ? 'pause' : facts.kind === 'article' ? 'article' : 'play')
   const trail = useRef<HTMLSpanElement>(null)
   const setRead = (read: boolean) => (p.onSetRead ? p.onSetRead(read) : void setItemRead(item, read))
-  return (
+  const { dx, toSave, handlers } = useRowSwipe(!!p.swipe, () => setRead(!item.read), () => void toggleSaved(item))
+  const row = (
     <div
       {...p.rowProps}
-      className={`row ir${item.read ? ' read' : ''}${p.selected ? ' selected' : ''}${p.picked ? ' picked' : ''}${playingHere ? ' playing' : ''}${p.className ? ` ${p.className}` : ''}`}
+      className={`row ir${item.read ? ' read' : ''}${p.selected ? ' selected' : ''}${p.picked ? ' picked' : ''}${playingHere ? ' playing' : ''}${dx ? ' swiping' : ''}${p.className ? ` ${p.className}` : ''}`}
+      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
       onClick={p.onOpen}
       onContextMenu={p.onContextMenu}
     >
@@ -227,6 +309,19 @@ export function ItemRow(p: RowProps) {
             {p.extras}
           </div>
         ) : null}
+    </div>
+  )
+  if (p.swipe === undefined) return row
+  const saving = toSave
+  return (
+    <div className={`ir-swipe${dx ? (saving ? ' to-save' : ' to-read') : ''}`} {...handlers}>
+      {dx ? (
+        <div className="ir-swipe-band" aria-hidden="true">
+          <Icon name={saving ? (item.saved ? 'bookmark' : 'bookmarkFilled') : item.read ? 'unread' : 'read'} size={20} />
+          {saving ? (item.saved ? 'Unsave' : 'Save') : facts.readLabel}
+        </div>
+      ) : null}
+      {row}
     </div>
   )
 }
