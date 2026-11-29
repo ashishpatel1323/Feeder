@@ -24,6 +24,8 @@ const MIN_PROGRESS = 5
 
 const AUDIO = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|wav|flac)(\?|#|$)/i
 const NOT_AUDIO = /\.(jpe?g|png|gif|webp|avif|svg|mp4|m4v|webm|mov|pdf)(\?|#|$)/i
+/** Picture servers and resize links with no file extension (The Register's image.theregister.com/?imageId=…). */
+const PICTURE_HINT = /^https?:\/\/(images?|img|i)\.|[?&](imageid|image|width|height|w)=/i
 
 function isYouTubeFeedUrl(url: string): boolean {
   try {
@@ -41,7 +43,7 @@ function isYouTubeFeedUrl(url: string): boolean {
 export function detectKind(feed: Pick<Feed, 'url'>, items: Pick<Item, 'link' | 'enclosureUrl'>[]): FeedKind {
   if (isYouTubeFeedUrl(feed.url)) return 'youtube'
   if (!items.length) return 'text'
-  const audio = items.filter((i) => i.enclosureUrl && (AUDIO.test(i.enclosureUrl) || !NOT_AUDIO.test(i.enclosureUrl))).length
+  const audio = items.filter((i) => i.enclosureUrl && (AUDIO.test(i.enclosureUrl) || (!NOT_AUDIO.test(i.enclosureUrl) && !PICTURE_HINT.test(i.enclosureUrl)))).length
   if (audio && audio * 2 >= items.length) return 'podcast'
   const videos = items.filter((i) => youtubeVideoId(i.link)).length
   if (videos * 2 > items.length) return 'youtube'
@@ -150,7 +152,10 @@ export interface HomeFolder {
   latest: number
 }
 
-/** Folders first (each with its feeds sorted), then the feeds that are in no folder. */
+/**
+ * Folders first, in the order set on the Manage feeds page (the sidebar's order; A–Z for folders
+ * never placed), each with its feeds sorted by [sort]. Then the feeds that are in no folder.
+ */
 export function groupByFolder(list: HomeFeed[], sort: HomeSort, feedOrder: string[] = [], folderOrder: string[] = []): { folders: HomeFolder[]; loose: HomeFeed[] } {
   const map = new Map<string, HomeFeed[]>()
   const loose: HomeFeed[] = []
@@ -158,17 +163,10 @@ export function groupByFolder(list: HomeFeed[], sort: HomeSort, feedOrder: strin
     if (!h.feed.tag) loose.push(h)
     else map.set(h.feed.tag, [...(map.get(h.feed.tag) ?? []), h])
   }
-  let folders: HomeFolder[] = [...map].map(([name, fs]) => {
-    const feeds = sortHome(fs, sort, feedOrder)
-    return { name, feeds, unread: fs.reduce((n, h) => n + h.unread, 0), latest: Math.max(0, ...fs.map((h) => h.latest)) }
+  const folders: HomeFolder[] = sortFolders([...map.keys()], folderOrder).map((name) => {
+    const fs = map.get(name)!
+    return { name, feeds: sortHome(fs, sort, feedOrder), unread: fs.reduce((n, h) => n + h.unread, 0), latest: Math.max(0, ...fs.map((h) => h.latest)) }
   })
-  const byName = (a: HomeFolder, b: HomeFolder) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-  if (sort === 'az') folders.sort(byName)
-  else if (sort === 'unread') folders.sort((a, b) => b.unread - a.unread || byName(a, b))
-  else if (sort === 'order') {
-    const names = sortFolders(folders.map((f) => f.name), folderOrder)
-    folders = names.map((n) => folders.find((f) => f.name === n)!)
-  } else folders.sort((a, b) => b.latest - a.latest || byName(a, b))
   return { folders, loose: sortHome(loose, sort, feedOrder) }
 }
 

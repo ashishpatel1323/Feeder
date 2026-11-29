@@ -8,7 +8,8 @@ const ID = /^[A-Za-z0-9_-]{11}$/
 
 /** The video id of a YouTube watch, short, shorts, live or embed link, or null. */
 export function youtubeVideoId(url: string | null | undefined): string | null {
-  if (!url) return null
+  // Most links aren't YouTube: skip parsing them (Home checks every article of every feed)
+  if (!url || !/youtu/i.test(url)) return null
   let u: URL
   try {
     u = new URL(url)

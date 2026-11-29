@@ -5,11 +5,16 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface Sync2Dao {
     @Query("SELECT * FROM sync2_known WHERE k = :k")
     suspend fun getKnown(k: String): Sync2Known?
+
+    /** One record's value as it was last exchanged, kept up to date. */
+    @Query("SELECT v FROM sync2_known WHERE k = :k")
+    fun flowKnownValue(k: String): Flow<String?>
 
     /** Every record whose key starts with [prefix] (no LIKE: URLs contain % and _). */
     @Query("SELECT * FROM sync2_known WHERE substr(k, 1, length(:prefix)) = :prefix")

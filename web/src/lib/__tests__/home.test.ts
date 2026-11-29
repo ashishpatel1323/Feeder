@@ -20,6 +20,10 @@ describe('detectKind', () => {
     const its = [item('p', { enclosureUrl: 'https://cdn.example.com/ep1.mp3?x=1' }), item('p', { enclosureUrl: 'https://cdn.example.com/ep2' })]
     expect(detectKind({ url: 'https://example.com/pod' }, its)).toBe('podcast')
   })
+  it('treats picture-server attachments without an extension as text', () => {
+    const its = [item('r', { enclosureUrl: 'https://image.theregister.com/?imageId=5309330&width=800' }), item('r', { enclosureUrl: 'https://image.theregister.com/?imageId=1&width=800' })]
+    expect(detectKind({ url: 'https://www.theregister.com/headlines.atom' }, its)).toBe('text')
+  })
   it('treats image attachments and plain posts as text', () => {
     const its = [item('t', { enclosureUrl: 'https://example.com/a.jpg' }), item('t')]
     expect(detectKind({ url: 'https://example.com/blog' }, its)).toBe('text')
@@ -69,6 +73,15 @@ describe('home list', () => {
       ['Tech', 2, 1],
     ])
     expect(g.loose.map((h) => h.title)).toEqual(['Charlie'])
+  })
+
+  it('keeps folders in the Manage feeds order whatever the sort', () => {
+    for (const sort of ['latest', 'az', 'unread', 'order'] as const) {
+      expect(groupByFolder(home, sort, [], ['Tech', 'Fun']).folders.map((f) => f.name)).toEqual(['Tech', 'Fun'])
+    }
+    // Folders never placed come after the placed ones, A–Z
+    expect(groupByFolder(home, 'latest', [], ['Tech']).folders.map((f) => f.name)).toEqual(['Tech', 'Fun'])
+    expect(groupByFolder(home, 'unread').folders.map((f) => f.name)).toEqual(['Fun', 'Tech'])
   })
 })
 
