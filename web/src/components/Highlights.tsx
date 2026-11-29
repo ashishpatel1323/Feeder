@@ -303,7 +303,11 @@ export function HighlightsPage(p: {
                 ) : null}
               </div>
               <div className="hl-grid">
-                {g.items.map((h) => (
+                {/* Handwriting is one drawing per article (or ebook chapter), not a card per stroke group */}
+                {drawingGroups(g.items).map((d) => (
+                  <DrawingCard key={d.key} inks={d.items} label={d.label} onOpen={() => p.onOpenArticle(d.items[0])} />
+                ))}
+                {g.items.filter((h) => !h.ink).map((h) => (
                   <HighlightCard
                     key={h.id}
                     h={h}
@@ -324,6 +328,40 @@ export function HighlightsPage(p: {
         )}
       </div>
     </section>
+  )
+}
+
+/** An ebook chapter of a highlight: the spine step of its CFI (epubcfi(/6/14!/…) → "/6/14"). */
+function chapterOf(h: Highlight): string {
+  return h.cfi?.match(/^epubcfi\(([^!]*)!/)?.[1] ?? ''
+}
+
+/** The handwriting of one article, or of each ebook chapter, as one drawing. */
+function drawingGroups(items: Highlight[]): { key: string; label: string; items: Highlight[] }[] {
+  const by = new Map<string, Highlight[]>()
+  for (const h of items) if (h.ink) by.set(chapterOf(h), [...(by.get(chapterOf(h)) ?? []), h])
+  const chapters = by.size > 1
+  const section = (ch: string) => Math.round(Number(ch.split('/').pop()) / 2) || 0
+  return [...by]
+    .sort(([a], [b]) => section(a) - section(b))
+    .map(([ch, list]) => ({ key: `${list[0].itemId}|${ch}`, label: chapters ? `Drawing, section ${section(ch)}` : 'Drawing on this page', items: list }))
+}
+
+/** One article's (or chapter's) handwriting: a few of its parts side by side, and how many. */
+function DrawingCard(p: { inks: Highlight[]; label: string; onOpen: () => void }) {
+  const shown = p.inks.slice(0, 4)
+  return (
+    <div className="hl-card hl-card-pink hl-drawing">
+      <button type="button" className="hl-card-quote" onClick={p.onOpen} title="Show the page with the drawing">
+        <Icon name="draw" size={18} /> {p.label}
+      </button>
+      <div className="hl-drawing-thumbs">
+        {shown.map((h) => (
+          <InkThumb key={h.id} ink={h.ink!} onClick={p.onOpen} />
+        ))}
+        {p.inks.length > shown.length ? <span className="hl-drawing-more">+{p.inks.length - shown.length}</span> : null}
+      </div>
+    </div>
   )
 }
 

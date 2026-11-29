@@ -734,7 +734,23 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
             ) : panel === 'highlights' ? (
               highlights.length ? (
                 <div className="book-hls">
+                  {/* Handwriting: one drawing per chapter, not an entry per stroke group */}
+                  {[...new Map(highlights.filter((h) => h.ink && h.cfi).map((h) => [h.cfi!.match(/^epubcfi\(([^!]*)!/)?.[1] ?? '', h])).values()].map((h) => (
+                    <button
+                      key={`ink-${h.id}`}
+                      type="button"
+                      className="book-hl"
+                      onClick={() => {
+                        if (h.cfi) void viewRef.current?.goTo(h.cfi)
+                        if (window.innerWidth < 900) setPanel(null)
+                      }}
+                    >
+                      <span className="book-hl-swatch hl-pink" />
+                      <span className="book-hl-text">Drawing in this part of the book</span>
+                    </button>
+                  ))}
                   {[...highlights]
+                    .filter((h) => !h.ink)
                     .sort((a, b) => a.createdAt - b.createdAt)
                     .map((h) => (
                       <button

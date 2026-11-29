@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
@@ -307,6 +308,9 @@ fun ColumnArticleContent(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
+                                    // Handwriting is one layer on top of the page: a paragraph with ink
+                                    // is drawn after the others, so later text never covers its strokes
+                                    .zIndex(if (element is LinearText && !paragraphInkMap[element].isNullOrEmpty()) 1f else 0f)
                                     .onGloballyPositioned { coordinates ->
                                         onElementPosition(index, coordinates.positionInRoot().y)
                                     },
