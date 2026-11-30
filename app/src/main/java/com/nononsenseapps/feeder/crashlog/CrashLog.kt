@@ -217,7 +217,14 @@ object CrashLog {
     ) {
         val d = dir ?: return
         // A short random part, so two entries in the same millisecond don't overwrite each other
-        File(d, "$at-$kind-${java.util.UUID.randomUUID().toString().take(6)}.txt").writeText(title.replace('\n', ' ') + "\n" + text)
+        val name = "$at-$kind-${java.util.UUID.randomUUID().toString().take(6)}"
+        // Written whole to a .tmp first: a half-written entry never counts as written
+        val tmp = File(d, "$name.tmp")
+        tmp.writeText(title.replace('\n', ' ') + "\n" + text)
+        if (!tmp.renameTo(File(d, "$name.txt"))) {
+            tmp.delete()
+            error("Could not save the crash log entry")
+        }
         d
             .listFiles { f -> f.name.endsWith(".txt") && f.name != "breadcrumbs.txt" }
             .orEmpty()
@@ -253,7 +260,7 @@ object CrashLog {
             val newest = exits.maxByOrNull { it.timestamp }
             val written =
                 dir
-                    ?.listFiles()
+                    ?.listFiles { f -> f.name.endsWith(".txt") }
                     .orEmpty()
                     .mapNotNull { it.name.substringBefore('-').toLongOrNull() }
             for (x in exits) {
