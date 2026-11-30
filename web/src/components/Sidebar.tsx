@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { FEED_ORDER_KEY, feedDisplayTitle, FOLDER_ORDER_KEY, getKv, sortFolder, sortFolders, type Feed, type Item } from '../lib/db'
 import type { Selection } from '../lib/listquery'
-import { shownBarTabs, shownTab, tabKeys, useBarTabs, type Tab } from './Tabs'
+import { shownTab, sidebarTabs, TABS, tabKeys, useBarTabs, type Tab } from './Tabs'
 import { Icon, IconButton } from './Icon'
 import { proxiedUrl } from '../lib/api'
 import { usePlaylists } from './Playlists'
@@ -182,11 +182,11 @@ export function Sidebar(p: Props) {
             </ul>
           ) : null
 
-  // The sidebar shows the same tabs as the bottom bar (More included); the rest open from Library
+  // The sidebar shows every tab (the bottom bar's pick first); Settings > Bottom bar tabs only limits
+  // the bottom bar. Search has its own row at the top of the sidebar.
   const bar = useBarTabs()
-  // Search has its own row at the top of the sidebar
-  const barTabs = shownBarTabs(bar).filter((t) => t.tab !== 'search')
-  const current = shownTab(p.currentTab, bar)
+  const barTabs = sidebarTabs(bar)
+  const current = shownTab(p.currentTab, TABS.map((t) => t.tab))
 
   return (
     <nav className="sidebar">

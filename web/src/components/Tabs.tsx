@@ -6,8 +6,9 @@ import { Icon, IconButton, type IconName } from './Icon'
  * Books (Ebooks, Audiobooks and ZIM as subtabs) and History. Search is not a tab: ⌘K, /, and the
  * "Search everything" bars open it. Discover lives inside Feeds and the Books subtabs inside Books;
  * they are Tab values only for their G shortcuts.
- * Which tabs the bottom bar (and the sidebar) shows is picked in Settings > Bottom bar tabs;
- * the others open from rows on Library (shown as More when Library itself is left out).
+ * Which tabs the bottom bar shows is picked in Settings > Bottom bar tabs; the others open from rows
+ * on Library (shown as More when Library itself is left out). The sidebar on wide screens always
+ * shows every tab (sidebarTabs).
  */
 export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'library' | 'books' | BookTab | 'history' | 'search'
 export type BarTab = Exclude<Tab, 'discover' | BookTab>
@@ -125,13 +126,22 @@ export function normalizeBarTabs(tabs: string[]): BarTab[] {
 }
 
 /**
- * What the bar (and the sidebar) shows for [picked]: those tabs, then More (Library's page, with the
+ * What the bottom bar shows for [picked]: those tabs, then More (Library's page, with the
  * tabs left out, Settings and Manage feeds) when Library isn't one of them.
  */
 export function shownBarTabs(picked: BarTab[]): { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] {
   const tabs = picked.map((b) => TABS.find((t) => t.tab === b)!)
   if (picked.includes('library')) return tabs
   return [...tabs, { tab: 'library', label: 'More', icon: 'moreHoriz', key: 'l', hint: 'Your other tabs, Saved, Highlights and Settings' }]
+}
+
+/**
+ * The sidebar's tabs: all of them, with room for no limit. The ones picked for the bottom bar come
+ * first, in their order, then the rest in their usual order. Search has its own row, so it's left out.
+ */
+export function sidebarTabs(picked: BarTab[]): { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] {
+  const order = [...picked, ...TABS.map((t) => t.tab).filter((t) => !picked.includes(t))]
+  return order.filter((t) => t !== 'search').map((b) => TABS.find((t) => t.tab === b)!)
 }
 
 let barTabs: BarTab[] | null = null
@@ -300,7 +310,8 @@ export function LibraryPage(p: {
           <span className="only-narrow">
             <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
           </span>
-          <h1>{bar.includes('library') ? 'Library' : 'More'}</h1>
+          {/* The sidebar always has a Library tab; only the bottom bar may call it More */}
+          <h1>{bar.includes('library') ? 'Library' : (<><span className="only-wide">Library</span><span className="only-narrow">More</span></>)}</h1>
         </div>
         <SearchEverything onSearch={p.onSearch} />
         <div className="lib-list">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newFeed, type Item, type VideoPos, type YouTubeMeta } from '../db'
 import { ageText, buildTab, channelFeedUrl, channelInputToUrl, channelsShown, channelsOf, durationText, filterRows, isYouTubeFeed, loadPrefs, parseTakeoutCsv } from '../youtubeTab'
-import { normalizeBarTabs, shownBarTabs, shownTab } from '../../components/Tabs'
+import { normalizeBarTabs, shownBarTabs, shownTab, sidebarTabs } from '../../components/Tabs'
 
 const A = channelFeedUrl('UCaaaaaaaaaaaaaaaaaaaaaa')
 const B = channelFeedUrl('UCbbbbbbbbbbbbbbbbbbbbbb')
@@ -86,6 +86,13 @@ describe('YouTube tab (youtubeTab.ts)', () => {
     expect(durationText(6383)).toBe('1:46:23')
     expect(ageText(now - 3 * 86_400_000, now)).toBe('3 days ago')
     expect(ageText(now - 3_600_000, now)).toBe('1 hour ago')
+  })
+})
+
+describe('Sidebar tabs (Tabs.tsx)', () => {
+  it('shows every tab but Search, the bottom bar pick first', () => {
+    expect(sidebarTabs(['history', 'feeds', 'search']).map((t) => t.tab)).toEqual(['history', 'feeds', 'home', 'youtube', 'playlists', 'library', 'books'])
+    expect(sidebarTabs(['home', 'feeds', 'library', 'search']).some((t) => t.label === 'More')).toBe(false)
   })
 })
 
