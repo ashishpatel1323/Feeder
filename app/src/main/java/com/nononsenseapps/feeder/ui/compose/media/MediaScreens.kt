@@ -812,7 +812,7 @@ fun MediaPlayerScreen(
                                     when (where(library, m)) {
                                         Where.DEVICE -> R.string.media_only_phone
                                         Where.BOTH -> R.string.media_phone_and_dropbox
-                                        Where.CLOUD -> R.string.media_in_dropbox
+                                        Where.CLOUD, Where.ELSEWHERE -> R.string.media_in_dropbox
                                     },
                                 ),
                             ).filter { it.isNotEmpty() }.joinToString(" · "),

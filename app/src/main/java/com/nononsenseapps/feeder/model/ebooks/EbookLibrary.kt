@@ -88,6 +88,14 @@ class EbookLibrary private constructor(
     val books: StateFlow<List<Book>> = _books.asStateFlow()
     private val _jobs = MutableStateFlow<List<BookJob>>(emptyList())
     val jobs: StateFlow<List<BookJob>> = _jobs.asStateFlow()
+    private val _dropboxProblem = MutableStateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?>(null)
+
+    /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
+    val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
+    private val _listed = MutableStateFlow(false)
+
+    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
+    val listed: StateFlow<Boolean> = _listed.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
@@ -132,9 +140,14 @@ class EbookLibrary private constructor(
                 try {
                     val files = dropbox.listFolder(DropboxClient.EBOOKS_FOLDER)
                     change { merge(it, files).books }
+                    _dropboxProblem.value = null
+                    _listed.value = true
                 } catch (e: Exception) {
                     Log.w(LOG_TAG, "Could not read Dropbox", e)
-                    _messages.value = e.message
+                    val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
+                    _dropboxProblem.value = why
+                    _listed.value = false
+                    if (why == null) _messages.value = e.message
                 }
             }
         }

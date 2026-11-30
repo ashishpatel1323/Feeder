@@ -125,6 +125,7 @@ export async function finishDropboxSignIn(): Promise<{ returnTo: string; error?:
   try {
     const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
       method: 'POST',
+      signal: limited().signal,
       body: new URLSearchParams({ code, grant_type: 'authorization_code', client_id: pending.appKey, code_verifier: pending.verifier, redirect_uri: redirectUri() }),
     })
     const t = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; error_description?: string }
@@ -188,6 +189,9 @@ async function accessToken(force = false): Promise<string> {
     const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
       method: 'POST',
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refreshToken, client_id: s.appKey }),
+    }).catch((e: unknown) => {
+      // Offline, or a network that blocks Dropbox: say so instead of "Failed to fetch"
+      throw new DropboxError(0, `could not reach Dropbox (${e instanceof Error ? e.message : String(e)})`)
     })
     const t = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string }
     if (!res.ok || !t.access_token) throw new DropboxError(res.status === 400 ? 401 : res.status, t.error_description || t.error || '')
@@ -237,7 +241,31 @@ async function call(url: string, init: (token: string) => RequestInit, signal?: 
   }
 }
 
-async function rpc<T>(endpoint: string, arg: unknown, signal?: AbortSignal): Promise<T> {
+/**
+ * How long a small Dropbox call (a listing, a token) may take. A network that silently drops
+ * Dropbox's traffic would otherwise leave the shelf waiting for minutes before saying anything.
+ */
+export const RPC_TIMEOUT_MS = 30_000
+
+/** [signal] plus a time limit, where the browser can combine signals. */
+function limited(signal?: AbortSignal): { signal?: AbortSignal; limit?: AbortSignal } {
+  if (typeof AbortSignal.timeout !== 'function') return { signal }
+  const limit = AbortSignal.timeout(RPC_TIMEOUT_MS)
+  if (!signal) return { signal: limit, limit }
+  return typeof AbortSignal.any === 'function' ? { signal: AbortSignal.any([signal, limit]), limit } : { signal }
+}
+
+async function rpc<T>(endpoint: string, arg: unknown, outer?: AbortSignal): Promise<T> {
+  const { signal, limit } = limited(outer)
+  try {
+    return await rpcOnce<T>(endpoint, arg, signal)
+  } catch (e) {
+    if (limit?.aborted && !outer?.aborted) throw new DropboxError(0, `could not reach ${endpoint} (no answer in ${RPC_TIMEOUT_MS / 1000} s)`)
+    throw e
+  }
+}
+
+async function rpcOnce<T>(endpoint: string, arg: unknown, signal?: AbortSignal): Promise<T> {
   const res = await call(
     `https://api.dropboxapi.com/2/${endpoint}`,
     (token) => ({

@@ -71,6 +71,8 @@ const val SYNC2_SERVER = "https://feeder-web-snowy.vercel.app"
  *     file index and content hash, ms into that file, 0–1 through the book
  *   shelfstatus (key: kind:id)    { s }: a Books status picked by hand, "new" / "current" / "done"
  *   bookcover (key: kind:id)      { url }: a cover picked from the Internet for an ebook or audiobook
+ *   shelf (key: kind:id@device)   { t, a, n, d, l, dn }: one book on one device's Books shelf
+ *     ([com.nononsenseapps.feeder.model.shelf.LibraryCatalog]), so every device lists the same library
  *   dropbox "main"                [DropboxLink], or {"deleted": true} after signing out
  *   history (key: event id)       [HistoryEvent.toValue]: one play, pause, open or close. Never
  *     changes, so events from every device add up; not kept in sync2_known ([HistoryEvent.synced])
@@ -100,6 +102,7 @@ class Sync2Client(
     private val highlightStore: HighlightStore by instance()
     private val bookPositions: BookPositions by instance()
     private val shelfMarks: com.nononsenseapps.feeder.model.shelf.ShelfMarks by instance()
+    private val libraryCatalog: com.nononsenseapps.feeder.model.shelf.LibraryCatalog by instance()
     private val audioPositions: AudioPositions by instance()
     private val history: ItemHistory by instance()
     private val recent: CentralHistory by instance()
@@ -562,6 +565,14 @@ class Sync2Client(
             if (kn == null || v.ts > kn.ts) out += Pending("bookcover", key, linkedMapOf<String, Any?>("url" to v.url), maxOf(v.ts, (kn?.ts ?: 0) + 1))
         }
 
+        // What is on this device's Books shelves, changed since it was last exchanged
+        val knownShelf = dao.getKnownWithPrefix("shelf\n").associateBy { it.k.removePrefix("shelf\n") }
+        for ((key, r) in libraryCatalog.rows.value) {
+            if (r.dv != thisDevice.id) continue
+            val kn = knownShelf[key]
+            if (kn == null || r.ts > kn.ts) out += Pending("shelf", key, com.nononsenseapps.feeder.model.shelf.CatalogRules.value(r), maxOf(r.ts, (kn?.ts ?: 0) + 1))
+        }
+
         // Playlist briefs asked for here since they were last exchanged
         val knownBriefs = dao.getKnownWithPrefix("$BRIEF\n").associateBy { it.k.removePrefix("$BRIEF\n") }
         for ((id, b) in briefs.all.value) {
@@ -794,6 +805,8 @@ class Sync2Client(
                         if (!cfi.isNullOrBlank()) bookPositions.applyRemote(key, cfi, (v["f"] as? Number)?.toDouble() ?: 0.0, ts, DeviceStamp.fromMap(v), (v["p"] as? Number)?.toInt() ?: 0, (v["n"] as? Number)?.toInt() ?: 0)
                     }
                 }
+
+                "shelf" -> { libraryCatalog.applyRemote(key, v, ts) }
 
                 "shelfstatus" -> {
                     (v as? Map<*, *>)?.let { m -> (m["s"] as? String)?.let { shelfMarks.applyRemoteStatus(key, it, ts) } }

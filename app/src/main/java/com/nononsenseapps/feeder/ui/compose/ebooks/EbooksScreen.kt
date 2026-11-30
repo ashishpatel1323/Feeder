@@ -1,5 +1,8 @@
 package com.nononsenseapps.feeder.ui.compose.ebooks
 
+import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
+import com.nononsenseapps.feeder.ui.compose.shelf.text
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -100,6 +103,8 @@ fun EbooksScreen(
     val pos by positions.all.collectAsState()
     val link by dropbox.link.collectAsState()
     val coverVersion by library.coverVersion.collectAsState()
+    val problem by library.dropboxProblem.collectAsState()
+    val listed by library.listed.collectAsState()
     var deleting by remember { mutableStateOf<Book?>(null) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -237,10 +242,29 @@ fun EbooksScreen(
             )
         }
 
+    val shelfBooks = remember(books) { books.map { b -> CatalogBook(b.id, b.title, b.author, b.size, inDropbox = b.dropboxPath != null, onDevice = b.local) } }
+    val away =
+        rememberSharedShelf(
+            kind = ShelfStatusRules.EBOOK,
+            books = shelfBooks,
+            complete = listed || link == null,
+            signedIn = link != null,
+            problem = problem,
+            fallback = Icons.AutoMirrored.Outlined.MenuBook,
+            coverFit = CoverFit.FIT,
+            onRefresh = { library.refresh() },
+            progressOf = { id -> pos[id]?.f?.toFloat() },
+            statusOf = { id ->
+                val p = pos[id]
+                ShelfStatusRules.effective(ShelfStatusRules.auto(p?.f, opened = false), picked[ShelfStatusRules.key(ShelfStatusRules.EBOOK, id)], p?.ts ?: 0)
+            },
+        )
+
     LibraryListingScreen(
         title = stringResource(R.string.ebooks),
         prefs = shelfPrefs,
-        items = items,
+        items = items + away,
+        problem = problem.text(),
         emptyIcon = Icons.AutoMirrored.Outlined.MenuBook,
         emptyText = stringResource(R.string.ebooks_empty),
         emptyDevice = noBooksHere,

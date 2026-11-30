@@ -76,6 +76,14 @@ class AudiobookLibrary private constructor(
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
     private val _jobs = MutableStateFlow<Map<String, AudiobookJob>>(emptyMap())
     val jobs: StateFlow<Map<String, AudiobookJob>> = _jobs.asStateFlow()
+    private val _dropboxProblem = MutableStateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?>(null)
+
+    /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
+    val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
+    private val _listed = MutableStateFlow(false)
+
+    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
+    val listed: StateFlow<Boolean> = _listed.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
@@ -136,12 +144,17 @@ class AudiobookLibrary private constructor(
                     val byId = put.associateBy { it.id }
                     change { list -> list.filterNot { it.id in remove }.map { byId[it.id] ?: it } + put.filter { p -> list.none { it.id == p.id } } }
                     // Covers and titles for new books, a few at a time
+                    _dropboxProblem.value = null
+                    _listed.value = true
                     _books.value.filter { !it.described }.take(12).forEach { b ->
                         runCatching { describe(b, null) }.onFailure { Log.w(LOG_TAG, "Could not describe ${b.title}", it) }
                     }
                 } catch (e: Exception) {
                     Log.w(LOG_TAG, "Could not read Dropbox", e)
-                    _messages.value = e.message
+                    val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
+                    _dropboxProblem.value = why
+                    _listed.value = false
+                    if (why == null) _messages.value = e.message
                 } finally {
                     _refreshing.value = false
                 }

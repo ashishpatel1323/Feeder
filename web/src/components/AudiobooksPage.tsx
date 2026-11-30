@@ -12,6 +12,8 @@ import { confirmDelete } from '../lib/confirmDelete'
 import { HistoryList } from './History'
 import { Icon, IconButton } from './Icon'
 import { formatSpeed } from './Player'
+import { useSharedShelf } from './elsewhere'
+import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
 import { GeneratedCover, LibraryListing, useShelfPrefs, type ShelfItem } from './Shelf'
 import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
@@ -67,6 +69,8 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const coverOf = useMemo(() => new Map(pickedCovers.flatMap((x) => (x.data ? [[x.key, x.data] as const] : []))), [pickedCovers])
   const [coverFor, setCoverFor] = useState<Audiobook | null>(null)
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [listed, setListed] = useState(false)
   const [adding, setAdding] = useState<Job | null>(null)
   const [jobs, setJobs] = useState<Record<string, Job>>({})
   const fileInput = useRef<HTMLInputElement>(null)
@@ -78,7 +82,16 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const refresh = useCallback(() => {
     setBusy(true)
     refreshAudiobooks()
-      .catch((e) => toast(e instanceof Error ? e.message : String(e)))
+      .then(() => {
+        setProblem(null)
+        setListed(true)
+      })
+      .catch((e) => {
+        const why = dropboxProblem(e)
+        setProblem(why)
+        setListed(false)
+        if (!why) toast(e instanceof Error ? e.message : String(e))
+      })
       .finally(() => setBusy(false))
   }, [toast])
   useEffect(() => {
@@ -208,12 +221,30 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     }
   })
 
+  const catalog = useMemo(
+    () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: onDevice(b) })),
+    [books],
+  )
+  const away = useSharedShelf('audiobook', catalog, listed || !dbx.signedIn, {
+    coverIcon: 'headphones',
+    signedIn: dbx.signedIn,
+    problem,
+    toast,
+    onRefresh: refresh,
+    progressOf: (id) => posOf.get(id)?.f,
+    statusOf: (id) => {
+      const pos = posOf.get(id)
+      return effectiveStatus(autoStatus(pos?.f, false), statusOf.get(markKey('audiobook', id)), pos?.ts ?? 0)
+    },
+  }).map((i) => ({ ...i, cover: coverOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length))) ?? null }))
+
   return (
     <LibraryListing
       bookTab="audiobooks"
       title="Audiobooks"
       prefs={prefs}
-      items={items}
+      items={[...items, ...away]}
+      problem={problem}
       emptyIcon="headphones"
       emptyText="No audiobooks yet. Add files or a folder from this device (they stay here), or put them in Dropbox › Apps › Feeder › Audiobooks: a file there is one book (M4B, M4A, MP3…), and a folder there is one book whose files play in name order."
       emptyDevice="No audiobooks on this device yet. Add some, or download one from the In Dropbox list."

@@ -35,6 +35,8 @@ import {
   type ZimBook,
 } from '../lib/zim/library'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
+import { useSharedShelf } from './elsewhere'
+import { dropboxProblem, zimCatalogId, type CatalogBook } from '../lib/libraryCatalog'
 import { LibraryListing, ListingUnavailable, useShelfPrefs, type ShelfItem } from './Shelf'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightBar } from './Highlights'
@@ -80,6 +82,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   const [jobs, setJobs] = useState<Job[]>([])
   const [catalog, setCatalog] = useState(false)
   const [remote, setRemote] = useState<DropboxFile[] | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const dbx = useDropbox()
   const prefs = useShelfPrefs('zim', 'cards')
@@ -107,10 +110,18 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   }, [])
 
   const refreshRemote = useCallback(() => {
-    listDropboxZims().then(setRemote, (e) => {
-      setRemote(null)
-      toast(e instanceof Error ? e.message : String(e))
-    })
+    listDropboxZims().then(
+      (r) => {
+        setRemote(r)
+        setProblem(null)
+      },
+      (e) => {
+        setRemote(null)
+        const why = dropboxProblem(e)
+        setProblem(why)
+        if (!why) toast(e instanceof Error ? e.message : String(e))
+      },
+    )
   }, [toast])
   useEffect(() => {
     refreshRemote()
@@ -282,12 +293,26 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
     ),
   ]
 
+  const shelfBooks = useMemo(
+    () =>
+      books
+        ? [
+            ...books.map((b): CatalogBook => ({ id: zimCatalogId(b.file, b.size), title: b.title, author: b.description, size: b.size, inDropbox: inDropbox(b), onDevice: true })),
+            ...onlyInDropbox.map((f): CatalogBook => ({ id: zimCatalogId(f.name, f.size), title: f.name.replace(/\.zim$/i, '').replace(/_/g, ' '), size: f.size, inDropbox: true, onDevice: false })),
+          ]
+        : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [books, remote],
+  )
+  const away = useSharedShelf('zim', shelfBooks, !!remote || !dbx.signedIn, { coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
+
   return (
     <LibraryListing
       bookTab="zim"
       title="ZIM library"
       prefs={prefs}
-      items={items}
+      items={[...items, ...away]}
+      problem={problem}
       emptyIcon="public"
       emptyText="Whole websites to read offline, such as Wikipedia, Wiktionary, Stack Exchange or your own sites made with zimit. No books yet: get one from the Kiwix library, or add a .zim file you already have (you can also drop it here)."
       emptyDevice="No ZIM books on this device yet. Download one from the In Dropbox list."

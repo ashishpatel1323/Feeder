@@ -80,6 +80,13 @@ val networkModule =
                     .get(instance<android.app.Application>())
                     .also { store -> store.onChanged = { nudge.changed(true) } }
             }
+        bind<com.nononsenseapps.feeder.model.shelf.LibraryCatalog>() with
+            singleton {
+                val nudge = instance<SyncNudge>()
+                com.nononsenseapps.feeder.model.shelf.LibraryCatalog
+                    .get(instance<android.app.Application>())
+                    .also { store -> store.onChanged = { nudge.changed(false) } }
+            }
         bind<com.nononsenseapps.feeder.model.shelf.ShelfMarks>() with
             singleton {
                 val nudge = instance<SyncNudge>()

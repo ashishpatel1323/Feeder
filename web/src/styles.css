@@ -12455,3 +12455,43 @@ span.pl-brief-title {
   font-size: var(--fs-xl);
   font-weight: 700;
 }
+
+/* ---------- Books: books only on other devices, and Dropbox that can't be reached (libraryCatalog.ts) ---------- */
+.avail-elsewhere {
+  background: #ece6f6;
+  color: #4a3470;
+}
+:root[data-theme='dark'] .avail-elsewhere {
+  background: #3a2f52;
+  color: #ddd0f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='paper']) .avail-elsewhere {
+    background: #3a2f52;
+    color: #ddd0f5;
+  }
+}
+.shelf-problem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 12px);
+  background: #fdecc8;
+  color: #6b4500;
+  font-size: var(--fs-sm);
+}
+.shelf-problem > span {
+  flex: 1;
+}
+:root[data-theme='dark'] .shelf-problem {
+  background: #4d3a12;
+  color: #f7dca3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='paper']) .shelf-problem {
+    background: #4d3a12;
+    color: #f7dca3;
+  }
+}

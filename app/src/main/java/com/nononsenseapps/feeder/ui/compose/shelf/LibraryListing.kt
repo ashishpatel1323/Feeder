@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -110,6 +115,8 @@ fun LibraryListingScreen(
     footer: String? = null,
     /** Shown instead of everything when this phone can't open the files at all */
     unavailable: String? = null,
+    /** Why Dropbox couldn't be read just now ("Can't reach Dropbox…"), shown over the shelf */
+    problem: String? = null,
 ) {
     var addMenu by remember { mutableStateOf(false) }
     val page = LocalBooksPage.current
@@ -146,7 +153,7 @@ fun LibraryListingScreen(
             }
         },
     ) { padding ->
-        ListingBody(padding, prefs, items, shown, query, emptyIcon, emptyText, emptyDevice, addActions, loading, jobs, streams, footer, unavailable, showLayout = page == null)
+        ListingBody(padding, prefs, items, shown, query, emptyIcon, emptyText, emptyDevice, addActions, loading, jobs, streams, footer, unavailable, showLayout = page == null, problem = problem, onRetry = onRefresh)
     }
 }
 
@@ -217,6 +224,8 @@ private fun ListingBody(
     footer: String?,
     unavailable: String?,
     showLayout: Boolean,
+    problem: String?,
+    onRetry: (() -> Unit)?,
 ) {
         if (unavailable != null) {
             Text(
@@ -233,6 +242,9 @@ private fun ListingBody(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(if (prefs.cards) 18.dp else 0.dp),
         ) {
+            problem?.let { text ->
+                item(key = "problem", span = { GridItemSpan(maxLineSpan) }) { ProblemBanner(text, onRetry) }
+            }
             items(jobs, key = { "job:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { JobRow(it) }
             if (loading && items.isEmpty()) {
                 item(key = "loading", span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -250,6 +262,26 @@ private fun ListingBody(
                 }
             }
         }
+}
+
+/** Dropbox couldn't be read: say why, with Try again. */
+@Composable
+private fun ProblemBanner(
+    text: String,
+    onRetry: (() -> Unit)?,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = FeederTokens.Space.sm),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.CloudOff, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            onRetry?.let { TextButton(onClick = it) { Text(stringResource(R.string.shelf_try_again)) } }
+        }
+    }
 }
 
 /** The Books search found nothing on this shelf: offer search everywhere (inside books too). */
