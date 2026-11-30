@@ -171,7 +171,7 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
   const [menu, setMenu] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
-  const prefs = useShelfPrefs('player', 'list')
+  const prefs = useShelfPrefs('player')
   const s = useAudiobookPlayer()
   const { jobs, actionsFor, dbx } = useFileActions(toast)
 
@@ -306,6 +306,19 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
                       Check Dropbox for new files
                     </button>
                   ) : null}
+                  <span className="book-menu-label">View</span>
+                  {(
+                    [
+                      ['cards', 'gridView', 'Cards'],
+                      ['list', 'viewAgenda', 'List'],
+                    ] as const
+                  ).map(([v, icon, label]) => (
+                    <button key={v} type="button" role="menuitemradio" aria-checked={prefs.view === v} onClick={() => (setMenu(false), prefs.setView(v))}>
+                      <Icon name={icon} size={18} />
+                      {label}
+                      {prefs.view === v ? <span className="book-menu-check"><Icon name="check" size={18} /></span> : null}
+                    </button>
+                  ))}
                 </span>
               ) : null}
             </span>
@@ -410,7 +423,7 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
             {shelfItems.length ? (
               <>
                 <ShelfControls {...prefs} items={shelfItems} hideView />
-                <Shelf items={shelfItems} show={prefs.show} view="list" streams emptyDevice="Nothing in this folder is on this device yet. Download one from the In Dropbox list." />
+                <Shelf items={shelfItems} show={prefs.show} view={prefs.view} streams emptyDevice="Nothing in this folder is on this device yet. Download one from the In Dropbox list." />
               </>
             ) : q && !folders.length ? (
               <p className="muted shelf-none">Nothing matches “{query.trim()}”</p>

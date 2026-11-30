@@ -163,7 +163,7 @@ fun EbooksScreen(
                 sortAt = if (status == BookStatus.NEW) b.addedAt else maxOf(activity, picked[markKey]?.ts ?: 0),
                 onStatus = { marks.setStatus(markKey, it) },
                 key = b.id,
-                title = b.title,
+                title = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.tidyTitle(b.title),
                 subtitle = b.author,
                 detail =
                     listOf(

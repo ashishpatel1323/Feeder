@@ -196,7 +196,7 @@ fun ZimLibraryScreen(
                 onStatus = { marks.setStatus(markKey, it) },
                 key = "local:${book.id}",
                 title = book.title,
-                subtitle = book.description,
+                subtitle = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.description(book.description),
                 detail =
                     listOfNotNull(
                         Formatter.formatShortFileSize(context, book.size),
