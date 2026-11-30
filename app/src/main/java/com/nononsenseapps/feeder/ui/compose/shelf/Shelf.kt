@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -86,9 +87,10 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
  * on this phone, ready and offline, and what is only in Dropbox, as cards or a list. The whole screen
  * around it (top bar, jobs, empty state) is [LibraryListingScreen], so the three tabs look the same.
  *
- * [Where]: BOTH = on this phone and in Dropbox; DEVICE = only here; CLOUD = only in Dropbox.
+ * [Where]: BOTH = on this phone and in Dropbox; DEVICE = only here; CLOUD = only in Dropbox;
+ * ELSEWHERE = only on other devices (they said so through sync), so it can't be opened here.
  */
-enum class Where { BOTH, DEVICE, CLOUD }
+enum class Where { BOTH, DEVICE, CLOUD, ELSEWHERE }
 
 enum class Show { ALL, DEVICE, CLOUD }
 
@@ -122,6 +124,8 @@ class ShelfItem(
     val coverFit: CoverFit = CoverFit.FILL,
     val fallback: ImageVector,
     val where: Where,
+    /** For ELSEWHERE: which devices have it ("Pixel 8") */
+    val whereText: String? = null,
     val size: Long,
     /** Downloading or uploading right now, e.g. "Downloading 40%" */
     val busy: String? = null,
@@ -190,6 +194,7 @@ fun Availability(
     size: Long,
     busy: String?,
     modifier: Modifier = Modifier,
+    whereText: String? = null,
 ) {
     val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -218,6 +223,12 @@ fun Availability(
                             Color(0xFF6B4500)
                     },
                 )
+            where == Where.ELSEWHERE ->
+                Triple(
+                    Icons.Outlined.Devices,
+                    stringResource(R.string.shelf_on_device, whereText ?: stringResource(R.string.shelf_another_device)),
+                    if (dark) Color(0xFF3A2F52) to Color(0xFFDDD0F5) else Color(0xFFECE6F6) to Color(0xFF4A3470),
+                )
             else ->
                 Triple(
                     Icons.Outlined.Cloud,
@@ -245,7 +256,7 @@ fun ShelfControls(
 ) {
     val all = items.size
     val cloud = items.count { it.where == Where.CLOUD }
-    val device = all - cloud
+    val device = items.count { it.where == Where.BOTH || it.where == Where.DEVICE }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (showLayout) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -297,8 +308,9 @@ fun LazyGridScope.shelf(
         statusShelf(items, prefs, emptyDevice, streams)
         return
     }
-    val onPhone = items.filter { it.where != Where.CLOUD }
+    val onPhone = items.filter { it.where == Where.BOTH || it.where == Where.DEVICE }
     val cloud = items.filter { it.where == Where.CLOUD }
+    val away = items.filter { it.where == Where.ELSEWHERE }
     // The chips are hidden while nothing is only in Dropbox: a filter chosen before (say In Dropbox,
     // then its last book was deleted) must not keep hiding everything with no chip to undo it
     val show = if (cloud.isEmpty()) Show.ALL else prefs.show
@@ -322,6 +334,10 @@ fun LazyGridScope.shelf(
         ) { SectionHead(Icons.Outlined.Cloud, R.string.in_dropbox, if (streams) R.string.shelf_streams_hint else R.string.shelf_in_dropbox_hint) }
         items(cloud, key = { it.key }) { ShelfEntry(it, prefs.cards, streams) }
     }
+    if (show == Show.ALL && away.isNotEmpty()) {
+        item(key = "head:away", span = { GridItemSpan(maxLineSpan) }) { SectionHead(Icons.Outlined.Devices, R.string.shelf_other_devices, R.string.shelf_other_devices_hint) }
+        items(away, key = { it.key }) { ShelfEntry(it, prefs.cards, streams) }
+    }
 }
 
 /**
@@ -339,7 +355,7 @@ private fun LazyGridScope.statusShelf(
     val shown =
         when (show) {
             Show.ALL -> items
-            Show.DEVICE -> items.filter { it.where != Where.CLOUD }
+            Show.DEVICE -> items.filter { it.where == Where.BOTH || it.where == Where.DEVICE }
             Show.CLOUD -> items.filter { it.where == Where.CLOUD }
         }
     if (shown.isEmpty() && show == Show.DEVICE) {
@@ -506,13 +522,13 @@ private fun ShelfEntry(
         }
     }
     val progress = item.progress?.takeIf { it > 0f && it < 0.999f }
-    val dim = if (item.where == Where.CLOUD && !streams) Modifier.alpha(0.72f) else Modifier
+    val dim = if ((item.where == Where.CLOUD && !streams) || item.where == Where.ELSEWHERE) Modifier.alpha(0.72f) else Modifier
     if (cards) {
         Column(Modifier.clickable(onClick = item.onOpen)) {
             Box {
                 Cover(item, small = false, modifier = dim)
                 Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
-                    Availability(item.where, item.size, item.busy)
+                    Availability(item.where, item.size, item.busy, whereText = item.whereText)
                     if (progress != null) {
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), gapSize = 0.dp, drawStopIndicator = {})
@@ -535,7 +551,7 @@ private fun ShelfEntry(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Availability(item.where, item.size, item.busy)
+                        Availability(item.where, item.size, item.busy, whereText = item.whereText)
                         item.detail?.let {
                             Spacer(Modifier.width(8.dp))
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

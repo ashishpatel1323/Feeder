@@ -37,6 +37,8 @@ import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE
 import { Icon, IconButton } from './Icon'
 import { Player } from './Player'
 import { otherDeviceText } from '../lib/device'
+import { useSharedShelf } from './elsewhere'
+import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
 import { LibraryListing, ListingUnavailable, useShelfPrefs, type ShelfItem } from './Shelf'
 import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
@@ -78,6 +80,8 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const [coverFor, setCoverFor] = useState<Book | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [listed, setListed] = useState(false)
   const [downloading, setDownloading] = useState<Set<string>>(new Set())
   const [uploading, setUploading] = useState<Record<string, number>>({})
   const prefs = useShelfPrefs('ebooks', 'cards')
@@ -87,7 +91,16 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const refresh = useCallback(() => {
     setBusy(true)
     refreshFromDropbox()
-      .catch((e) => toast(e instanceof Error ? e.message : String(e)))
+      .then(() => {
+        setProblem(null)
+        setListed(true)
+      })
+      .catch((e) => {
+        const why = dropboxProblem(e)
+        setProblem(why)
+        setListed(false)
+        if (!why) toast(e instanceof Error ? e.message : String(e))
+      })
       .finally(() => setBusy(false))
   }, [toast])
   useEffect(() => {
@@ -207,12 +220,31 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     }
   })
 
+  const catalog = useMemo(
+    () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: b.local })),
+    [books],
+  )
+  const away = useSharedShelf('ebook', catalog, listed || !dbx.signedIn, {
+    coverIcon: 'book',
+    coverFit: 'fit',
+    signedIn: dbx.signedIn,
+    problem,
+    toast,
+    onRefresh: refresh,
+    progressOf: (id) => progressOf.get(id)?.f,
+    statusOf: (id) => {
+      const pos = progressOf.get(id)
+      return effectiveStatus(autoStatus(pos?.f, false), statusOf.get(markKey('ebook', id)), pos?.ts ?? 0)
+    },
+  }).map((i) => ({ ...i, cover: coverOf.get(markKey('ebook', i.key.slice('elsewhere:'.length))) ?? null }))
+
   return (
     <LibraryListing
       bookTab="ebooks"
       title="Ebooks"
       prefs={prefs}
-      items={items}
+      items={[...items, ...away]}
+      problem={problem}
       emptyIcon="book"
       emptyText={`No books yet. Add an EPUB, MOBI, AZW3, FB2, CBZ or PDF file (you can also drop it here)${dbx.signedIn ? ', or put books in Dropbox › Apps › Feeder › Ebooks' : ''}.`}
       emptyDevice="No books on this device yet. Books in Dropbox download when you open them."

@@ -132,6 +132,9 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import kotlinx.coroutines.delay
 import org.kodein.di.compose.LocalDI
+import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
+import com.nononsenseapps.feeder.ui.compose.shelf.text
 import org.kodein.di.instance
 import kotlin.math.roundToInt
 
@@ -244,6 +247,8 @@ fun AudiobooksScreen(
     val link by dropbox.link.collectAsState()
     val version by library.version.collectAsState()
     val playing by player.state.collectAsState()
+    val problem by library.dropboxProblem.collectAsState()
+    val listed by library.listed.collectAsState()
     val prefs = rememberShelfPrefs("audiobooks", defaultCards = true)
     var deleting by remember { mutableStateOf<Audiobook?>(null) }
     val marks: ShelfMarks by di.instance()
@@ -348,10 +353,31 @@ fun AudiobooksScreen(
             )
         }
 
+    val shelfBooks =
+        remember(books, version) {
+            books.map { b -> CatalogBook(b.id, b.title, b.author, b.size, inDropbox = b.dropboxPath != null, onDevice = library.onPhone(b)) }
+        }
+    val away =
+        rememberSharedShelf(
+            kind = ShelfStatusRules.AUDIOBOOK,
+            books = shelfBooks,
+            complete = listed || link == null,
+            signedIn = link != null,
+            problem = problem,
+            fallback = Icons.Default.Headphones,
+            onRefresh = { library.refresh() },
+            progressOf = { id -> pos[id]?.f?.toFloat() },
+            statusOf = { id ->
+                val p = pos[id]
+                ShelfStatusRules.effective(ShelfStatusRules.auto(p?.f, opened = false), picked[ShelfStatusRules.key(ShelfStatusRules.AUDIOBOOK, id)], p?.ts ?: 0)
+            },
+        )
+
     LibraryListingScreen(
         title = stringResource(R.string.tab_audiobooks),
         prefs = prefs,
-        items = items,
+        items = items + away,
+        problem = problem.text(),
         emptyIcon = Icons.Default.Headphones,
         emptyText = stringResource(R.string.audiobooks_empty),
         emptyDevice = emptyPhoneText,

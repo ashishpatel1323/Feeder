@@ -1,5 +1,9 @@
 package com.nononsenseapps.feeder.ui.compose.zim
 
+import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.model.shelf.CatalogRules
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
+import com.nononsenseapps.feeder.ui.compose.shelf.text
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import android.widget.Toast
@@ -97,6 +101,7 @@ fun ZimLibraryScreen(
     val jobs by library.jobs.collectAsState()
     val message by library.messages.collectAsState()
     val remote by library.remote.collectAsState()
+    val problem by library.dropboxProblem.collectAsState()
     val dropbox = remember { DropboxClient.get(context) }
     val link by dropbox.link.collectAsState()
     val di = LocalDI.current
@@ -253,10 +258,32 @@ fun ZimLibraryScreen(
                 )
             }
     val used = list.orEmpty().sumOf { it.size }
+    val shelfBooks =
+        remember(list, remote) {
+            list?.let { have ->
+                have.map { b ->
+                    CatalogBook(CatalogRules.zimId(b.file.name, b.size), b.title, b.description, b.size, inDropbox = remote?.any { library.sameZim(b, it) } == true, onDevice = true)
+                } +
+                    onlyInDropbox.map { f -> CatalogBook(CatalogRules.zimId(f.name, f.size), f.name.removeSuffix(".zim").replace('_', ' '), "", f.size, inDropbox = true, onDevice = false) }
+            }
+        }
+    val away =
+        rememberSharedShelf(
+            kind = ShelfStatusRules.ZIM,
+            books = shelfBooks,
+            complete = (remote != null && problem == null) || link == null,
+            signedIn = link != null,
+            problem = problem,
+            fallback = Icons.Outlined.Public,
+            coverFit = CoverFit.ICON,
+            onRefresh = { library.refreshRemote() },
+        )
+
     LibraryListingScreen(
         title = stringResource(R.string.zim_library),
         prefs = shelfPrefs,
-        items = shelfItems,
+        items = shelfItems + away,
+        problem = problem.text(),
         emptyIcon = Icons.Outlined.Public,
         emptyText = stringResource(R.string.zim_intro) + "\n\n" + stringResource(R.string.zim_empty),
         emptyDevice = noZimsHere,

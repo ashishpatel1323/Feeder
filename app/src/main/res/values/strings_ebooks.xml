@@ -79,4 +79,19 @@
   <string name="shelf_download_open">Download and open %1$s</string>
   <string name="shelf_check_dropbox">Check Dropbox for new files</string>
   <string name="zim_add">Add ZIM files</string>
+  <!-- Books on other devices (LibraryCatalog.kt) -->
+  <string name="shelf_on_device">On %1$s</string>
+  <string name="shelf_another_device">another device</string>
+  <string name="shelf_other_devices">On your other devices</string>
+  <string name="shelf_other_devices_hint">Not in Dropbox: upload them there to have them here</string>
+  <string name="shelf_only_on">Only on %1$s</string>
+  <string name="shelf_listed_by">Also on %1$s</string>
+  <string name="shelf_and">%1$s and %2$s</string>
+  <string name="shelf_and_more">%1$s, %2$s and %3$d more</string>
+  <string name="shelf_elsewhere_toast">%1$s is only on %2$s. There, pick Upload to Dropbox from its ⋮ menu, and it shows up here too.</string>
+  <string name="shelf_elsewhere_sign_in">%1$s is in Dropbox. Sign in to Dropbox on the web app (Books, cloud button) and this phone gets it through sync.</string>
+  <string name="shelf_elsewhere_looking">Looking for %1$s in Dropbox…</string>
+  <string name="shelf_dropbox_unreachable">Can\'t reach Dropbox from here (no connection, or the network blocks it). Books in Dropbox and on your other devices are still listed; they open once Dropbox can be reached.</string>
+  <string name="shelf_dropbox_expired">Dropbox sign-in expired. Sign in again on the web app to see and open books in Dropbox.</string>
+  <string name="shelf_try_again">Try again</string>
 </resources>

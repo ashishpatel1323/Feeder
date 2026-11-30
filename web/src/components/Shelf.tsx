@@ -12,8 +12,11 @@ import { BOOK_TABS, bookCounts, rememberBookCount, rememberBookTab, tabKeys, typ
  * Android app's shelf/LibraryListing.kt + Shelf.kt draw the same thing.
  */
 
-/** both = on this device and in Dropbox; device = only here; cloud = only in Dropbox */
-export type Where = 'both' | 'device' | 'cloud'
+/**
+ * both = on this device and in Dropbox; device = only here; cloud = only in Dropbox; elsewhere =
+ * only on other devices (they said so through sync), not in Dropbox, so it can't be opened here
+ */
+export type Where = 'both' | 'device' | 'cloud' | 'elsewhere'
 export type Show = 'all' | 'device' | 'cloud'
 export type ShelfView = 'cards' | 'list'
 /**
@@ -45,6 +48,8 @@ export interface ShelfItem {
   /** The main action right on the cover: an audiobook's Play, a book's Open */
   quick?: { icon: IconName; label: string; run: () => void }
   where: Where
+  /** For elsewhere: which devices have it ("Pixel 8") */
+  whereText?: string
   size: number
   /** Downloading or uploading right now */
   busy?: string
@@ -92,7 +97,7 @@ export function useShelfPrefs(tab: string, defaultView: ShelfView) {
 const STATUS_ICON: Record<BookStatus, IconName> = { new: 'hourglass', current: 'book', done: 'check' }
 
 /** Where an item is, in words and an icon. */
-export function Availability({ where, size, busy }: { where: Where; size: number; busy?: string }) {
+export function Availability({ where, size, busy, whereText }: { where: Where; size: number; busy?: string; whereText?: string }) {
   if (busy)
     return (
       <span className="avail avail-cloud">
@@ -114,6 +119,13 @@ export function Availability({ where, size, busy }: { where: Where; size: number
         Not in Dropbox
       </span>
     )
+  if (where === 'elsewhere')
+    return (
+      <span className="avail avail-elsewhere" title={`Only on ${whereText ?? 'another device'}: upload it to Dropbox there to have it here`}>
+        <Icon name="laptop" size={14} />
+        On {whereText ?? 'another device'}
+      </span>
+    )
   return (
     <span className="avail avail-cloud" title="In Dropbox: downloads when you open it">
       <Icon name="cloud" size={14} />
@@ -124,7 +136,8 @@ export function Availability({ where, size, busy }: { where: Where; size: number
 
 export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view: ShelfView; setView: (v: ShelfView) => void; items: ShelfItem[]; hideView?: boolean }) {
   const cloud = p.items.filter((i) => i.where === 'cloud').length
-  const counts = { all: p.items.length, device: p.items.length - cloud, cloud }
+  const device = p.items.filter((i) => i.where === 'both' || i.where === 'device').length
+  const counts = { all: p.items.length, device, cloud }
   return (
     <div className="shelf-controls">
       {counts.cloud ? (
@@ -185,8 +198,9 @@ export function GeneratedCover({ title, icon, small }: { title: string; icon: Ic
  */
 export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; emptyDevice: string; streams?: boolean; doneOpen?: boolean; setDoneOpen?: (o: boolean) => void }) {
   const [menu, setMenu] = useState<string | null>(null)
-  const onDevice = p.items.filter((i) => i.where !== 'cloud')
+  const onDevice = p.items.filter((i) => i.where === 'both' || i.where === 'device')
   const cloud = p.items.filter((i) => i.where === 'cloud')
+  const away = p.items.filter((i) => i.where === 'elsewhere')
   // The chips are hidden while nothing is only in Dropbox: a filter chosen before (say In Dropbox,
   // then its last book was deleted) must not keep hiding everything with no chip to undo it
   const show: Show = cloud.length ? p.show : 'all'
@@ -281,14 +295,14 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
     )
   }
 
-  const dim = (i: ShelfItem) => (i.where === 'cloud' && !p.streams ? ' in-cloud' : '')
+  const dim = (i: ShelfItem) => ((i.where === 'cloud' && !p.streams) || i.where === 'elsewhere' ? ' in-cloud' : '')
 
   const card = (i: ShelfItem) => (
     <div key={i.key} className={`book-card${dim(i)}`}>
       <button type="button" className="book-open" onClick={i.onOpen} title={i.where === 'cloud' && !p.streams ? `Download and open ${i.title}` : `Open ${i.title}`}>
         <span className={`shelf-cover-wrap${progress(i) ? ' has-progress' : ''}`}>
           {cover(i, false)}
-          <Availability where={i.where} size={i.size} busy={i.busy} />
+          <Availability where={i.where} size={i.size} busy={i.busy} whereText={i.whereText} />
           {progress(i)}
         </span>
         <span className="book-title">{i.title}</span>
@@ -309,7 +323,7 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
         <span className="lib-title">{i.title}</span>
         {i.subtitle ? <span className="lib-desc shelf-sub">{i.subtitle}</span> : null}
         <span className="shelf-row-meta">
-          <Availability where={i.where} size={i.size} busy={i.busy} />
+          <Availability where={i.where} size={i.size} busy={i.busy} whereText={i.whereText} />
           {i.detail ? <span className="lib-desc">{i.detail}</span> : null}
         </span>
         {p.view === 'list' && progress(i)}
@@ -378,6 +392,15 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
             In Dropbox <span className="muted">· {p.streams ? 'plays from Dropbox, needs a connection' : 'not on this device yet, downloads when you open it'}</span>
           </h2>
           {group(cloud)}
+        </>
+      ) : null}
+      {show === 'all' && away.length ? (
+        <>
+          <h2 className="lib-section shelf-section">
+            <Icon name="laptop" size={18} />
+            On your other devices <span className="muted">· not in Dropbox: upload them there to have them here</span>
+          </h2>
+          {group(away)}
         </>
       ) : null}
     </>
@@ -467,6 +490,8 @@ export function LibraryListing(p: {
   jobs?: ShelfJob[]
   /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
   streams?: boolean
+  /** Why Dropbox couldn't be read just now ("Can't reach Dropbox…"), shown over the shelf */
+  problem?: string | null
   extra?: ReactNode
   footer?: ReactNode
   onDropFiles?: (files: File[]) => void
@@ -546,6 +571,17 @@ export function LibraryListing(p: {
           {p.children}
         </div>
         <BooksTabs current={p.bookTab} />
+        {p.problem ? (
+          <p className="shelf-problem" role="status">
+            <Icon name="cloudOff" size={18} />
+            <span>{p.problem}</span>
+            {p.onRefresh ? (
+              <button type="button" className="mf-btn" onClick={p.onRefresh} disabled={p.refreshing}>
+                Try again
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         {p.extra}
 
         {jobs.length ? (

@@ -18,6 +18,8 @@
  *                                 content hash, ms into that file, f = 0–1 through the book)
  *   shelfstatus "kind:id"         { s }: a Books status picked by hand, "new" / "current" / "done"
  *   bookcover "kind:id"           { url }: a cover picked from the Internet for an ebook or audiobook
+ *   shelf    "kind:id@device"     ShelfValue (libraryCatalog.ts): one book on one device's Books
+ *                                 shelf, so every device lists the same library
  *   dropbox  "main"               DropboxLink (the Dropbox sign-in), or { deleted: true } after signing out
  *   history  event id             HistoryValue (history.ts): one play, pause, open or close of an
  *                                 audiobook, ebook or ZIM site. Never changes, so events from every
@@ -44,6 +46,8 @@ import { eventFromValue, historyValue } from './history'
 import { applyRecent, recentValue } from './recent'
 import { briefFromValue, BRIEFS_KEY, loadBriefs, type StoredBrief } from './briefs'
 import { fillCoverData, isStatus } from './shelfMarks'
+import { applyRemoteShelf, recordValue } from './libraryCatalog'
+import { deviceId } from './device'
 import { DELETED_PLAYLISTS_KEY, PLAYLISTS_KEY, STARTER_IDS, loadPlaylists, type Playlist } from './playlists'
 import {
   db,
@@ -73,7 +77,7 @@ export interface SyncState {
   lastError?: string | null
 }
 
-export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'brief'
+export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'brief'
 
 /** The plaintext inside a record. */
 export interface Payload {
@@ -609,6 +613,16 @@ export async function collectChanges(now = Date.now()): Promise<Pending[]> {
     if (!kn || (m.ts > kn.ts && !same(kn.v, value))) out.push({ k: 'bookcover', key: m.key, v: value, ts: Math.max(m.ts, (kn?.ts ?? 0) + 1) })
   })
 
+  // What is on this device's Books shelves, changed since it was last exchanged
+  const me = deviceId()
+  const mine = await db.catalog.filter((r) => r.dv === me).toArray()
+  const knownShelf = await db.syncKnown.bulkGet(mine.map((r) => knownKey('shelf', r.key)))
+  mine.forEach((r, n) => {
+    const kn = knownShelf[n]
+    const value = recordValue(r)
+    if (!kn || (r.ts > kn.ts && !same(kn.v, value))) out.push({ k: 'shelf', key: r.key, v: value, ts: Math.max(r.ts, (kn?.ts ?? 0) + 1) })
+  })
+
   // The Dropbox sign-in, so other devices use the same Dropbox without signing in
   const link = await dropboxLink()
   const kd = await db.syncKnown.get(knownKey('dropbox', DROPBOX_RECORD_KEY))
@@ -674,7 +688,7 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
   const k = knownKey(p.k, p.key)
   let dropbox: { link: DropboxLink | null } | null = null
   let coverToFetch: { key: string; url: string } | null = null
-  await db.transaction('rw', [db.feeds, db.items, db.syncKnown, db.hidden, db.kv, db.videoPos, db.highlights, db.bookPos, db.audioPos, db.shelfStatus, db.bookCovers], async () => {
+  await db.transaction('rw', [db.feeds, db.items, db.syncKnown, db.hidden, db.kv, db.videoPos, db.highlights, db.bookPos, db.audioPos, db.shelfStatus, db.bookCovers, db.catalog], async () => {
     const kn = await db.syncKnown.get(k)
     if (kn && kn.ts > ts) return
     if (kn && kn.ts === ts && same(kn.v, p.v)) return
@@ -777,6 +791,10 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
         const s = (p.v as { s?: unknown } | null)?.s
         const old = await db.shelfStatus.get(p.key)
         if (isStatus(s) && (!old || old.ts < ts)) await db.shelfStatus.put({ key: p.key, s, ts })
+        break
+      }
+      case 'shelf': {
+        await applyRemoteShelf(p.key, p.v, ts)
         break
       }
       case 'bookcover': {

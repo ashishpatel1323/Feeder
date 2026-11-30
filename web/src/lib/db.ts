@@ -174,6 +174,25 @@ export interface ShelfStatusMark {
   ts: number
 }
 
+/**
+ * One book on one device's Books shelf (libraryCatalog.ts, synced as kind "shelf"): this device's
+ * own (dv = this device) and what other devices said. [del] = 1 once it is off that shelf.
+ */
+export interface CatalogRow {
+  key: string
+  kind: 'ebook' | 'audiobook' | 'zim'
+  id: string
+  dv: string
+  dn: string
+  t: string
+  a?: string
+  n: number
+  d: 0 | 1
+  l: 0 | 1
+  ts: number
+  del?: 1
+}
+
 /** A cover picked from the Internet (shelfMarks.ts): [url] syncs, [data] is this device's small copy. */
 export interface BookCoverMark {
   key: string
@@ -377,6 +396,7 @@ class FeederDb extends Dexie {
   ytMeta!: EntityTable<YouTubeMeta, 'id'>
   shelfStatus!: EntityTable<ShelfStatusMark, 'key'>
   bookCovers!: EntityTable<BookCoverMark, 'key'>
+  catalog!: EntityTable<CatalogRow, 'key'>
 
   constructor() {
     super('feeder-web')
@@ -426,6 +446,8 @@ class FeederDb extends Dexie {
     this.version(12).stores({ media: '&id, folder, lastOpenedAt' })
     // Library > Player: each file's row picture (media/thumbs.ts), local only
     this.version(13).stores({ mediaThumbs: '&id' })
+    // Books: what every device has on its shelves (libraryCatalog.ts; synced as "shelf")
+    this.version(14).stores({ catalog: '&key, kind' })
   }
 }
 
