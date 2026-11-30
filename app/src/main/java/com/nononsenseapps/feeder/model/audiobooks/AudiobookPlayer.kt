@@ -630,6 +630,8 @@ class AudiobookPlayer(
     /** What plays, for the crash log (written only when it changes: not the position). */
     private fun crumb() {
         val s = _state.value
+        // One of the two plays at a time
+        CrashLog.breadcrumb(if (s.media) "Audiobook" else "Player", null)
         CrashLog.breadcrumb(
             if (s.media) "Player" else "Audiobook",
             if (!s.active) {

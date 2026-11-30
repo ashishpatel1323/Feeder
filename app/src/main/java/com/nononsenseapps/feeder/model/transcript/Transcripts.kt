@@ -313,7 +313,7 @@ class Transcripts(
 
                 fun transcribe(end: Int) {
                     com.nononsenseapps.feeder.crashlog.CrashLog
-                        .breadcrumb("Whisper", "transcribing episode $itemId from ${chunkStartMs / 1000} s, $threads threads")
+                        .breadcrumb("Whisper", "transcribing episode $itemId from ${chunkStartMs / 1000} s, $threads threads", flush = true)
                     val bytes =
                         try {
                             WhisperNative.transcribe(ctx, chunk.copyOf(end), threads, LANGUAGE)

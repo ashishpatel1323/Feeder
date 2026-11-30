@@ -124,7 +124,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
                 ).build()
         scope.launch {
             playlistPlayer.state.collect {
-                carPlayer.refresh()
+                refreshCar()
                 session?.notifyChildrenChanged(UP_NEXT, it.ids.size, null)
             }
         }
@@ -136,7 +136,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
                 candidates = list
                 byId = list.associateBy { it.id }
                 downloaded = down
-                carPlayer.refresh()
+                refreshCar()
                 ready.complete(Unit)
             }
         }
@@ -151,22 +151,29 @@ class PlaylistPlaybackService : MediaLibraryService() {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val key = s.copy(i = 0, ms = 0, bookMs = 0)
                 val expected = shownBookMs + if (shownPlaying) ((now - shownAt) * shownSpeed).toLong() else 0L
-                if (key != shownKey || kotlin.math.abs(s.bookMs - expected) > 2_000) {
-                    shownKey = key
-                    shownBookMs = s.bookMs
-                    shownAt = now
-                    shownPlaying = s.isPlaying
-                    shownSpeed = s.speed
-                    carPlayer.refresh()
-                }
+                if (key != shownKey || kotlin.math.abs(s.bookMs - expected) > 2_000) refreshCar()
             }
         }
         scope.launch {
             audiobooks.books.collect { session?.notifyChildrenChanged(AUDIOBOOKS, it.size, null) }
         }
         scope.launch {
-            audiobooks.version.collect { covers.clear() }
+            audiobooks.version.collect {
+                covers.clear()
+                refreshCar()
+            }
         }
+    }
+
+    /** Tells the notification, lock screen and car to read the state again, noting what they now show. */
+    private fun refreshCar() {
+        val s = audiobookPlayer.state.value
+        shownKey = s.copy(i = 0, ms = 0, bookMs = 0)
+        shownBookMs = s.bookMs
+        shownAt = android.os.SystemClock.elapsedRealtime()
+        shownPlaying = s.isPlaying
+        shownSpeed = s.speed
+        carPlayer.refresh()
     }
 
     // What the media session last showed of the audiobook (see the collector in onCreate)

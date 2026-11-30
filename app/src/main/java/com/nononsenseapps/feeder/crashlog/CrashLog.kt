@@ -138,8 +138,10 @@ object CrashLog {
     fun breadcrumb(
         key: String,
         value: String?,
+        /** Wait until it is on disk: before native code that may take the app down with it */
+        flush: Boolean = false,
     ) {
-        val text =
+        val written =
             synchronized(crumbs) {
                 if (rawCrumbs[key] == value) return
                 if (value == null) {
@@ -149,10 +151,12 @@ object CrashLog {
                     rawCrumbs[key] = value
                     crumbs[key] = "$value  (since ${clock(System.currentTimeMillis())})"
                 }
-                crumbs.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                val text = crumbs.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                val f = crumbFile ?: return
+                // Queued inside the lock, so the writes keep the order of the changes
+                writer.submit { runCatching { f.writeText(text) } }
             }
-        val f = crumbFile ?: return
-        writer.execute { runCatching { f.writeText(text) } }
+        if (flush) runCatching { written.get(1, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
     /** Deletes every entry (this phone only). */
@@ -212,7 +216,8 @@ object CrashLog {
         text: String,
     ) {
         val d = dir ?: return
-        File(d, "$at-$kind.txt").writeText(title.replace('\n', ' ') + "\n" + text)
+        // A short random part, so two entries in the same millisecond don't overwrite each other
+        File(d, "$at-$kind-${java.util.UUID.randomUUID().toString().take(6)}.txt").writeText(title.replace('\n', ' ') + "\n" + text)
         d
             .listFiles { f -> f.name.endsWith(".txt") && f.name != "breadcrumbs.txt" }
             .orEmpty()
@@ -230,7 +235,7 @@ object CrashLog {
                 .mapNotNull { f ->
                     val name = f.name.removeSuffix(".txt")
                     val at = name.substringBefore('-').toLongOrNull() ?: return@mapNotNull null
-                    val kind = name.substringAfter('-', KIND_OTHER)
+                    val kind = name.substringAfter('-', KIND_OTHER).substringBefore('-')
                     val all = runCatching { f.readText() }.getOrNull() ?: return@mapNotNull null
                     CrashEntry(f.name, at, kind, all.substringBefore('\n'), all.substringAfter('\n', ""))
                 }.sortedByDescending { it.at }
@@ -245,7 +250,6 @@ object CrashLog {
             val last = prefs.getLong(LAST_EXIT, 0L)
             val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 16).filter { it.timestamp > last }
             if (exits.isEmpty()) return
-            prefs.edit().putLong(LAST_EXIT, exits.maxOf { it.timestamp }).apply()
             val newest = exits.maxByOrNull { it.timestamp }
             val written =
                 dir
@@ -254,6 +258,8 @@ object CrashLog {
                     .mapNotNull { it.name.substringBefore('-').toLongOrNull() }
             for (x in exits) {
                 val kind = kindOf(x) ?: continue
+                // Written on an earlier start whose import didn't finish
+                if (x.timestamp in written) continue
                 // A Kotlin crash was written by the handler already, with its stack trace
                 if (kind == KIND_CRASH && written.any { kotlin.math.abs(it - x.timestamp) < 10_000 }) continue
                 val crumbs = if (x == newest && previousCrumbsAt in 1..x.timestamp) previousCrumbs else ""
@@ -279,6 +285,8 @@ object CrashLog {
                         ?: kindLabel(kind)
                 write(kind, x.timestamp, title, body("${kindLabel(kind)} (found in Android's record when Feeder next started)", details, crumbs))
             }
+            // Only once all are written: one that failed is tried again next start
+            prefs.edit().putLong(LAST_EXIT, exits.maxOf { it.timestamp }).apply()
         }.onFailure { Log.w(LOG_TAG, "Could not read why Feeder closed", it) }
     }
 

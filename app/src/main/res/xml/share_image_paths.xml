@@ -2,4 +2,6 @@
 <paths>
   <!-- Highlight share images, made just before sharing -->
   <cache-path name="shared_images" path="shared_images/" />
+  <!-- Settings > Crash log > Share all, as a text file -->
+  <cache-path name="crash_log" path="crash_log/" />
 </paths>

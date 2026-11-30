@@ -16,7 +16,9 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { error
 
   render() {
     if (!this.state.error) return this.props.children
-    const last = crashEntries()[0]
+    // The error itself: render runs before componentDidCatch writes it to the log
+    const e = this.state.error
+    const details = `Feeder (web) crash: ${e.name}: ${e.message}\nPage: ${location.pathname}${location.hash}\n\n${e.stack ?? ''}`
     return (
       <div className="crash-screen" role="alert">
         <h1>Feeder hit an error</h1>
@@ -26,7 +28,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { error
           <button className="mf-btn primary" onClick={() => location.reload()}>
             Reload
           </button>
-          {last ? <CopyButton text={crashShareText(last)} /> : null}
+          <CopyButton text={details} />
         </div>
       </div>
     )

@@ -92,7 +92,7 @@ fun CrashLogScreen(
                 },
                 actions = {
                     if (entries.isNotEmpty()) {
-                        IconButton(onClick = { share(context, entries.joinToString("\n\n----------\n\n") { CrashLog.shareText(it) }) }) {
+                        IconButton(onClick = { shareAll(context, entries.joinToString("\n\n----------\n\n") { CrashLog.shareText(it) }) }) {
                             Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.crash_log_share_all))
                         }
                         IconButton(onClick = { menu = true }) {
@@ -227,6 +227,24 @@ private fun share(
             putExtra(Intent.EXTRA_TEXT, text.take(400_000))
         }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Every entry as one text file: too long for the text of a share. */
+private fun shareAll(
+    context: Context,
+    text: String,
+) {
+    val dir = java.io.File(context.cacheDir, "crash_log").apply { mkdirs() }
+    val file = java.io.File(dir, "feeder-crash-log.txt").apply { writeText(text) }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.shareimages", file)
+    val send =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Feeder crash log")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
 private fun copy(

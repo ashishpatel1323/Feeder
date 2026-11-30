@@ -519,13 +519,14 @@ class AudiobookTranscripts(
             }
             if (filled < Resampler.TARGET_RATE / 4) error("No sound in ${track.name} at ${AudiobookRules.clock(target.startMs)}")
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+            // A copy only when the file ended early: a 5-minute piece is 19 MB of samples
+            val sound = if (filled == want) samples else samples.copyOf(filled)
             // Said in the crash log if Whisper (native code) takes the app down with it
             CrashLog.breadcrumb(
                 "Whisper",
                 "transcribing \"${book.title}\" from ${AudiobookRules.clock(target.bookStartMs)}, ${filled / Resampler.TARGET_RATE} s of sound, $threads threads",
+                flush = true,
             )
-            // A copy only when the file ended early: a 5-minute piece is 19 MB of samples
-            val sound = if (filled == want) samples else samples.copyOf(filled)
             val bytes =
                 try {
                     WhisperNative.transcribe(ctx, sound, threads, "en")
