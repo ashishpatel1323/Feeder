@@ -199,6 +199,7 @@ class LibraryCatalog private constructor(
             store(mapOf(key to old.copy(del = true, ts = ts)))
             return true
         }
+
         fun flag(x: Any?) = (x as? Number)?.toInt() == 1 || x == true
         store(
             mapOf(
@@ -249,7 +250,14 @@ enum class DropboxProblem {
         /** null when the failure isn't about reaching Dropbox (a missing folder, say): shown as a message instead */
         fun of(e: Throwable): DropboxProblem? =
             when {
-                e is com.nononsenseapps.feeder.dropbox.DropboxException -> if (e.status == 401) EXPIRED else if (e.status == 0) UNREACHABLE else null
+                e is com.nononsenseapps.feeder.dropbox.DropboxException ->
+                    if (e.status == 401) {
+                        EXPIRED
+                    } else if (e.status == 0) {
+                        UNREACHABLE
+                    } else {
+                        null
+                    }
                 e is java.io.IOException -> UNREACHABLE
                 else -> null
             }

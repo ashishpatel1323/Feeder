@@ -52,8 +52,19 @@ class LibraryCatalogTest {
     @Test
     fun dropboxFailuresAreNamed() {
         assertEquals(DropboxProblem.UNREACHABLE, DropboxProblem.of(java.net.SocketTimeoutException("connect timed out")))
-        assertEquals(DropboxProblem.EXPIRED, DropboxProblem.of(com.nononsenseapps.feeder.dropbox.DropboxException(401, "expired")))
-        assertNull(DropboxProblem.of(com.nononsenseapps.feeder.dropbox.DropboxException(409, "path/not_found")))
+        assertEquals(
+            DropboxProblem.EXPIRED,
+            DropboxProblem.of(
+                com.nononsenseapps.feeder.dropbox
+                    .DropboxException(401, "expired"),
+            ),
+        )
+        assertNull(
+            DropboxProblem.of(
+                com.nononsenseapps.feeder.dropbox
+                    .DropboxException(409, "path/not_found"),
+            ),
+        )
         assertEquals(DropboxProblem.UNREACHABLE, DropboxProblem.of(IOException("no route")))
         assertNull(DropboxProblem.of(IllegalStateException("x")))
     }
