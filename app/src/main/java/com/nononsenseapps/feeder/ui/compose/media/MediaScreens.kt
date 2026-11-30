@@ -370,7 +370,7 @@ fun MediaScreen(
             chrome.refreshing = refreshing
             chrome.refreshLabel = refreshLabel
             chrome.addLabels = listOf(filesLabel, folderLabel)
-            chrome.prefs = null
+            chrome.prefs = prefs
             chrome.registered = true
         }
     }
@@ -487,9 +487,11 @@ fun MediaScreen(
         },
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Fixed(1),
+            columns = prefs.columns,
             modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(bottom = FeederTokens.Space.xl),
+            contentPadding = PaddingValues(start = if (prefs.cards) FeederTokens.Space.lg else 0.dp, end = if (prefs.cards) FeederTokens.Space.lg else 0.dp, bottom = FeederTokens.Space.xl),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (prefs.cards) 18.dp else 0.dp),
         ) {
             if (folder.isNotEmpty()) {
                 item(key = "crumbs", span = { GridItemSpan(maxLineSpan) }) { Breadcrumbs(folder, onOpenFolder) }
@@ -544,7 +546,7 @@ fun MediaScreen(
                     }
                 }
             }
-            items(folders, key = { "folder:${it.path}" }) { f ->
+            items(folders, key = { "folder:${it.path}" }, span = { GridItemSpan(maxLineSpan) }) { f ->
                 ListItem(
                     headlineContent = { Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("${pluralStringResource(R.plurals.media_files, f.count, f.count)} · ${Formatter.formatShortFileSize(context, f.size)}") },

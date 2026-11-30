@@ -63,6 +63,22 @@ export interface ShelfItem {
   onStatus?: (s: BookStatus) => void
 }
 
+const BOOKS_VIEW_KEY = 'feeder.booksView'
+
+/**
+ * A title made from a file name, tidied: "Title -- Author -- 2005 -- Publisher -- 174ec0…" becomes
+ * "Title", and "{…}" tags, "libgen.li" and copy numbers such as "(1) 1" go. Same as Android's
+ * ShelfText.tidyTitle.
+ */
+export function tidyTitle(raw: string): string {
+  let t = raw.replace(/\{[^}]*\}/g, ' ').replace(/\s*\blibgen\.\w+\s*$/i, '')
+  const parts = t.split(/\s+--\s+/)
+  if (parts.length >= 3 || (parts.length === 2 && /^[0-9a-f]{12,}$/i.test(parts[1].trim()))) t = parts[0]
+  t = t.replace(/\s*\(\d+\)(\s+\d+)?\s*$/, '').replace(/\s+\d+$/, (m) => (/\(\d+\)/.test(raw) ? '' : m))
+  t = t.replace(/\s{2,}/g, ' ').trim()
+  return t || raw.trim()
+}
+
 function useStored<T extends string>(key: string, allowed: readonly T[], fallback: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     try {
@@ -85,10 +101,14 @@ function useStored<T extends string>(key: string, allowed: readonly T[], fallbac
   ]
 }
 
-/** What to show and how, remembered per tab ("ebooks", "zim", "audiobooks"). */
-export function useShelfPrefs(tab: string, defaultView: ShelfView) {
+/**
+ * What to show and how. Cards or List is one choice for all four Books tabs, so they look the same;
+ * the All / On this device / In Dropbox filter is remembered per tab ("ebooks", "zim", "audiobooks",
+ * "player"). Android's ShelfPrefs does the same.
+ */
+export function useShelfPrefs(tab: string, defaultView: ShelfView = 'cards') {
   const [show, setShow] = useStored<Show>(`feeder.${tab}Show`, ['all', 'device', 'cloud'], 'all')
-  const [view, setView] = useStored<ShelfView>(`feeder.${tab}View`, ['cards', 'list'], defaultView)
+  const [view, setView] = useStored<ShelfView>(BOOKS_VIEW_KEY, ['cards', 'list'], defaultView)
   // The Completed group starts closed, so finished books don't push the rest down
   const [done, setDone] = useStored<'open' | 'closed'>(`feeder.${tab}Done`, ['open', 'closed'], 'closed')
   return { show, setShow, view, setView, doneOpen: done === 'open', setDoneOpen: (o: boolean) => setDone(o ? 'open' : 'closed') }
@@ -138,25 +158,23 @@ export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view:
   const cloud = p.items.filter((i) => i.where === 'cloud').length
   const device = p.items.filter((i) => i.where === 'both' || i.where === 'device').length
   const counts = { all: p.items.length, device, cloud }
+  // Always shown, on every tab, so the four tabs look the same. In Dropbox with nothing there shows All (as Shelf does)
+  const current: Show = p.show === 'cloud' && !cloud ? 'all' : p.show
   return (
     <div className="shelf-controls">
-      {counts.cloud ? (
-        <span className="feeds-switch" role="radiogroup" aria-label="Show">
-          {(
-            [
-              ['all', `All ${counts.all}`],
-              ['device', `On this device ${counts.device}`],
-              ['cloud', `In Dropbox ${counts.cloud}`],
-            ] as const
-          ).map(([k, label]) => (
-            <button key={k} type="button" role="radio" aria-checked={p.show === k} className={p.show === k ? 'on' : ''} onClick={() => p.setShow(k)}>
-              {label}
-            </button>
-          ))}
-        </span>
-      ) : (
-        <span />
-      )}
+      <span className="feeds-switch" role="radiogroup" aria-label="Show">
+        {(
+          [
+            ['all', `All ${counts.all}`],
+            ['device', `On this device ${counts.device}`],
+            ['cloud', `In Dropbox ${counts.cloud}`],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} type="button" role="radio" aria-checked={current === k} className={current === k ? 'on' : ''} onClick={() => p.setShow(k)}>
+            {label}
+          </button>
+        ))}
+      </span>
       {p.hideView ? null : <span className="feeds-switch" role="radiogroup" aria-label="View">
         <button type="button" role="radio" aria-checked={p.view === 'cards'} className={p.view === 'cards' ? 'on' : ''} onClick={() => p.setView('cards')}>
           <Icon name="gridView" size={16} />
@@ -201,9 +219,8 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
   const onDevice = p.items.filter((i) => i.where === 'both' || i.where === 'device')
   const cloud = p.items.filter((i) => i.where === 'cloud')
   const away = p.items.filter((i) => i.where === 'elsewhere')
-  // The chips are hidden while nothing is only in Dropbox: a filter chosen before (say In Dropbox,
-  // then its last book was deleted) must not keep hiding everything with no chip to undo it
-  const show: Show = cloud.length ? p.show : 'all'
+  // A filter chosen before (say In Dropbox, then its last book was deleted) must not hide everything
+  const show: Show = cloud.length ? p.show : p.show === 'cloud' ? 'all' : p.show
 
   const more = (i: ShelfItem) =>
     i.actions.length || i.onStatus ? (
@@ -655,7 +672,7 @@ export function BooksTabs({ current }: { current: BookTab }) {
         <a key={b.tab} href={b.hash} className={b.tab === current ? 'on' : ''} aria-current={b.tab === current ? 'page' : undefined} title={`${b.label} (${tabKeys(b.tab)})`}>
           <Icon name={b.icon} size={18} />
           {b.label}
-          {counts[b.tab] ? <span className="books-tab-count">{counts[b.tab]}</span> : null}
+          {counts[b.tab] != null ? <span className="books-tab-count">{counts[b.tab]}</span> : null}
         </a>
       ))}
     </nav>

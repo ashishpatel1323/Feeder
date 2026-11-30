@@ -207,8 +207,23 @@ export async function listDropboxZims(signal?: AbortSignal): Promise<DropboxFile
 }
 
 /** Whether a book on this device is the same file as one in Dropbox. */
+/**
+ * The same file on this device and in Dropbox: same size, and the same name once copy numbers are
+ * left out (Dropbox names a second upload "site_1.zim" or "site (1).zim", this device "site-1.zim").
+ */
 export const sameZim = (b: Pick<ZimBook, 'file' | 'size'>, f: Pick<DropboxFile, 'name' | 'size'>) =>
-  b.size === f.size && (b.file.toLowerCase() === f.name.toLowerCase() || b.file === `${safeName(f.name)}.zim`)
+  b.size === f.size && (b.file.toLowerCase() === f.name.toLowerCase() || b.file === `${safeName(f.name)}.zim` || sameStem(b.file, f.name))
+
+const stem = (name: string) => safeName(name).toLowerCase()
+/** Without one copy number at the end ("_1", "-2"). Can eat a date's month, so it's only tried one side at a time. */
+const withoutCopy = (s: string) => s.replace(/[_-]\d{1,2}$/, '')
+
+/** Same name but for a copy number on one side (the sizes are already the same). */
+export function sameStem(a: string, b: string): boolean {
+  const x = stem(a)
+  const y = stem(b)
+  return x === y || withoutCopy(x) === y || x === withoutCopy(y)
+}
 
 /** Downloads a book from Dropbox into this device's library. */
 export async function downloadFromDropbox(f: DropboxFile, onProgress: Progress, signal?: AbortSignal): Promise<string> {

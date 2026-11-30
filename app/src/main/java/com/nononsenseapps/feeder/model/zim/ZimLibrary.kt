@@ -191,7 +191,21 @@ class ZimLibrary private constructor(
     fun sameZim(
         book: ZimBook,
         f: DropboxFile,
-    ): Boolean = book.size == f.size && (book.file.name.equals(f.name, ignoreCase = true) || book.file.name == "${safeName(f.name)}.zim")
+    ): Boolean = book.size == f.size && (book.file.name.equals(f.name, ignoreCase = true) || book.file.name == "${safeName(f.name)}.zim" || sameStem(book.file.name, f.name))
+
+    /**
+     * Same name but for a copy number on one side (Dropbox names a second upload "site_1.zim", this
+     * phone "site-1.zim"); the sizes are already the same. Same as the web app's sameStem.
+     */
+    fun sameStem(
+        a: String,
+        b: String,
+    ): Boolean {
+        val x = safeName(a).lowercase()
+        val y = safeName(b).lowercase()
+        val withoutCopy = { s: String -> s.replace(Regex("[_-]\\d{1,2}$"), "") }
+        return x == y || withoutCopy(x) == y || x == withoutCopy(y)
+    }
 
     /** Deletes a book from Dropbox (the copy every device shares); copies on devices stay. */
     fun deleteFromDropbox(f: DropboxFile) {
