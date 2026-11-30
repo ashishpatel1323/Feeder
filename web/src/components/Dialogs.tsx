@@ -604,8 +604,8 @@ export function SettingsDialog({
 }
 
 /**
- * Settings > Bottom bar tabs: pick and order the bottom bar's (and the sidebar's) tabs, kept per
- * browser. Any tab can be left out, but one stays picked; without Library, a More tab holds the rest.
+ * Settings > Bottom bar tabs: pick and order the bottom bar's tabs (narrow screens), kept per
+ * browser. The sidebar on wide screens always shows every tab, these first. Any tab can be left out, but one stays picked; without Library, a More tab holds the rest.
  */
 export function BottomBarTabsSection() {
   const bar = useBarTabs()
@@ -624,7 +624,10 @@ export function BottomBarTabsSection() {
   return (
     <section className="settings-section bar-tabs" aria-labelledby="bar-tabs-h">
       <h3 id="bar-tabs-h">Bottom bar tabs</h3>
-      <p className="muted small">Up to {MAX_BAR_TABS} tabs, in this order, in the bottom bar and the sidebar. Without Library, a More tab holds the tabs left out and Settings.</p>
+      <p className="muted small">
+        Up to {MAX_BAR_TABS} tabs, in this order, in the bottom bar on phones and narrow windows. Without Library, a More tab holds the tabs left out and Settings. The
+        sidebar on wide screens always shows every tab, these first.
+      </p>
       <ul className="bar-tabs-list">
         {order.map((tab) => {
           const t = TABS.find((x) => x.tab === tab)!
