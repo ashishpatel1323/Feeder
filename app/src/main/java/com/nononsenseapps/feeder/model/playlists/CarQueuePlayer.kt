@@ -142,6 +142,7 @@ class CarQueuePlayer(
                         .Chapter(0, 0, 0, 0, a.title),
                 )
             }
+        val current = a.chapter.coerceIn(0, chapters.size - 1)
         val items =
             chapters.mapIndexed { k, c ->
                 MediaItemData
@@ -157,7 +158,9 @@ class CarQueuePlayer(
                                     .setArtist(a.author.ifBlank { a.title })
                                     .setAlbumTitle(a.title)
                                     .setSubtitle(a.title)
-                                    .apply { cover?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+                                    // The cover on the chapter playing only: on every chapter it was sent
+                                    // to the notification, lock screen and car once per chapter
+                                    .apply { if (k == current) cover?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
                                     .setIsPlayable(true)
                                     .setIsBrowsable(false)
                                     .build(),
@@ -166,7 +169,7 @@ class CarQueuePlayer(
                     .setIsSeekable(true)
                     .build()
             }
-        val index = a.chapter.coerceIn(0, items.size - 1)
+        val index = current
         val pos = if (a.chapters.isEmpty()) a.ms else a.inChapterMs
         return builder
             .setSeekBackIncrementMs(10_000)

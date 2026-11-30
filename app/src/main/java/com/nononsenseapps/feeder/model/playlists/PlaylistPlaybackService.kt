@@ -144,7 +144,22 @@ class PlaylistPlaybackService : MediaLibraryService() {
             store.playlists.collect { session?.notifyChildrenChanged(PLAYLISTS, it.size, null) }
         }
         scope.launch {
-            audiobookPlayer.state.collect { carPlayer.refresh() }
+            // The state changes twice a second while playing (the position). The notification,
+            // lock screen and car work the position out themselves from the speed, so tell them
+            // only when something else changes, or the position jumps (a seek)
+            audiobookPlayer.state.collect { s ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                val key = s.copy(i = 0, ms = 0, bookMs = 0)
+                val expected = shownBookMs + if (shownPlaying) ((now - shownAt) * shownSpeed).toLong() else 0L
+                if (key != shownKey || kotlin.math.abs(s.bookMs - expected) > 2_000) {
+                    shownKey = key
+                    shownBookMs = s.bookMs
+                    shownAt = now
+                    shownPlaying = s.isPlaying
+                    shownSpeed = s.speed
+                    carPlayer.refresh()
+                }
+            }
         }
         scope.launch {
             audiobooks.books.collect { session?.notifyChildrenChanged(AUDIOBOOKS, it.size, null) }
@@ -153,6 +168,13 @@ class PlaylistPlaybackService : MediaLibraryService() {
             audiobooks.version.collect { covers.clear() }
         }
     }
+
+    // What the media session last showed of the audiobook (see the collector in onCreate)
+    private var shownKey: com.nononsenseapps.feeder.model.audiobooks.AudiobookState? = null
+    private var shownBookMs = 0L
+    private var shownAt = 0L
+    private var shownPlaying = false
+    private var shownSpeed = 1f
 
     /** Who sent the play or pause being handled now, for the audiobook's history. */
     private fun requestReason(): String {

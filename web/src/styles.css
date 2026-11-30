@@ -12407,3 +12407,51 @@ span.pl-brief-title {
   position: relative;
   background: var(--bg);
 }
+
+/* Settings > Crash log, and the screen shown when a page fails to draw (components/CrashLog.tsx) */
+.crash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.crash-list li {
+  border-bottom: 1px solid var(--border);
+  padding: var(--sp-2) 0;
+}
+.crash-list summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1);
+}
+.crash-kind {
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.crash-title {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.crash-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  padding: var(--sp-3);
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre;
+  margin: var(--sp-2) 0;
+}
+.crash-screen {
+  max-width: 640px;
+  margin: 10vh auto 0;
+  padding: 0 var(--sp-4);
+}
+.crash-screen h1 {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+}

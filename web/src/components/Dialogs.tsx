@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { CrashLogSection } from './CrashLog'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Feed } from '../lib/db'
 import { addFeed, deleteFeed, exportOpml, importOpml, refreshFeeds } from '../lib/refresh'
@@ -567,6 +568,8 @@ export function SettingsDialog({
       </section>
 
       <BottomBarTabsSection />
+
+      <CrashLogSection />
 
       <section className="settings-section">
         <h3>Feeds</h3>

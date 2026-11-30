@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +51,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,6 +138,7 @@ fun SettingsScreen(
     settingsViewModel: SettingsViewModel,
     modifier: Modifier = Modifier,
     onNavigateToBottomBarTabs: () -> Unit = {},
+    onNavigateToCrashLog: () -> Unit = {},
 ) {
     val viewState by settingsViewModel.viewState.collectAsStateWithLifecycle()
 
@@ -250,6 +253,7 @@ fun SettingsScreen(
             onTranslateArticlesByDefault = settingsViewModel::setTranslateArticlesByDefault,
             onTextSettings = onNavigateToTextSettingsScreen,
             onBottomBarTabs = onNavigateToBottomBarTabs,
+            onCrashLog = onNavigateToCrashLog,
             currentFontSelection = viewState.font,
             isPagingMode = viewState.isPagingMode,
             onIsPagingModeChange = settingsViewModel::setIsPagingMode,
@@ -459,6 +463,7 @@ fun SettingsList(
     onJustifyTextChange: (Boolean) -> Unit,
     onTextSettings: () -> Unit,
     onBottomBarTabs: () -> Unit = {},
+    onCrashLog: () -> Unit = {},
     onSendFeedback: () -> Unit,
     downloadedLanguagePairs: List<LanguagePairInfo>,
     onDeleteLanguagePair: (source: String, target: String) -> Unit,
@@ -948,6 +953,24 @@ fun SettingsList(
         }
 
         HorizontalDivider(modifier = Modifier.width(dimens.maxContentWidth))
+
+        val crashes by com.nononsenseapps.feeder.crashlog.CrashLog.entries
+            .collectAsState()
+        ExternalSetting(
+            currentValue =
+                crashes.firstOrNull()?.let {
+                    com.nononsenseapps.feeder.crashlog.CrashLog
+                        .summary(it)
+                } ?: stringResource(R.string.crash_log_none),
+            title = stringResource(R.string.crash_log),
+            onClick = onCrashLog,
+            icon = {
+                Icon(
+                    Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                )
+            },
+        )
 
         ActionSetting(
             title = stringResource(id = R.string.send_bug_report),

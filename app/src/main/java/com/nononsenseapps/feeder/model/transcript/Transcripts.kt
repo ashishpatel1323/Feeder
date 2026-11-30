@@ -269,9 +269,17 @@ class Transcripts(
         url: String,
         userAgent: String? = null,
     ): String? =
-        okHttpClient.newCall(Request.Builder().url(url).apply { userAgent?.let { header("User-Agent", it) } }.build()).execute().use { response ->
-            if (!response.isSuccessful) null else response.body?.string()
-        }
+        okHttpClient
+            .newCall(
+                Request
+                    .Builder()
+                    .url(url)
+                    .apply { userAgent?.let { header("User-Agent", it) } }
+                    .build(),
+            ).execute()
+            .use { response ->
+                if (!response.isSuccessful) null else response.body?.string()
+            }
 
     private suspend fun runWhisper(itemId: Long) {
         val stored = readStored(itemId)?.takeIf { it.source == TranscriptSource.PHONE }
@@ -304,9 +312,15 @@ class Transcripts(
                 var chunkStartMs = doneMs
 
                 fun transcribe(end: Int) {
+                    com.nononsenseapps.feeder.crashlog.CrashLog
+                        .breadcrumb("Whisper", "transcribing episode $itemId from ${chunkStartMs / 1000} s, $threads threads")
                     val bytes =
-                        WhisperNative.transcribe(ctx, chunk.copyOf(end), threads, LANGUAGE)
-                            ?: throw CancellationException("Stopped")
+                        try {
+                            WhisperNative.transcribe(ctx, chunk.copyOf(end), threads, LANGUAGE)
+                        } finally {
+                            com.nononsenseapps.feeder.crashlog.CrashLog
+                                .breadcrumb("Whisper", null)
+                        } ?: throw CancellationException("Stopped")
                     cues += WhisperNative.parseSegments(bytes, chunkStartMs)
                     doneMs = chunkStartMs + end * 1000L / Resampler.TARGET_RATE
                     val finished = doneMs
@@ -396,30 +410,38 @@ class Transcripts(
         onProgress: (Float) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val part = File(target.parentFile, target.name + ".part")
-        downloadClient.newCall(Request.Builder().url(url).apply { userAgent?.let { header("User-Agent", it) } }.build()).execute().use { response ->
-            if (!response.isSuccessful) error("Download failed: HTTP ${response.code}")
-            val body = response.body ?: error("Download failed: empty")
-            val total = body.contentLength()
-            var read = 0L
-            var lastReport = 0L
-            body.byteStream().use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        output.write(buffer, 0, n)
-                        read += n
-                        if (total > 0 && read - lastReport > 512 * 1024) {
-                            lastReport = read
-                            onProgress(read / total.toFloat())
+        downloadClient
+            .newCall(
+                Request
+                    .Builder()
+                    .url(url)
+                    .apply { userAgent?.let { header("User-Agent", it) } }
+                    .build(),
+            ).execute()
+            .use { response ->
+                if (!response.isSuccessful) error("Download failed: HTTP ${response.code}")
+                val body = response.body ?: error("Download failed: empty")
+                val total = body.contentLength()
+                var read = 0L
+                var lastReport = 0L
+                body.byteStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            read += n
+                            if (total > 0 && read - lastReport > 512 * 1024) {
+                                lastReport = read
+                                onProgress(read / total.toFloat())
+                            }
                         }
                     }
                 }
+                if (total > 0 && read != total) error("Download was cut short")
             }
-            if (total > 0 && read != total) error("Download was cut short")
-        }
         if (!part.renameTo(target)) error("Could not save ${target.name}")
     }
 

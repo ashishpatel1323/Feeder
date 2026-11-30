@@ -91,6 +91,16 @@
   <string name="new_based_on_this">New based on this</string>
   <string name="indicator_for_mark_as_read">Indicator for mark as read</string>
   <string name="share">Share</string>
+  <string name="crash_log">Crash log</string>
+  <string name="crash_log_none">No crashes</string>
+  <string name="crash_log_empty">No crashes on this phone. When Feeder crashes, stops responding or is closed by Android while playing, the details show here.</string>
+  <string name="crash_log_help">Newest first, on this phone only. Tap one to read it, then Share it (for example with Claude) to find out what went wrong.</string>
+  <string name="crash_log_share_all">Share all</string>
+  <string name="crash_log_copy">Copy</string>
+  <string name="crash_log_copied">Copied</string>
+  <string name="crash_log_clear">Clear crash log</string>
+  <string name="crash_log_clear_title">Clear the crash log?</string>
+  <string name="crash_log_clear_item">%1$d entries in the crash log</string>
   <string name="no_such_feed">No such feed could be found. Try using HTTPS maybe?</string>
   <string name="nothing_to_display">Nothing to display!</string>
   <string name="title_activity_settings">Settings</string>

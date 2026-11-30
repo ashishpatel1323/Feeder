@@ -19,6 +19,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.nononsenseapps.feeder.ApplicationCoroutineScope
+import com.nononsenseapps.feeder.crashlog.CrashLog
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.history.CentralHistory
 import com.nononsenseapps.feeder.model.history.HistoryWhere
@@ -623,6 +624,28 @@ class AudiobookPlayer(
             }
         }
         if (s.isPlaying && System.currentTimeMillis() - lastSaved > 15_000) save()
+        crumb()
+    }
+
+    /** What plays, for the crash log (written only when it changes: not the position). */
+    private fun crumb() {
+        val s = _state.value
+        CrashLog.breadcrumb(
+            if (s.media) "Player" else "Audiobook",
+            if (!s.active) {
+                null
+            } else {
+                val where = if (s.chapters.size > 1) "ch. ${s.chapter + 1} of ${s.chapters.size}" else "file ${s.i + 1} of ${book?.tracks?.size ?: 0}"
+                val from = book?.tracks?.getOrNull(s.i)?.let { t -> if ((if (s.media) mediaLibrary.localFile(t) else library.localFile(t)) != null) "on phone" else "streaming" }
+                "${if (s.isPlaying) {
+                    "playing"
+                } else if (s.loading) {
+                    "loading"
+                } else {
+                    "paused"
+                }} \"${s.title}\", $where, $from, ${s.speed}x"
+            },
+        )
     }
 
     /** Saves the position now (also sent to other devices with the next sync). */
@@ -664,6 +687,8 @@ class AudiobookPlayer(
         book = null
         mediaFile = null
         _state.value = AudiobookState()
+        CrashLog.breadcrumb("Audiobook", null)
+        CrashLog.breadcrumb("Player", null)
         if (!playlistPlayer.state.value.active) stopService()
     }
 

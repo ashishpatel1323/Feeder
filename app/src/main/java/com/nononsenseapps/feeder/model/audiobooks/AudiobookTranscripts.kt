@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import android.util.Log
 import com.nononsenseapps.feeder.ApplicationCoroutineScope
+import com.nononsenseapps.feeder.crashlog.CrashLog
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.ebooks.BookAudio
 import com.nononsenseapps.feeder.model.ebooks.MacBookAudio
@@ -303,16 +304,17 @@ class AudiobookTranscripts(
         bookId: String,
         f: (StoredBookTranscript) -> StoredBookTranscript,
     ): StoredBookTranscript =
-        fileMutex.withLock {
-            val next = f(read(bookId))
-            stored[bookId] = next
-            withContext(Dispatchers.IO) {
-                val tmp = File(dir, "${safe(bookId)}.json.tmp")
-                tmp.writeText(json.encodeToString(StoredBookTranscript.serializer(), next))
-                tmp.renameTo(File(dir, "${safe(bookId)}.json"))
-            }
-            next
-        }.also { publish(bookId, it) }
+        fileMutex
+            .withLock {
+                val next = f(read(bookId))
+                stored[bookId] = next
+                withContext(Dispatchers.IO) {
+                    val tmp = File(dir, "${safe(bookId)}.json.tmp")
+                    tmp.writeText(json.encodeToString(StoredBookTranscript.serializer(), next))
+                    tmp.renameTo(File(dir, "${safe(bookId)}.json"))
+                }
+                next
+            }.also { publish(bookId, it) }
 
     /** Loads the book's transcript for the screen. */
     fun load(bookId: String) {
@@ -332,7 +334,11 @@ class AudiobookTranscripts(
     ) {
         scope.launch {
             change(bookId) { it.copy(wanted = on) }
-            if (on) kick() else if (current(bookId).workingAtMs != null) WhisperNative.takeIf { it.available }?.cancel()
+            if (on) {
+                kick()
+            } else if (current(bookId).workingAtMs != null) {
+                WhisperNative.takeIf { it.available }?.cancel()
+            }
         }
     }
 
@@ -513,7 +519,19 @@ class AudiobookTranscripts(
             }
             if (filled < Resampler.TARGET_RATE / 4) error("No sound in ${track.name} at ${AudiobookRules.clock(target.startMs)}")
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-            val bytes = WhisperNative.transcribe(ctx, samples.copyOf(filled), threads, "en") ?: return // stopped
+            // Said in the crash log if Whisper (native code) takes the app down with it
+            CrashLog.breadcrumb(
+                "Whisper",
+                "transcribing \"${book.title}\" from ${AudiobookRules.clock(target.bookStartMs)}, ${filled / Resampler.TARGET_RATE} s of sound, $threads threads",
+            )
+            // A copy only when the file ended early: a 5-minute piece is 19 MB of samples
+            val sound = if (filled == want) samples else samples.copyOf(filled)
+            val bytes =
+                try {
+                    WhisperNative.transcribe(ctx, sound, threads, "en")
+                } finally {
+                    CrashLog.breadcrumb("Whisper", null)
+                } ?: return // stopped
             val cues = WhisperNative.parseSegments(bytes, target.startMs)
             // The file ended first (its length is rounded): the piece still reaches its end
             val endMs = if (filled < want) target.endMs else target.startMs + filled * 1000L / Resampler.TARGET_RATE
@@ -523,10 +541,12 @@ class AudiobookTranscripts(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Out of memory too: the transcript waits, the book keeps playing
             Log.w(LOG_TAG, "Transcribing ${book.title} failed", e)
-            set(book.id) { it.copy(error = e.message ?: e.javaClass.simpleName) }
-            delay(15_000)
+            if (e !is Exception) CrashLog.recordCaught(e, "transcribing ${book.title}")
+            set(book.id) { it.copy(error = if (e is OutOfMemoryError) "Not enough memory to transcribe now" else e.message ?: e.javaClass.simpleName) }
+            delay(if (e is OutOfMemoryError) 120_000 else 15_000)
         } finally {
             set(book.id) { it.copy(workingAtMs = null) }
         }
