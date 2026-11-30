@@ -253,7 +253,9 @@ fun NavController.openTab(
     context: Context,
     tab: MainTab,
     current: MainTab?,
+    bar: List<MainTab> = BottomBarTabs.shown(BottomBarTabs.DEFAULT),
 ) {
+    val now = if (dropOtherTabsScreens(bar)) currentBackStackEntry?.mainTab(bar) else current
     if (tab == MainTab.FEEDS) {
         showFeedsView(context, if (FeedsViewPreference.isLatest(context)) FeedsView.LATEST else FeedsView.BY_FEED)
         return
@@ -269,7 +271,7 @@ fun NavController.openTab(
             MainTab.HOME -> ShelvesDestination.route
             MainTab.SEARCH -> GlobalSearchDestination.route
         }
-    if (tab == current) {
+    if (tab == now) {
         val rootRoute =
             when (tab) {
                 MainTab.PLAYLISTS -> PlaylistsDestination.route
@@ -284,6 +286,30 @@ fun NavController.openTab(
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/**
+ * Where another tab's screens start in [tabs] (the tabs of the screens above Feeds' tiles, oldest
+ * first), or -1 when they all belong to one tab. Screens with no tab (reader, settings) don't count.
+ */
+fun foreignScreensStart(tabs: List<MainTab?>): Int {
+    val first = tabs.firstOrNull { it != null } ?: return -1
+    return tabs.indexOfFirst { it != null && it != first }
+}
+
+/**
+ * Closes screens of another tab that were opened on top of this tab's screens (Home > All books,
+ * Home > a playlist). Switching tabs saves the whole stack under the tab's first screen, so they
+ * came back with it: tapping Home showed Books or the playlist again instead of Home.
+ * True when it closed any.
+ */
+private fun NavController.dropOtherTabsScreens(bar: List<MainTab>): Boolean {
+    val stack = currentBackStack.value.filter { it.destination.route != null }
+    val above = stack.drop(stack.indexOfLast { it.destination.route == HomeDestination.route } + 1)
+    val at = foreignScreensStart(above.map { it.mainTab(bar) })
+    if (at <= 0) return false
+    repeat(above.size - at) { popBackStack() }
+    return true
 }
 
 @Composable
