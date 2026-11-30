@@ -82,7 +82,7 @@ fun MainShell(
                 navController.currentDestination?.route == HomeDestination.route
         when {
             // The app opens on the bar's first tab (Home's shelves by default)
-            atStart && bar.first() != MainTab.FEEDS -> navController.openTab(context, bar.first(), null)
+            atStart && bar.first() != MainTab.FEEDS -> navController.openTab(context, bar.first(), null, bar)
             atStart && FeedsViewPreference.isLatest(context) -> navController.showFeedsView(context, FeedsView.LATEST)
         }
     }
@@ -125,7 +125,7 @@ fun MainShell(
                                 onOpen = { if (audiobookState.media) MediaPlayerDestination.navigate(navController, it) else AudiobookPlayerDestination.navigate(navController, it) },
                             )
                         }
-                        MainBottomBar(current = tab, tabs = barTabs ?: BottomBarTabs.DEFAULT, onSelect = { navController.openTab(context, it, tab) })
+                        MainBottomBar(current = tab, tabs = barTabs ?: BottomBarTabs.DEFAULT, onSelect = { navController.openTab(context, it, tab, bar) })
                     }
                 }
             },
