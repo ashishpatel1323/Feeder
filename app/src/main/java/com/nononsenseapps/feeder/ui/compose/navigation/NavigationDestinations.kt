@@ -960,6 +960,10 @@ data object SettingsDestination : NavigationDestination(
                 TextSettingsDestination.navigate(navController)
             },
             onNavigateToBottomBarTabs = { BottomBarTabsDestination.navigate(navController) },
+            onNavigateToCrashLog = {
+                com.nononsenseapps.feeder.ui.compose.navigation.CrashLogDestination
+                    .navigate(navController)
+            },
             settingsViewModel = backStackEntry.diAwareViewModel(),
         )
     }

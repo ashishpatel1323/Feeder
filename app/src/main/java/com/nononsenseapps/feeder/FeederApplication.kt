@@ -236,6 +236,9 @@ class FeederApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // First, so a crash while starting is logged too (Settings > Crash log)
+        com.nononsenseapps.feeder.crashlog.CrashLog
+            .install(this)
         @Suppress("DEPRECATION")
         staticFilesDir = filesDir
         // Episodes played in the article screen or a list keep their place like playlist ones

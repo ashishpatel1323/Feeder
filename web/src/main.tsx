@@ -1,13 +1,20 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { AppErrorBoundary } from './components/CrashLog'
+import { installCrashLog } from './lib/crashLog'
 import { finishDropboxSignIn } from './lib/dropbox'
 import './styles.css'
+
+// Errors nothing caught go in Settings > Crash log
+installCrashLog()
 
 const render = () =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
     </StrictMode>,
   )
 
