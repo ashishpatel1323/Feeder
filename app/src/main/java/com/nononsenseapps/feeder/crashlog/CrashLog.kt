@@ -156,6 +156,8 @@ object CrashLog {
                 // Queued inside the lock, so the writes keep the order of the changes
                 writer.submit { runCatching { f.writeText(text) } }
             }
+        // Best-effort on purpose: the breadcrumb is diagnostic only, so a slow or failed write
+        // never holds up transcription past this 1 s wait. The crash itself is still logged.
         if (flush) runCatching { written.get(1, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
