@@ -255,7 +255,8 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
         onStatus: (st) => void setStatus(mk, st),
         key: `local:${b.file}`,
         title: b.title,
-        subtitle: b.description,
+        // zimit puts "-" when a site has no description
+        subtitle: /^[\s\-–—.]*$/.test(b.description) ? undefined : b.description,
         detail: [formatBytes(b.size), b.flavour, b.articleCount ? `${b.articleCount.toLocaleString()} pages` : '', b.date].filter(Boolean).join(' · '),
         cover: b.icon,
         coverFit: 'icon',

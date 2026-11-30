@@ -39,7 +39,7 @@ import { Player } from './Player'
 import { otherDeviceText } from '../lib/device'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
-import { LibraryListing, ListingUnavailable, useShelfPrefs, type ShelfItem } from './Shelf'
+import { LibraryListing, ListingUnavailable, tidyTitle, useShelfPrefs, type ShelfItem } from './Shelf'
 import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { takeListen } from '../lib/homeBooks'
@@ -204,7 +204,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       sortAt: status === 'new' ? b.addedAt : Math.max(activity, mine?.ts ?? 0),
       onStatus: (st) => void setStatus(mk, st),
       key: b.id,
-      title: b.title,
+      title: tidyTitle(b.title),
       subtitle: b.author,
       detail: [f ? `${pos?.n ? `${pos.p} of ${pos.n} pages` : `${Math.round(f * 100)}%`} read${where ? ` ${where}` : ''}` : 'Not started', b.ext.toUpperCase(), formatBytes(b.size)].join(' · '),
       cover: coverOf.get(mk) ?? b.cover,

@@ -143,18 +143,21 @@ class ShelfItem(
     val onStatus: ((BookStatus) -> Unit)? = null,
 )
 
-/** What to show and how, remembered per tab ("ebooks", "zim"). */
+/**
+ * What to show and how. Cards or List is one choice for all four Books tabs, so they look the same
+ * (and switching it on one tab switches the others at once); the All / On this phone / In Dropbox
+ * filter is remembered per tab ("ebooks", "zim", "audiobooks", "player"). Same as the web app.
+ */
 @Stable
 class ShelfPrefs(
     private val context: Context,
     private val tab: String,
-    defaultCards: Boolean,
+    @Suppress("UNUSED_PARAMETER") defaultCards: Boolean = true,
 ) {
     private val prefs get() = context.getSharedPreferences("shelf", Context.MODE_PRIVATE)
     var show by mutableStateOf(runCatching { Show.valueOf(prefs.getString("$tab.show", null) ?: "ALL") }.getOrDefault(Show.ALL))
         private set
-    var cards by mutableStateOf(prefs.getBoolean("$tab.cards", defaultCards))
-        private set
+    val cards: Boolean get() = sharedCards(prefs).value
 
     fun updateShow(s: Show) {
         show = s
@@ -171,8 +174,17 @@ class ShelfPrefs(
     }
 
     fun updateCards(c: Boolean) {
-        cards = c
-        prefs.edit { putBoolean("$tab.cards", c) }
+        sharedCards(prefs).value = c
+        prefs.edit { putBoolean(CARDS_KEY, c) }
+    }
+
+    companion object {
+        private const val CARDS_KEY = "books.cards"
+        private var cardsState: androidx.compose.runtime.MutableState<Boolean>? = null
+
+        /** One Cards / List state for every Books tab, read once from [prefs] */
+        private fun sharedCards(prefs: android.content.SharedPreferences): androidx.compose.runtime.MutableState<Boolean> =
+            cardsState ?: mutableStateOf(prefs.getBoolean(CARDS_KEY, true)).also { cardsState = it }
     }
 
     val columns: GridCells get() = if (cards) GridCells.Adaptive(150.dp) else GridCells.Fixed(1)
@@ -257,6 +269,8 @@ fun ShelfControls(
     val all = items.size
     val cloud = items.count { it.where == Where.CLOUD }
     val device = items.count { it.where == Where.BOTH || it.where == Where.DEVICE }
+    // In Dropbox with nothing there shows All, as the shelf does
+    val current = if (prefs.show == Show.CLOUD && cloud == 0) Show.ALL else prefs.show
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (showLayout) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -276,17 +290,18 @@ fun ShelfControls(
                 )
             }
         }
-        if (cloud > 0) {
+        // Always shown, on every tab, so the four tabs look the same
+        run {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = prefs.show == Show.ALL, onClick = { prefs.updateShow(Show.ALL) }, label = { Text(stringResource(R.string.shelf_all, all)) })
+                FilterChip(selected = current == Show.ALL, onClick = { prefs.updateShow(Show.ALL) }, label = { Text(stringResource(R.string.shelf_all, all)) })
                 FilterChip(
-                    selected = prefs.show == Show.DEVICE,
+                    selected = current == Show.DEVICE,
                     onClick = { prefs.updateShow(Show.DEVICE) },
                     label = { Text(stringResource(R.string.shelf_on_phone_count, device)) },
                     leadingIcon = { Icon(Icons.Outlined.CheckCircle, null, Modifier.size(18.dp)) },
                 )
                 FilterChip(
-                    selected = prefs.show == Show.CLOUD,
+                    selected = current == Show.CLOUD,
                     onClick = { prefs.updateShow(Show.CLOUD) },
                     label = { Text(stringResource(R.string.shelf_in_dropbox_count, cloud)) },
                     leadingIcon = { Icon(Icons.Outlined.Cloud, null, Modifier.size(18.dp)) },

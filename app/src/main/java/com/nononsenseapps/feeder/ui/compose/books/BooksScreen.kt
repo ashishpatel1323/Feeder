@@ -118,7 +118,7 @@ fun BooksScreen(
                     onClick = { scope.launch { pager.animateScrollToPage(t.ordinal) } },
                     text = {
                         Text(
-                            if (count > 0) "${stringResource(t.label())} $count" else stringResource(t.label()),
+                            "${stringResource(t.label())} $count",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
