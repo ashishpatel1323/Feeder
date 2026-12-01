@@ -233,6 +233,10 @@ private data class StoredBookTranscript(
     /** Keys of pieces made here and not sent through sync yet */
     val unsynced: Set<String> = emptySet(),
     val wanted: Boolean = false,
+    /** When "Transcribe this book" was turned on or off (here or elsewhere): the newest choice wins (sync kind "abtxon") */
+    val wantedTs: Long = 0,
+    /** Turned on or off here and not sent through sync yet */
+    val wantedUnsynced: Boolean = false,
 )
 
 /**
@@ -333,7 +337,7 @@ class AudiobookTranscripts(
         on: Boolean,
     ) {
         scope.launch {
-            change(bookId) { it.copy(wanted = on) }
+            change(bookId) { it.copy(wanted = on, wantedTs = maxOf(System.currentTimeMillis(), it.wantedTs + 1), wantedUnsynced = true) }
             if (on) {
                 kick()
             } else if (current(bookId).workingAtMs != null) {
@@ -344,7 +348,7 @@ class AudiobookTranscripts(
 
     /** Forgets every line of the book (on this phone; pieces may come back through sync). */
     fun clear(bookId: String) {
-        scope.launch { change(bookId) { StoredBookTranscript(wanted = it.wanted) } }
+        scope.launch { change(bookId) { StoredBookTranscript(wanted = it.wanted, wantedTs = it.wantedTs, wantedUnsynced = it.wantedUnsynced) } }
     }
 
     // ---- Sync ----
@@ -362,6 +366,44 @@ class AudiobookTranscripts(
                     t2.pieces.filter { it.key in t2.unsynced }.map { p -> "$bookId:${p.s}" to pieceValue(p) }
                 }
         }
+
+    /** "Transcribe this book" turned on or off here and not sent yet: (book id, {"on"}, ts). */
+    suspend fun unsyncedWanted(): List<Triple<String, Map<String, Any?>, Long>> =
+        fileMutex.withLock {
+            dir
+                .listFiles { f -> f.name.endsWith(".json") }
+                .orEmpty()
+                .mapNotNull { f ->
+                    val bookId = unsafe(f.name.removeSuffix(".json"))
+                    val t = stored[bookId] ?: runCatching { json.decodeFromString<StoredBookTranscript>(f.readText()) }.getOrNull() ?: return@mapNotNull null
+                    if (t.wantedUnsynced && t.wantedTs > 0) Triple(bookId, mapOf<String, Any?>("on" to t.wanted), t.wantedTs) else null
+                }
+        }
+
+    /** Sent: marked unless it was changed again meanwhile. */
+    suspend fun markWantedSynced(sent: List<Pair<String, Long>>) {
+        for ((bookId, ts) in sent) change(bookId) { if (it.wantedTs == ts) it.copy(wantedUnsynced = false) else it }
+    }
+
+    /** Another device turned "Transcribe this book" on or off; the newest choice wins. */
+    suspend fun applyRemoteWanted(
+        bookId: String,
+        v: Any?,
+        ts: Long,
+    ) {
+        val on = (v as? Map<*, *>)?.get("on") as? Boolean ?: return
+        if (bookId.isEmpty()) return
+        var changed = false
+        change(bookId) {
+            if (it.wantedTs >= ts) {
+                it
+            } else {
+                changed = true
+                it.copy(wanted = on, wantedTs = ts, wantedUnsynced = false)
+            }
+        }
+        if (changed && on) kick()
+    }
 
     suspend fun markSynced(keys: List<String>) {
         if (keys.isEmpty()) return

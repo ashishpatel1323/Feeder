@@ -12,6 +12,10 @@
  *   GET  /api/ytdl/pcm?url=U&start=MS&dur=MS  that stretch of an audio file (an audiobook's
  *                                  streaming link) as 16 kHz mono float32, decoded by ffmpeg, for
  *                                  Whisper in the browser (audiobook transcripts)
+ *   GET  /api/ytdl/pcm?hash=H&start=MS&dur=MS  the same from a file the browser handed over with
+ *                                  pcmfile (a downloaded or device-only audiobook file); 409 when
+ *                                  this Mac doesn't have it yet
+ *   POST /api/ytdl/pcmfile?hash=H  the file itself (body), kept in a temp folder (the last few)
  *   POST /api/ytdl/subs?id=VIDEO   subtitles (own, else YouTube's auto captions) as WebVTT text
  *   POST /api/ytdl/iina?id=VIDEO[&lang=L]  a saved copy from the browser: with lang, a WebVTT
  *                                  track to keep beside it; without, the MP4, then opens it in IINA
@@ -19,7 +23,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
-import { access, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -260,12 +264,46 @@ async function openInIina(req: IncomingMessage, id: string, lang: string | null)
 const status = (job: Job | undefined) =>
   job ? { state: job.state, percent: Math.round(job.percent), size: job.size ?? 0, error: job.error ?? null } : { state: 'none', percent: 0, size: 0, error: null }
 
+const PCM_HASH = /^[A-Za-z0-9_-]{16,128}$/
+const PCM_DIR = join(tmpdir(), 'feeder-pcm')
+/** Audiobook files handed over by the browser kept at once (each can be several hundred MB). */
+const PCM_KEEP = 2
+
+/** Keeps a file the browser has (it can't give ffmpeg a link to it) for pcm?hash=. */
+async function pcmFile(url: URL, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const hash = url.searchParams.get('hash') ?? ''
+  if (!PCM_HASH.test(hash)) return send(res, 400, { error: 'Bad hash' })
+  await mkdir(PCM_DIR, { recursive: true })
+  const file = join(PCM_DIR, hash)
+  const size = Number(req.headers['content-length'] ?? -1)
+  if (await stat(file).then((s) => s.size === size, () => false)) req.resume()
+  else {
+    const part = `${file}.part`
+    await pipeline(req, createWriteStream(part))
+    await rename(part, file)
+  }
+  // Only the newest few stay
+  const names = (await readdir(PCM_DIR)).filter((n) => PCM_HASH.test(n))
+  const dated = await Promise.all(names.map(async (n) => ({ n, t: (await stat(join(PCM_DIR, n)).catch(() => null))?.mtimeMs ?? 0 })))
+  for (const { n } of dated.sort((a, b) => b.t - a.t).slice(PCM_KEEP)) if (n !== hash) await rm(join(PCM_DIR, n), { force: true })
+  send(res, 200, { ok: true })
+}
+
 /** Decodes a stretch of an audio file with ffmpeg and streams the samples. */
 async function pcm(url: URL, res: ServerResponse): Promise<void> {
-  const src = url.searchParams.get('url') ?? ''
+  const hash = url.searchParams.get('hash')
+  let src = url.searchParams.get('url') ?? ''
+  if (hash != null) {
+    if (!PCM_HASH.test(hash)) return send(res, 400, { error: 'Bad hash' })
+    src = join(PCM_DIR, hash)
+    if (!(await stat(src).then((s) => s.isFile(), () => false))) return send(res, 409, { error: 'Send the file first' })
+    // Recently used, so it stays
+    const now = new Date()
+    await utimes(src, now, now).catch(() => undefined)
+  }
   const start = Number(url.searchParams.get('start') ?? 0)
   const dur = Number(url.searchParams.get('dur') ?? 0)
-  if (!/^https:\/\//.test(src) || !Number.isFinite(start) || start < 0 || !Number.isFinite(dur) || dur <= 0 || dur > 15 * 60_000) {
+  if ((hash == null && !/^https:\/\//.test(src)) || !Number.isFinite(start) || start < 0 || !Number.isFinite(dur) || dur <= 0 || dur > 15 * 60_000) {
     return send(res, 400, { error: 'Bad request' })
   }
   const { ffmpeg } = await findTools()
@@ -307,6 +345,7 @@ export async function ytdlMiddleware(req: IncomingMessage, res: ServerResponse, 
       return r.code === 0 ? send(res, 200, { ok: true, version: r.out.trim() }) : send(res, 503, { ok: false, error: 'yt-dlp is not installed on this Mac' })
     }
     if (action === 'pcm') return await pcm(url, res)
+    if (action === 'pcmfile' && req.method === 'POST') return await pcmFile(url, req, res)
     const id = url.searchParams.get('id') ?? ''
     if (!ID.test(id)) return send(res, 400, { error: 'Bad video id' })
     if (action === 'start' && req.method === 'POST') return send(res, 200, status(await startJob(id)))

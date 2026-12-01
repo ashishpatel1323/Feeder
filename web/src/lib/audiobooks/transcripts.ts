@@ -21,7 +21,7 @@ import { db, type Audiobook, type AudioTrack } from '../db'
 import { temporaryLink } from '../dropbox'
 import { decode16k, setModelProgressListener, transcribePiece } from '../transcripts'
 import type { TranscriptCue } from '../transcriptFormats'
-import { localTrackFile } from './library'
+import { LOCAL, localTrackFile } from './library'
 import { audiobookPlayer } from './player'
 import { chaptersOf, trackStartMs } from './timeline'
 import { getSettings } from '../settings'
@@ -37,8 +37,12 @@ interface StoredPiece extends TranscriptPiece {
 
 interface BookSetting {
   bookId: string
-  /** Transcribing ahead turned on (true) or off (false) here; unset follows other devices */
+  /** "Transcribe this book" turned on (true) or off (false), here or on another device (kind "abtxon"); unset follows pieces from other devices */
   wanted: boolean
+  /** When it was turned on or off, so the newest choice wins on every device */
+  ts?: number
+  /** 0 = changed here and not sent through sync yet */
+  synced?: 0 | 1
 }
 
 class AbTranscriptDb extends Dexie {
@@ -58,6 +62,8 @@ const BROWSER_DECODE_MAX_MS = 45 * 60_000
 const OTHER_DEVICE_RECENT_MS = MAC_BOOK_DAYS * 86400_000
 
 export const SYNC_KIND = 'abtx'
+/** "Transcribe this book" on or off (key: book id, { on }), newest wins, so turning it on anywhere starts the Mac */
+export const WANTED_SYNC_KIND = 'abtxon'
 
 export interface AbTranscriptState {
   loaded: boolean
@@ -123,7 +129,8 @@ export function useAbTranscript(bookId: string): AbTranscriptState {
 }
 
 export async function setTranscriptWanted(bookId: string, wanted: boolean) {
-  await tdb.books.put({ bookId, wanted })
+  const old = await tdb.books.get(bookId)
+  await tdb.books.put({ bookId, wanted, ts: Math.max(Date.now(), (old?.ts ?? 0) + 1), synced: 0 })
   await publish(bookId)
   if (wanted) kickAhead()
 }
@@ -148,6 +155,36 @@ export async function markPiecesSent(keys: string[]) {
 
 export async function markAllPiecesUnsent() {
   await tdb.pieces.toCollection().modify({ synced: 0 })
+  await tdb.books.toCollection().modify((b) => {
+    if (b.ts) b.synced = 0
+  })
+}
+
+/** "Transcribe this book" choices made here and not sent yet (kind "abtxon"). */
+export async function unsyncedWanted(): Promise<{ key: string; v: { on: boolean }; ts: number }[]> {
+  const rows = await tdb.books.filter((b) => b.synced === 0 && !!b.ts).toArray()
+  return rows.map((b) => ({ key: b.bookId, v: { on: b.wanted }, ts: b.ts! }))
+}
+
+/** Sent: marked unless it changed again meanwhile. */
+export async function markWantedSent(sent: { key: string; ts: number }[]) {
+  for (const { key, ts } of sent) {
+    await tdb.books.where('bookId').equals(key).modify((b) => {
+      if (b.ts === ts) b.synced = 1
+    })
+  }
+}
+
+/** Another device turned "Transcribe this book" on or off. Returns whether it changed anything here. */
+export async function applyRemoteWanted(bookId: string, v: unknown, ts: number): Promise<boolean> {
+  const on = (v as { on?: unknown } | null)?.on
+  if (!bookId || typeof on !== 'boolean') return false
+  const old = await tdb.books.get(bookId)
+  if (old?.ts && old.ts >= ts) return false
+  await tdb.books.put({ bookId, wanted: on, ts, synced: 1 })
+  if (states.has(bookId)) await publish(bookId)
+  if (on) kickAhead()
+  return true
 }
 
 /** A piece another device made. Returns whether it was new here. */
@@ -231,7 +268,8 @@ async function macBooks(): Promise<{ book: Audiobook; pieces: StoredPiece[]; boo
   const out: { book: Audiobook; pieces: StoredPiece[]; bookMs: number }[] = []
   for (const pos of recent) {
     const book = await db.audiobooks.get(pos.id)
-    if (!book || book.tracks.some((t) => t.local)) continue
+    // Every file has to be readable here: on this Mac, or in Dropbox (a file only on another device isn't)
+    if (!book || !book.tracks.every((t) => t.local || !t.path.startsWith(LOCAL))) continue
     const pieces = await piecesOf(book.id)
     if (!(await isWanted(book.id, pieces))) continue
     const i = pos.h ? Math.max(0, book.tracks.findIndex((t) => t.hash === pos.h)) : pos.i
@@ -277,22 +315,41 @@ async function runAhead() {
 
 let lastDecoded: { hash: string; samples: Float32Array } | null = null
 
+/** Asks ffmpeg (Mac app, dev server) for the stretch: null where there is no ffmpeg. */
+async function serverSamples(t: AudioTrack, startMs: number, endMs: number): Promise<Float32Array | null> {
+  const range = { start: String(Math.round(startMs)), dur: String(Math.round(endMs - startMs)) }
+  // A file on this device (downloaded, or added from here) goes to ffmpeg as it is: no Dropbox, works offline
+  const file = t.local ? await localTrackFile(t) : null
+  if (!file && t.path.startsWith(LOCAL)) throw new Error(`${t.name} is not on this device`)
+  const ask = async () =>
+    fetch(`/api/ytdl/pcm?${new URLSearchParams(file ? { hash: t.hash, ...range } : { url: await temporaryLink(t.path), ...range })}`, { headers: apiHeaders() })
+  let res = await ask()
+  if (file && res.status === 409) {
+    // ffmpeg can't read the browser's storage: hand the file over once, then ask again
+    const up = await fetch(`/api/ytdl/pcmfile?${new URLSearchParams({ hash: t.hash })}`, { method: 'POST', headers: apiHeaders(), body: file })
+    if (!up.ok) throw new Error(`ffmpeg: couldn't hand over ${t.name} (HTTP ${up.status})`)
+    res = await ask()
+  }
+  if (res.ok) return new Float32Array(await res.arrayBuffer())
+  if (res.status === 404 || res.status === 503) return null
+  throw new Error(`ffmpeg: HTTP ${res.status}`)
+}
+
 /** 16 kHz mono samples of file t from startMs to endMs: ffmpeg on the Mac, else decoded here. */
 async function samplesFor(t: AudioTrack, startMs: number, endMs: number): Promise<Float32Array> {
-  if (!t.local && serverPcm !== false) {
-    const link = await temporaryLink(t.path)
-    const q = new URLSearchParams({ url: link, start: String(Math.round(startMs)), dur: String(Math.round(endMs - startMs)) })
+  if (serverPcm !== false) {
     try {
-      const res = await fetch(`/api/ytdl/pcm?${q}`, { headers: apiHeaders() })
-      if (res.ok) {
+      const samples = await serverSamples(t, startMs, endMs)
+      if (samples) {
         serverPcm = true
-        return new Float32Array(await res.arrayBuffer())
+        return samples
       }
-      if (res.status !== 404 && res.status !== 503) throw new Error(`ffmpeg: HTTP ${res.status}`)
       serverPcm = false
     } catch (e) {
       if (serverPcm) throw e
-      serverPcm = false
+      // No server at all (an ordinary tab): decode here
+      if (e instanceof TypeError) serverPcm = false
+      else throw e
     }
   }
   if ((t.duration ?? Infinity) * 1000 > BROWSER_DECODE_MAX_MS) {
