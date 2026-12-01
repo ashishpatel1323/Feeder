@@ -142,7 +142,7 @@ fun LibraryListingScreen(
         if (query.isEmpty()) {
             items
         } else {
-            items.filter { it.title.contains(query, ignoreCase = true) || it.subtitle?.contains(query, ignoreCase = true) == true }
+            items.filter { i -> listOf(i.title, i.subtitle, i.genre, i.series, i.narrator, i.source).any { it?.contains(query, ignoreCase = true) == true } }
         }
     Scaffold(
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
@@ -235,6 +235,7 @@ private fun ListingBody(
             )
             return
         }
+        val details = rememberShelfDetailsState()
         LazyVerticalGrid(
             columns = prefs.columns,
             modifier = Modifier.padding(padding).fillMaxSize(),
@@ -254,7 +255,7 @@ private fun ListingBody(
                 item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) { NoMatch(query) }
             } else if (items.isNotEmpty()) {
                 item(key = "controls", span = { GridItemSpan(maxLineSpan) }) { ShelfControls(prefs, shown, showLayout = showLayout) }
-                shelf(shown, prefs, emptyDevice, streams)
+                shelf(shown, prefs, emptyDevice, streams, details)
             }
             footer?.let {
                 item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {

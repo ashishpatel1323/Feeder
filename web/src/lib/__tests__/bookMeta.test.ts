@@ -55,4 +55,7 @@ describe('zimSource', () => {
     expect(zimSource('wikipedia_en_all_maxi_2025-01.zim')).toBe('Wikipedia')
     expect(zimSource('radarquikdoc_2026-11.zim')).toBeUndefined()
   })
+  it('calls a ZIM genre its category', () => {
+    expect(groupItems([item('A')], 'genre', Date.now(), 'zim')[0].label).toBe('No category yet')
+  })
 })

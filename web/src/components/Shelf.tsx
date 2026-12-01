@@ -3,7 +3,7 @@ import { formatBytes } from '../lib/offline'
 import { DropboxButton } from './DropboxPanel'
 import { Icon, IconButton, type IconName } from './Icon'
 import { STATUS_LABEL, STATUS_ORDER, type BookStatus } from '../lib/shelfMarks'
-import { addedBucket, findGenre, GENRES, GROUP_LABEL, GROUPS_FOR, groupOf, patchDetails, setGroup, detailsValue, type BookDetails, type GroupBy } from '../lib/bookMeta'
+import { addedBucket, findGenre, GENRES, groupLabel, GROUPS_FOR, groupOf, patchDetails, setGroup, detailsValue, type BookDetails, type GroupBy } from '../lib/bookMeta'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { BookDetailsSheet, type DetailsKind } from './BookDetails'
@@ -248,6 +248,8 @@ export function Shelf(p: {
   /** Looks up genres online for these items (the "No genre yet" group's button) */
   onFindGenres?: (list: ShelfItem[]) => void
   findingGenres?: string | null
+  /** The Books tab ("zim" calls genre Category and has no online lookup) */
+  tab?: string
 }) {
   const [menu, setMenu] = useState<string | null>(null)
   const onDevice = p.items.filter((i) => i.where === 'both' || i.where === 'device')
@@ -405,11 +407,11 @@ export function Shelf(p: {
     if (!shown.length && show === 'device') return <p className="muted shelf-none">{p.emptyDevice}</p>
     return (
       <>
-        {groupItems(shown, by).map((g) => (
+        {groupItems(shown, by, Date.now(), p.tab).map((g) => (
           <section key={g.label} className="status-group" aria-label={g.label}>
             <h2 className="status-head">
               {g.label} <span className="status-count">{g.items.length}</span>
-              {g.missing && by === 'genre' && p.onFindGenres ? (
+              {g.missing && by === 'genre' && p.onFindGenres && p.tab !== 'zim' ? (
                 <button type="button" className="mf-btn status-head-action" disabled={!!p.findingGenres} onClick={() => p.onFindGenres?.(g.items)}>
                   <Icon name="search" size={16} />
                   {p.findingGenres ?? 'Find genres online'}
@@ -508,7 +510,7 @@ const byTitle = (a: ShelfItem, b: ShelfItem) => a.title.localeCompare(b.title, u
  * [items] grouped by [by], groups in a useful order and items A–Z inside (series by number,
  * Recently added newest first). Same as Android's ShelfGroups.group.
  */
-export function groupItems(items: ShelfItem[], by: GroupBy, now = Date.now()): ShelfGroup[] {
+export function groupItems(items: ShelfItem[], by: GroupBy, now = Date.now(), tab = ''): ShelfGroup[] {
   if (by === 'none') return [{ label: 'A–Z', items: [...items].sort(byTitle) }]
   if (by === 'added') {
     const buckets = new Map<string, { order: number; items: ShelfItem[] }>()
@@ -521,7 +523,7 @@ export function groupItems(items: ShelfItem[], by: GroupBy, now = Date.now()): S
   }
   const valueOf = (i: ShelfItem): string | undefined =>
     by === 'genre' ? i.genre : by === 'author' ? i.subtitle : by === 'series' ? i.series : by === 'narrator' ? i.narrator : by === 'source' ? i.source : by === 'kind' ? i.kindLabel : undefined
-  const missingLabel: Record<string, string> = { genre: 'No genre yet', author: 'Unknown author', series: 'Not in a series', narrator: 'Unknown narrator', source: 'Unknown source', kind: 'Other' }
+  const missingLabel: Record<string, string> = { genre: tab === 'zim' ? 'No category yet' : 'No genre yet', author: 'Unknown author', series: 'Not in a series', narrator: 'Unknown narrator', source: 'Unknown source', kind: 'Other' }
   const groups = new Map<string, ShelfItem[]>()
   const missing: ShelfItem[] = []
   for (const i of items) {
@@ -559,7 +561,7 @@ export function GroupByChip({ tab, value, onChange }: { tab: string; value: Grou
     <span className="group-by-wrap">
       <button type="button" className="group-by-chip" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Group by">
         <Icon name="viewAgenda" size={16} />
-        {GROUP_LABEL[value]}
+        {groupLabel(tab, value)}
         <Icon name="expandMore" size={18} />
       </button>
       {open ? (
@@ -567,7 +569,7 @@ export function GroupByChip({ tab, value, onChange }: { tab: string; value: Grou
           <span className="book-menu-label">Group by</span>
           {choices.map((g) => (
             <button key={g} type="button" role="menuitemradio" aria-checked={value === g} onClick={() => (setOpen(false), onChange(g))}>
-              {GROUP_LABEL[g]}
+              {groupLabel(tab, g)}
               {value === g ? (
                 <span className="book-menu-check">
                   <Icon name="check" size={18} />
@@ -842,6 +844,7 @@ export function LibraryListing(p: {
                 doneOpen={p.prefs.doneOpen}
                 setDoneOpen={p.prefs.setDoneOpen}
                 groupBy={p.prefs.groupBy}
+                tab={p.bookTab}
                 onEdit={details.onEdit}
                 onFindGenres={details.onFindGenres}
                 findingGenres={details.findingGenres}

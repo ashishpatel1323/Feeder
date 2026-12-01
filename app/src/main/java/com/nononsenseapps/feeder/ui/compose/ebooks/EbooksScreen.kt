@@ -35,6 +35,8 @@ import com.nononsenseapps.feeder.model.ebooks.EbookLibrary
 import com.nononsenseapps.feeder.model.shelf.BookStatus
 import com.nononsenseapps.feeder.model.shelf.CoverBitmaps
 import com.nononsenseapps.feeder.model.shelf.ShelfMarks
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.model.shelf.ShelfStatusRules
 import com.nononsenseapps.feeder.model.shelf.loadCovers
 import com.nononsenseapps.feeder.sync2.SyncNudge
@@ -128,6 +130,7 @@ fun EbooksScreen(
     val marks: ShelfMarks by di.instance()
     val picked by marks.statuses.collectAsState()
     var coverFor by remember { mutableStateOf<Book?>(null) }
+    val bookDetails = rememberDetails()
     val coverLabel = stringResource(R.string.cover_from_internet)
     val bookIds = books.map { it.id }
     // Covers already decoded show at once; the rest arrive a few at a time
@@ -162,6 +165,8 @@ fun EbooksScreen(
                 status = status,
                 sortAt = if (status == BookStatus.NEW) b.addedAt else maxOf(activity, picked[markKey]?.ts ?: 0),
                 onStatus = { marks.setStatus(markKey, it) },
+                addedAt = b.addedAt,
+                details = ShelfDetails(ShelfStatusRules.EBOOK, markKey, com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.tidyTitle(b.title), b.author.ifBlank { null }) { coverFor = b },
                 key = b.id,
                 title = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.tidyTitle(b.title),
                 subtitle = b.author,
@@ -239,7 +244,7 @@ fun EbooksScreen(
                         add(ShelfAction(coverLabel) { coverFor = b })
                         if (b.dropboxPath != null) add(ShelfAction(deleteDropboxLabel) { deleting = b })
                     },
-            )
+            ).withDetails(bookDetails[markKey])
         }
 
     val shelfBooks = remember(books) { books.map { b -> CatalogBook(b.id, b.title, b.author, b.size, inDropbox = b.dropboxPath != null, onDevice = b.local) } }
