@@ -595,7 +595,7 @@ export function useShelfDetails(toast: (m: string) => void) {
     let found = 0
     for (const [n, i] of todo.entries()) {
       setFinding(`Looking up ${n + 1} of ${todo.length}…`)
-      const g = await findGenre([i.title, i.subtitle].filter(Boolean).join(' ')).catch(() => undefined)
+      const g = await findGenre(i.title, i.subtitle ?? '').catch(() => undefined)
       if (g) {
         await patchDetails(i.details!.key, { g })
         found++

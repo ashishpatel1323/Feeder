@@ -54,7 +54,7 @@ const GENRE_WORDS: Record<string, string[]> = {
   Technology: ['computer', 'software', 'programming', 'artificial intelligence', 'technology', 'engineering', 'internet', 'data', 'machine learning', 'information systems'],
   Science: ['science', 'physics', 'biology', 'chemistry', 'mathematics', 'astronomy', 'evolution', 'nature'],
   History: ['history', 'war', 'ancient', 'civilization', 'historical'],
-  'Biography & memoir': ['biography', 'autobiography', 'memoir'],
+  'Biography & memoir': ['biography', 'biographies', 'autobiography', 'memoir'],
   'Philosophy & religion': ['philosophy', 'religion', 'spiritual', 'buddhism', 'christianity', 'meditation', 'ethics', 'stoic', 'stoicism', 'theology'],
   'Arts & design': ['art', 'design', 'music', 'photography', 'architecture', 'film', 'crafts'],
   Children: ['juvenile', 'children'],
@@ -246,36 +246,104 @@ export function parseGoogleBooksDetails(root: unknown): FoundDetails[] {
   })
 }
 
-/**
- * Details for [query] (title and author) from Open Library and Google Books, best first: matches
- * that have a genre come before ones that don't.
- */
-export async function lookUpDetails(query: string): Promise<FoundDetails[]> {
-  const q = encodeURIComponent(query.trim())
-  if (!q) return []
-  const sources: [string, (j: unknown) => FoundDetails[]][] = [
-    [`https://openlibrary.org/search.json?q=${q}&fields=title,author_name,subject,first_publish_year&limit=5`, parseOpenLibraryDetails],
-    [`https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=5&printType=books`, parseGoogleBooksDetails],
-  ]
+export function parseAppleDetails(root: unknown): FoundDetails[] {
+  const results = ((root as Json)?.results as Json[] | undefined) ?? []
+  return results.map((r) => {
+    // "Books" and "eBooks" say nothing about the book
+    const subjects = [...strs(r.genres), str(r.primaryGenreName)].filter((g) => g && !/^(e?books|audiobooks)$/i.test(g))
+    const who = str(r.artistName)
+    // Apple sometimes writes authors "SONIA, GANDHI": make that "Sonia Gandhi"
+    const author = /^[A-Z\s,.'-]+$/.test(who) ? who.toLowerCase().replace(/,\s*/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : who
+    return {
+      title: str(r.trackName) || str(r.collectionName) || undefined,
+      author: author || undefined,
+      genre: foldGenre(subjects),
+      subjects: subjects.slice(0, 6),
+      year: str(r.releaseDate).slice(0, 4) || undefined,
+      from: 'Apple Books',
+    }
+  })
+}
+
+const words = (s: string | undefined) =>
+  (s ?? '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((w) => w.length > 1)
+
+/** How much of [want] is in [got], 0–1: the share of its words found there. */
+export function overlap(want: string | undefined, got: string | undefined): number {
+  const w = words(want)
+  if (!w.length) return 0
+  const g = new Set(words(got))
+  return w.filter((x) => g.has(x)).length / w.length
+}
+
+/** How well [f] matches the book: title counts most, then author, then having a genre. */
+export function matchScore(f: FoundDetails, title: string, author: string): number {
+  return overlap(title, f.title) * 2 + (author ? overlap(author, f.author) : 0) + (f.genre && f.genre !== 'Other' ? 0.25 : 0)
+}
+
+async function fromSources(sources: [string, (j: unknown) => FoundDetails[]][]): Promise<FoundDetails[]> {
   const found = await Promise.all(
     sources.map(async ([url, parse]) => {
       try {
         return parse(JSON.parse((await proxyFetch(url)).text))
       } catch {
+        // A source that is down or out of quota (Google Books often is) just adds nothing
         return []
       }
     }),
   )
-  // Take turns between sources so both show near the top
-  const out: FoundDetails[] = []
-  for (let n = 0; n < 5; n++) for (const list of found) if (list[n]) out.push(list[n])
-  return [...out.filter((f) => f.genre && f.genre !== 'Other'), ...out.filter((f) => !f.genre || f.genre === 'Other')]
+  return found.flat()
 }
 
-/** The genre of the best match for [query], for the "Find genres" button. */
-export async function findGenre(query: string): Promise<string | undefined> {
-  const best = (await lookUpDetails(query))[0]
-  return best?.genre
+/**
+ * Details for a book from Apple Books, Open Library and Google Books, best match first. Asks for
+ * title and author together first; when nothing fits, asks for the title alone and keeps what
+ * has the author, then for the author alone and keeps what has the title.
+ */
+export async function lookUpDetails(title: string, author = ''): Promise<FoundDetails[]> {
+  title = title.trim()
+  author = author.trim()
+  if (!title && !author) return []
+  const e = encodeURIComponent
+  const ask = (term: string, olQuery: string, gQuery: string): [string, (j: unknown) => FoundDetails[]][] => [
+    [`https://itunes.apple.com/search?term=${e(term)}&media=ebook&limit=8`, parseAppleDetails],
+    [`https://itunes.apple.com/search?term=${e(term)}&media=audiobook&limit=5`, parseAppleDetails],
+    [`https://openlibrary.org/search.json?${olQuery}&fields=title,author_name,subject,first_publish_year&limit=8`, parseOpenLibraryDetails],
+    [`https://www.googleapis.com/books/v1/volumes?q=${e(gQuery)}&maxResults=8&printType=books`, parseGoogleBooksDetails],
+  ]
+  const both = [title, author].filter(Boolean).join(' ')
+  const tries: { sources: [string, (j: unknown) => FoundDetails[]][]; keep: (f: FoundDetails) => boolean }[] = [
+    { sources: ask(both, `q=${e(both)}`, [title && `intitle:${title}`, author && `inauthor:${author}`].filter(Boolean).join(' ')), keep: (f) => !title || overlap(title, f.title) >= 0.5 },
+  ]
+  if (title && author) {
+    tries.push({ sources: ask(title, `title=${e(title)}`, `intitle:${title}`), keep: (f) => overlap(title, f.title) >= 0.5 && overlap(author, f.author) > 0 })
+    tries.push({ sources: ask(author, `author=${e(author)}`, `inauthor:${author}`), keep: (f) => overlap(title, f.title) >= 0.5 })
+  }
+  for (const t of tries) {
+    const hits = (await fromSources(t.sources)).filter(t.keep)
+    if (!hits.length) continue
+    const seen = new Set<string>()
+    return hits
+      .sort((a, b) => matchScore(b, title, author) - matchScore(a, title, author))
+      .filter((f) => {
+        const k = `${words(f.title).join(' ')}|${words(f.author).join(' ')}|${f.genre ?? ''}`
+        return !seen.has(k) && !!seen.add(k)
+      })
+      .slice(0, 8)
+  }
+  return []
+}
+
+/** The genre of the best match, for the "Find genres online" button. */
+export async function findGenre(title: string, author = ''): Promise<string | undefined> {
+  const found = await lookUpDetails(title, author)
+  return found.find((f) => f.genre && f.genre !== 'Other')?.genre ?? found[0]?.genre
 }
 
 /** Projects Kiwix publishes, by the start of their file names: a ZIM's source when you haven't set one. */

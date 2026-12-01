@@ -50,8 +50,7 @@ export function BookDetailsSheet({ item, onClose, toast }: { item: ShelfItem; on
 
   const lookUp = async () => {
     setLooking(true)
-    const q = [form?.t || d.fileTitle, form?.a || d.fileAuthor].filter(Boolean).join(' ')
-    const r = await lookUpDetails(q).catch(() => [])
+    const r = await lookUpDetails(form?.t || d.fileTitle, form?.a || d.fileAuthor || '').catch(() => [])
     setFound(r)
     setLooking(false)
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addedBucket, foldGenre, zimSource } from '../bookMeta'
+import { addedBucket, foldGenre, matchScore, overlap, parseAppleDetails, zimSource } from '../bookMeta'
 import { groupItems, type ShelfItem } from '../../components/Shelf'
 
 const item = (title: string, extra: Partial<ShelfItem> = {}): ShelfItem => ({
@@ -57,5 +57,19 @@ describe('zimSource', () => {
   })
   it('calls a ZIM genre its category', () => {
     expect(groupItems([item('A')], 'genre', Date.now(), 'zim')[0].label).toBe('No category yet')
+  })
+})
+
+describe('look up online', () => {
+  it('reads Apple Books and tidies "SONIA, GANDHI"', () => {
+    const [f] = parseAppleDetails({ results: [{ trackName: 'Belonging', artistName: 'SONIA, GANDHI', genres: ['Biographies & Memoirs', 'Books'], releaseDate: '2025-11-20T08:00:00Z' }] })
+    expect(f).toMatchObject({ title: 'Belonging', author: 'Sonia Gandhi', genre: 'Biography & memoir', year: '2025', from: 'Apple Books' })
+    expect(f.subjects).toEqual(['Biographies & Memoirs'])
+  })
+  it('ranks by title, then author', () => {
+    expect(overlap('Never Finished', 'Never Finished: Unshackle Your Mind')).toBe(1)
+    const good = { title: 'Belonging', author: 'Sonia Gandhi', subjects: [], from: 'x' }
+    const other = { title: 'Belonging', author: 'Someone Else', subjects: [], from: 'x' }
+    expect(matchScore(good, 'Belonging', 'Sonia Gandhi')).toBeGreaterThan(matchScore(other, 'Belonging', 'Sonia Gandhi'))
   })
 })
