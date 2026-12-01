@@ -30,6 +30,10 @@
  *                                 { deleted: true } once removed from history. Key "*" =
  *                                 { before }: Clear history up to then. Not remembered in
  *                                 syncKnown (db.recent.synced)
+ *   abtx     "<book id>:<ms>"    { e, c, d? }: a piece of an audiobook's transcript (audiobooks/transcripts.ts)
+ *   abtxon   audiobook id        { on }: "Transcribe this book" turned on or off, newest wins (own
+ *                                 synced flag, not in syncKnown), so the Mac works ahead for books
+ *                                 turned on on the phone
  *   brief    playlist id          BriefValue (briefs.ts): a playlist's brief, asked for on any device
  *                                 and written by Claude on the Mac. Newest wins
  *
@@ -79,7 +83,7 @@ export interface SyncState {
   lastError?: string | null
 }
 
-export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'brief'
+export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'abtxon' | 'brief'
 
 /** The plaintext inside a record. */
 export interface Payload {
@@ -459,6 +463,7 @@ const isRecent = (p: { k: string }) => p.k === 'recent'
  * ms): never change, keep their own synced flag (audiobooks/transcripts.ts), not in syncKnown.
  */
 const isAbtx = (p: { k: string }) => p.k === 'abtx'
+const isAbtxOn = (p: { k: string }) => p.k === 'abtxon'
 const abtx = () => import('./audiobooks/transcripts')
 
 /** Everything that differs from what was last exchanged. */
@@ -663,6 +668,8 @@ export async function collectChanges(now = Date.now()): Promise<Pending[]> {
 
   // Audiobook transcript pieces made here and not sent yet
   for (const p of await (await abtx()).unsyncedPieces()) out.push({ k: 'abtx', key: p.key, v: p.v, ts: now })
+  // "Transcribe this book" turned on or off here and not sent yet
+  for (const w of await (await abtx()).unsyncedWanted()) out.push({ k: 'abtxon', key: w.key, v: w.v, ts: w.ts })
   return out
 }
 
@@ -694,6 +701,10 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
   }
   if (isAbtx(p)) {
     if (await (await abtx()).applyRemotePiece(p.key, p.v)) result.applied++
+    return
+  }
+  if (isAbtxOn(p)) {
+    if (await (await abtx()).applyRemoteWanted(p.key, p.v, ts)) result.applied++
     return
   }
   const k = knownKey(p.k, p.key)
@@ -969,13 +980,15 @@ async function runSync(state: SyncState): Promise<SyncResult> {
     // What was sent is now the known value; the server's answer below may still override it
     const sent = toSend.slice(i, i + BATCH)
     await db.syncKnown.bulkPut(
-      sent.filter((p) => !isHistory(p) && !isRecent(p) && !isAbtx(p)).map((p) => ({ k: knownKey(p.k, p.key), v: p.v, ts: p.ts, ...(p.a ? { a: p.a } : {}) })),
+      sent.filter((p) => !isHistory(p) && !isRecent(p) && !isAbtx(p) && !isAbtxOn(p)).map((p) => ({ k: knownKey(p.k, p.key), v: p.v, ts: p.ts, ...(p.a ? { a: p.a } : {}) })),
     )
     const sentHistory = sent.filter(isHistory).map((p) => p.key)
     if (sentHistory.length) await db.history.bulkUpdate(sentHistory.map((key) => ({ key, changes: { synced: 1 } })))
     await markRecentSent(sent.filter(isRecent))
     const sentPieces = sent.filter(isAbtx).map((p) => p.key)
     if (sentPieces.length) await (await abtx()).markPiecesSent(sentPieces)
+    const sentWanted = sent.filter(isAbtxOn)
+    if (sentWanted.length) await (await abtx()).markWantedSent(sentWanted)
     for (;;) {
       for (const c of res.changes) {
         let payload: Payload

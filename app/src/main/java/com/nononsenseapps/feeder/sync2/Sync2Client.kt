@@ -83,6 +83,8 @@ const val SYNC2_SERVER = "https://feeder-web-snowy.vercel.app"
  *     history, {"before": ms}. Newest ts wins; not kept in sync2_known ([RecentEntry.synced])
  *   abtx (key: audiobook id:start ms) { e, c: [[start ms, end ms, text]…] }: a piece of an
  *     audiobook's transcript, in book time ([AudiobookTranscripts]). Never changes; not kept in sync2_known
+ *   abtxon (key: audiobook id)    {"on": true/false}: "Transcribe this book" turned on or off, newest
+ *     ts wins, so the Mac works ahead for a book turned on here. Not kept in sync2_known
  *   brief (key: playlist id)     [com.nononsenseapps.feeder.model.briefs.Brief]: a playlist's brief,
  *     asked for on any device and written by Claude Code in Feeder for Mac (newest wins)
  *
@@ -345,7 +347,8 @@ class Sync2Client(
             var res = post(ExchangeRequest(keys.account, keys.auth, cursor, batch))
             val sent = pending.subList(i, minOf(i + BATCH, pending.size))
             audiobookTranscripts.markSynced(sent.filter { it.kind == ABTX }.map { it.key })
-            dao.upsertKnown(sent.filter { it.kind != HISTORY && it.kind != RECENT && it.kind != ABTX }.map { p -> Sync2Known(knownKey(p.kind, p.key), canonical(p.v), p.ts) })
+            audiobookTranscripts.markWantedSynced(sent.filter { it.kind == ABTXON }.map { it.key to it.ts })
+            dao.upsertKnown(sent.filter { it.kind != HISTORY && it.kind != RECENT && it.kind != ABTX && it.kind != ABTXON }.map { p -> Sync2Known(knownKey(p.kind, p.key), canonical(p.v), p.ts) })
             history.markSynced(sent.filter { it.kind == HISTORY }.map { it.key })
             recent.markSynced(sent.filter { it.kind == RECENT }.map { RecentRecord(it.key, it.v, it.ts) })
             while (true) {
@@ -601,6 +604,9 @@ class Sync2Client(
         // Audiobook transcript pieces made here and not sent yet (they never change)
         for ((key, v) in audiobookTranscripts.unsynced()) out += Pending(ABTX, key, v, now)
 
+        // "Transcribe this book" turned on or off here and not sent yet
+        for ((key, v, ts) in audiobookTranscripts.unsyncedWanted()) out += Pending(ABTXON, key, v, ts)
+
         // The Dropbox sign-in (signing in or out on this phone)
         val link = dropbox.link.value
         val linkValue: Any? = link?.let { dropboxValue(it) } ?: mapOf("deleted" to true)
@@ -713,6 +719,10 @@ class Sync2Client(
         }
         if (kind == ABTX) {
             audiobookTranscripts.applyRemote(key, v)
+            return
+        }
+        if (kind == ABTXON) {
+            audiobookTranscripts.applyRemoteWanted(key, v, ts)
             return
         }
         val k = knownKey(kind, key)
@@ -971,6 +981,7 @@ class Sync2Client(
         const val ABTX = "abtx"
         const val PLAYLIST_ORDER = "plorder"
         const val PLAYLIST_ORDER_KEY = "main"
+        const val ABTXON = "abtxon"
         const val BRIEF = "brief"
         const val RECENT = "recent"
 

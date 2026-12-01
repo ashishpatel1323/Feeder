@@ -4,6 +4,7 @@ import { handleSync2, MemoryStore, type SyncRecord } from '../../../server/sync2
 import { db } from '../db'
 import { decryptString, encryptString } from '../crypto'
 import { saveAudioPos } from '../audiobooks/library'
+import { abTranscriptState, setTranscriptWanted } from '../audiobooks/transcripts'
 import { deriveKeys, joinSync, recordId, syncNow, type Payload } from '../sync2'
 
 const CODE = 'ab'.repeat(32)
@@ -70,5 +71,27 @@ describe('audiobook sync', () => {
     await syncNow()
     expect((await db.audioPos.get('ab1'))?.i).toBe(3)
     expect(await db.audioPos.get('ab2')).toBeUndefined()
+  })
+
+  it('syncs "Transcribe this book" on or off, newest wins, so turning it on on the phone starts the Mac', async () => {
+    await joinSync(CODE, KEY)
+    const other = await otherDevice()
+    // Turned on on the phone
+    await other.push({ k: 'abtxon', key: 'bk1', v: { on: true }, ts: Date.now() - 1000 })
+    await syncNow()
+    expect((await syncNow())?.sent).toBe(0)
+    // Off here, later: sent once
+    await setTranscriptWanted('bk1', false)
+    expect(abTranscriptState('bk1').wanted).toBe(false)
+    expect((await syncNow())?.sent).toBe(1)
+    expect((await other.all()).find((p) => p.k === 'abtxon' && p.key === 'bk1')).toMatchObject({ v: { on: false } })
+    expect((await syncNow())?.sent).toBe(0)
+    // An older choice from elsewhere loses; a newer one wins
+    await other.push({ k: 'abtxon', key: 'bk1', v: { on: true }, ts: 10 })
+    await syncNow()
+    expect(abTranscriptState('bk1').wanted).toBe(false)
+    await other.push({ k: 'abtxon', key: 'bk1', v: { on: true }, ts: Date.now() + 5000 })
+    await syncNow()
+    expect(abTranscriptState('bk1').wanted).toBe(true)
   })
 })
