@@ -1,14 +1,15 @@
 /**
  * The video page in Flow's layout (and Android's VideoPage.kt): the player on top, title with
  * "…more", the channel row, a row of chips (likes, Save, Download, Share, Open in YouTube), the
- * comments card (a sheet with all of them) and related videos as big cards. While browsing it
+ * comments card (a sheet with all of them), and the transcript beside the video (under it on narrow
+ * screens) where YouTube puts related videos. While browsing it
  * collapses into a mini player above the bottom bar: the same element changes shape, so the video
- * keeps playing. Channel, likes, comments and related come from /api/youtube/next (server/youtube.ts);
+ * keeps playing. Channel, likes and comments come from /api/youtube/next (server/youtube.ts);
  * each part hides when that fails.
  */
 import { useEffect, useRef, useState } from 'react'
 import { db, type Feed, type Item } from '../lib/db'
-import { fetchComments, fetchNext, ageText, thumbUrl, channelFeedUrl, type Comment, type CommentPage, type RelatedVideo, type VideoRow, type WatchNext } from '../lib/youtubeTab'
+import { fetchComments, fetchNext, ageText, channelFeedUrl, type Comment, type CommentPage, type VideoRow, type WatchNext } from '../lib/youtubeTab'
 import { youtubeChannelId } from '../lib/refresh'
 import { compactNumber } from '../lib/discover'
 import { youtubeWatchUrl } from '../lib/youtube'
@@ -48,8 +49,10 @@ export function YouTubeWatch(p: {
   const [more, setMore] = useState(false)
   const [playing, setPlaying] = useState(true)
   const [player, setPlayer] = useState<YTPlayer | null>(null)
-  // The transcript panel: under the video here, beside or under it in full screen
-  const [panel, setPanel] = useState(() => localStorage.getItem(PANEL_KEY) === '1')
+  // The transcript panel, on unless turned off: beside the video on wide screens (where YouTube
+  // shows related videos), under it on narrow ones, beside or under it in full screen
+  const [panel, setPanel] = useState(() => localStorage.getItem(PANEL_KEY) !== '0')
+  const narrow = useNarrow()
   const togglePanel = () => {
     localStorage.setItem(PANEL_KEY, panel ? '0' : '1')
     setPanel(!panel)
@@ -119,10 +122,6 @@ export function YouTubeWatch(p: {
   const index = itemId ? p.order.findIndex((r) => r.item.id === itemId) : -1
   const prev = index > 0 ? p.order[index - 1] : null
   const after = index >= 0 ? (p.order[index + 1] ?? null) : null
-  const openRelated = (r: RelatedVideo) => {
-    const row = p.rows.find((x) => x.videoId === r.videoId)
-    p.onOpen({ videoId: r.videoId, itemId: row?.item.id ?? null })
-  }
   const share = async () => {
     const url = youtubeWatchUrl(videoId)
     try {
@@ -134,6 +133,9 @@ export function YouTubeWatch(p: {
     p.toast('Link copied')
   }
 
+  const transcript = <VideoTranscriptPanel videoId={videoId} description={next?.description ?? null} player={player} />
+  // Beside the video, unless the screen is narrow or Feeder's full screen shows it with the video
+  const sidePanel = panel && !p.mini && !narrow && !fullscreen
   const metaLine = [shortViews(next?.viewsText), next?.dateText || (item ? ageText(item.sortTime) : '')].filter(Boolean).join(' · ')
   return (
     <div className={`ytw ${p.mini ? 'mini' : 'full'}`} role={p.mini ? 'region' : 'dialog'} aria-label={p.mini ? 'Mini player' : title || 'Video'}>
@@ -147,7 +149,7 @@ export function YouTubeWatch(p: {
           <IconButton icon="skipNext" label="Next video" disabled={!after} onClick={() => after && p.onOpen({ videoId: after.videoId, itemId: after.item.id })} />
           <IconButton icon="close" label="Close player" onClick={p.onClose} />
         </div>
-        <div className="ytw-grid">
+        <div className={`ytw-grid${sidePanel ? '' : ' no-side'}`}>
           <div className="ytw-main">
             <div ref={stage} className={`ytw-stage${panel ? ' with-panel' : ''}${fullscreen ? ' is-fullscreen' : ''}`}>
               <div className="ytw-player">
@@ -159,7 +161,7 @@ export function YouTubeWatch(p: {
                   <IconButton icon="fullscreenExit" label="Exit full screen" onClick={toggleFullscreen} />
                 </div>
               ) : null}
-              {panel && !p.mini ? <VideoTranscriptPanel videoId={videoId} description={next?.description ?? null} player={player} /> : null}
+              {panel && !p.mini && !sidePanel ? transcript : null}
             </div>
             <div className="ytw-mini-bar">
               <button type="button" className="ytw-mini-text" onClick={p.onExpand} aria-label={`Open ${title}`}>
@@ -216,11 +218,9 @@ export function YouTubeWatch(p: {
               </button>
             ) : null}
           </div>
-          {next?.related.length ? (
-            <div className="ytw-side" aria-label="Related videos">
-              {next.related.map((r) => (
-                <RelatedCard key={r.videoId} r={r} onOpen={() => openRelated(r)} />
-              ))}
+          {sidePanel ? (
+            <div className="ytw-side" aria-label="Transcript">
+              {transcript}
             </div>
           ) : null}
         </div>
@@ -230,7 +230,21 @@ export function YouTubeWatch(p: {
   )
 }
 
-const PANEL_KEY = 'feeder.ytTranscriptPanel'
+// A new key: the old one was off unless turned on, and the panel is now on unless turned off
+const PANEL_KEY = 'feeder.ytTranscriptSide'
+const NARROW = '(max-width: 1100px)'
+
+/** True while the window is narrow enough that the page is one column. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches)
+  useEffect(() => {
+    const m = window.matchMedia(NARROW)
+    const on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
 
 /** "1,469,563 views" → "1.5M views", as Flow shows it; other wordings stay. */
 function shortViews(text: string | null | undefined): string {
@@ -280,24 +294,6 @@ function Chips({ item, videoId, likes, onShare, toast }: { item: Item | undefine
         <Icon name="open" size={18} /> Open in YouTube
       </a>
     </div>
-  )
-}
-
-function RelatedCard({ r, onOpen }: { r: RelatedVideo; onOpen: () => void }) {
-  return (
-    <button type="button" className="yt-card ytw-related" onClick={onOpen}>
-      <span className="yt-thumb">
-        <img src={r.thumbnail ?? thumbUrl(r.videoId, true)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-        {r.durationText ? <span className="yt-badge">{r.durationText}</span> : null}
-      </span>
-      <span className="yt-text">
-        <ChannelAvatar src={r.channelAvatar} name={r.channel} />
-        <span className="yt-text-col">
-          <span className="yt-title">{r.title}</span>
-          <span className="yt-meta">{[r.channel, r.viewsText, r.ageText].filter(Boolean).join(' · ')}</span>
-        </span>
-      </span>
-    </button>
   )
 }
 

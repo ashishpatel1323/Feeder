@@ -87,7 +87,8 @@ import org.kodein.di.instance
 
 /**
  * The Shorts shelf in full screen, like YouTube Shorts: one Short per screen, swipe up for the
- * next and down for the previous, each plays at once and loops. Tap pauses. The bin at the bottom
+ * next and down for the previous, each plays at once, and when one ends the next one plays (the
+ * last one loops). Tap pauses. The bin at the bottom
  * left deletes the Short (an article, on every device) with Undo, so it doesn't ask first.
  *
  * The list is the shelf as it was when this opened ([startItemId] first on screen), so Shorts
@@ -212,6 +213,13 @@ private fun ShortsPager(
                 position = "${page + 1} / ${shorts.size}",
                 onClose = onClose,
                 onDelete = { delete(row) },
+                // On to the next Short when this one ends (null on the last one: it loops)
+                onEnd =
+                    if (page < shorts.lastIndex) {
+                        { scope.launch { pager.animateScrollToPage(page + 1) } }
+                    } else {
+                        null
+                    },
             )
         }
         SnackbarHost(
@@ -242,6 +250,7 @@ private fun ShortPage(
     position: String,
     onClose: () -> Unit,
     onDelete: () -> Unit,
+    onEnd: (() -> Unit)?,
 ) {
     val di = LocalDI.current
     val playback: YouTubePlayback by di.instance()
@@ -269,17 +278,25 @@ private fun ShortPage(
                         ShortStreams.Failed
                     }
             }
-            when (val s = streams) {
-                is ShortStreams.Ready -> ShortVideo(row, s.details)
-                ShortStreams.Failed ->
+            // The streams stopped mid-way (YouTube refused them): YouTube's own player takes over,
+            // as in the reader, instead of the thumbnail staying up with nothing playing
+            var streamsFailed by remember(row.videoId) { mutableStateOf(false) }
+            LaunchedEffect(key) { playback.errors.collect { if (it == key) streamsFailed = true } }
+            val s = streams
+            when {
+                s is ShortStreams.Ready && !streamsFailed -> ShortVideo(row, s.details, onEnd)
+                s is ShortStreams.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                else ->
                     YouTubePlayer(
                         videoId = row.videoId,
                         start = 0,
                         title = row.item.title,
-                        onPosition = { t, d, _ -> videoPositions.save(key, t, d) },
+                        onPosition = { t, d, stopped ->
+                            videoPositions.save(key, t, d)
+                            if (stopped && d > 0 && t >= d - 0.5) onEnd?.invoke()
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
-                ShortStreams.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             }
         }
 
@@ -367,12 +384,16 @@ private fun ShortPage(
     }
 }
 
-/** The Short playing: [YouTubePlayback]'s player, looping, filling the screen. Tap pauses. */
+/**
+ * The Short playing: [YouTubePlayback]'s player, filling the screen. Tap pauses. When it ends,
+ * [onEnd] moves on to the next Short; without one (the last Short) it loops.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun ShortVideo(
     row: VideoRow,
     details: VideoDetails,
+    onEnd: (() -> Unit)?,
 ) {
     val playback: YouTubePlayback by LocalDI.current.instance()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -382,7 +403,7 @@ private fun ShortVideo(
         playback.open(key, row.videoId, key, row.item.id, row.item.title, details, 0, subtitles = false)
         playback.setBackground(false)
         playback.player.value?.let {
-            it.repeatMode = Player.REPEAT_MODE_ONE
+            it.repeatMode = Player.REPEAT_MODE_OFF
             it.seekTo(0)
             it.play()
         }
@@ -401,6 +422,26 @@ private fun ShortVideo(
     val player by playback.player.collectAsState()
     val exo = player
     if (state?.key != key || exo == null) return
+
+    // The end: the next Short, or (the last one) from the start again
+    val currentOnEnd by rememberUpdatedState(onEnd)
+    DisposableEffect(exo) {
+        val listener =
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState != Player.STATE_ENDED) return
+                    val next = currentOnEnd
+                    if (next != null) {
+                        next()
+                    } else {
+                        exo.seekTo(0)
+                        exo.play()
+                    }
+                }
+            }
+        exo.addListener(listener)
+        onDispose { exo.removeListener(listener) }
+    }
 
     var playing by remember { mutableStateOf(exo.playWhenReady) }
     var started by remember { mutableStateOf(exo.currentPosition > 0) }
@@ -488,7 +529,9 @@ private fun DarkSystemBars() {
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(view) {
         val window = (view.context as? android.app.Activity)?.window ?: return@DisposableEffect onDispose {}
-        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        val controller =
+            androidx.core.view.WindowCompat
+                .getInsetsController(window, view)
         val lightStatus = controller.isAppearanceLightStatusBars
         val lightNav = controller.isAppearanceLightNavigationBars
         val contrast = if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced else false

@@ -1,6 +1,6 @@
 /**
  * The Shorts shelf in full screen, like YouTube Shorts (and the Android ShortsPlayer.kt): one
- * Short at a time, upright, playing at once and looping. Swipe, scroll the wheel, or press ↑/↓
+ * Short at a time, upright, playing at once; when one ends the next one plays (the last one loops). Swipe, scroll the wheel, or press ↑/↓
  * (or K/J) for the previous or next one; tap or Space pauses; Esc closes. The bin at the bottom
  * left deletes the Short through Feeds' delete, which for one article has Undo instead of asking.
  */
@@ -167,7 +167,8 @@ export function ShortsPlayer(p: {
           fromStart
           onPlayer={(pl) => (player.current = pl)}
           onEnded={() => {
-            // Loops, like YouTube Shorts
+            // On to the next Short; the last one loops
+            if (index < rows.length - 1) return go(1)
             try {
               player.current?.seekTo(0, true)
               player.current?.playVideo()
