@@ -11,12 +11,14 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Headphones
@@ -52,7 +53,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -90,10 +90,10 @@ import com.nononsenseapps.feeder.background.runOnceSyncChainSendRead
 import com.nononsenseapps.feeder.db.room.YouTubeFeedItem
 import com.nononsenseapps.feeder.db.room.YouTubeVideoMetaDao
 import com.nononsenseapps.feeder.model.offline.OfflineVideos
+import com.nononsenseapps.feeder.model.transcript.TranscriptChapter
 import com.nononsenseapps.feeder.model.youtube.Comment
 import com.nononsenseapps.feeder.model.youtube.CommentPage
 import com.nononsenseapps.feeder.model.youtube.InnerTube
-import com.nononsenseapps.feeder.model.youtube.RelatedVideo
 import com.nononsenseapps.feeder.model.youtube.VideoDetails
 import com.nononsenseapps.feeder.model.youtube.VideoPositions
 import com.nononsenseapps.feeder.model.youtube.WatchNext
@@ -106,10 +106,13 @@ import com.nononsenseapps.feeder.ui.compose.editfeed.FeedStats
 import com.nononsenseapps.feeder.ui.compose.feedarticle.ChapterList
 import com.nononsenseapps.feeder.ui.compose.feedarticle.DownloadVideoButton
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FlowVideo
+import com.nononsenseapps.feeder.ui.compose.feedarticle.IframeControl
 import com.nononsenseapps.feeder.ui.compose.feedarticle.YouTubePlayer
+import com.nononsenseapps.feeder.ui.compose.feedarticle.flowPositionMs
 import com.nononsenseapps.feeder.ui.compose.feedarticle.relativeDate
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
+import com.nononsenseapps.feeder.ui.compose.transcript.TranscriptPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -133,9 +136,10 @@ private sealed interface Loaded {
 
 /**
  * Flow's video page: the video on top with Flow's controls, then title, views and age (tap for the
- * description), the channel, actions (likes, Save, Download, Background, Share), comments, and
- * related videos. The chevron, Back or a swipe down collapses it into the mini player while the
- * video keeps going. Plays with Feeder's engine: SponsorBlock, resume and synced positions.
+ * description), the channel, actions (likes, Save, Download, Background, Share), the transcript
+ * (the line being said lit, tap a line to jump there) and comments. On a wide screen the
+ * transcript runs down the right side, where YouTube shows related videos. The chevron, Back or a
+ * swipe down collapses it into the mini player while the video keeps going. Plays with Feeder's engine: SponsorBlock, resume and synced positions.
  *
  * [itemId] is the Feeder article (0 for a related video not in Feeder's feeds).
  */
@@ -228,92 +232,141 @@ fun YouTubeVideoPage(
     val density = LocalDensity.current
     val collapseAt = with(density) { 120.dp.toPx() }
 
-    Column(
+    // YouTube's own player (when the fast streams failed) reports its position here for the transcript
+    val iframe = remember(videoId) { IframeControl() }
+    val flowPosition = flowPositionMs(playback, playerKey)
+    val transcriptPosition = if (loaded is Loaded.Failed) iframe.positionMs else flowPosition
+    val seekTranscript: (Long) -> Unit = { ms ->
+        if (loaded is Loaded.Failed) {
+            iframe.seekTo(ms)
+        } else {
+            playback.seekTo(ms / 1000.0)
+            playback.player.value?.play()
+        }
+    }
+
+    // What yt-dlp's standby adds while it plays (chapters, followers) shows once it is in
+    val playing by playback.state.collectAsState()
+    val details = playing?.takeIf { it.videoId == videoId }?.details ?: (loaded as? Loaded.Ready)?.details
+    val chapters =
+        remember(details?.chapters) {
+            details?.chapters.orEmpty().map { TranscriptChapter((it.start * 1000).toLong(), it.title) }
+        }
+
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .offset { IntOffset(0, dragY.roundToInt().coerceAtLeast(0)) },
     ) {
-        Box(
-            Modifier
-                .background(Color.Black)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                // Swipe the video down to collapse it into the mini player, like Flow
-                .draggable(
-                    orientation = Orientation.Vertical,
-                    state = rememberDraggableState { dragY += it },
-                    onDragStopped = {
-                        if (dragY > collapseAt) collapse() else dragY = 0f
-                    },
-                ),
-        ) {
-            val current = loaded
-            key(playerKey) {
-                when {
-                    !itemReady -> Unit
-                    current is Loaded.Ready ->
-                        FlowVideo(
-                            key = playerKey,
-                            videoId = videoId,
-                            articleKey = articleKey,
-                            itemId = itemId,
-                            title = title.ifBlank { current.details.title },
-                            details = current.details,
-                            start = VideoPositions.resumeAt(videoPositions.get(articleKey)),
-                            modifier = Modifier.fillMaxSize(),
-                            onCollapse = collapse,
-                            onPrevious = onPrevious,
-                            onNext = onNext,
-                            autoPlay = true,
-                        )
-                    current is Loaded.Failed ->
-                        YouTubePlayer(
-                            videoId = videoId,
-                            start = VideoPositions.resumeAt(videoPositions.get(articleKey)),
-                            title = title,
-                            onPosition = { t, d, stopped ->
-                                if (articleKey.isNotEmpty()) {
-                                    videoPositions.save(articleKey, t, d)
-                                    if (stopped) runOnceSyncChainSendRead(di)
-                                }
+        // Wide (tablet, landscape): the transcript is a column on the right, like YouTube's related videos
+        val wide = maxWidth >= WIDE_PAGE && itemId > 0
+        val sideWidth = (maxWidth * 0.34f).coerceIn(320.dp, 440.dp)
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    Modifier
+                        .background(Color.Black)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        // Swipe the video down to collapse it into the mini player, like Flow
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { dragY += it },
+                            onDragStopped = {
+                                if (dragY > collapseAt) collapse() else dragY = 0f
                             },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                        ),
+                ) {
+                    val current = loaded
+                    key(playerKey) {
+                        when {
+                            !itemReady -> Unit
+                            current is Loaded.Ready ->
+                                FlowVideo(
+                                    key = playerKey,
+                                    videoId = videoId,
+                                    articleKey = articleKey,
+                                    itemId = itemId,
+                                    title = title.ifBlank { current.details.title },
+                                    details = current.details,
+                                    start = VideoPositions.resumeAt(videoPositions.get(articleKey)),
+                                    modifier = Modifier.fillMaxSize(),
+                                    onCollapse = collapse,
+                                    onPrevious = onPrevious,
+                                    onNext = onNext,
+                                    autoPlay = true,
+                                )
+                            current is Loaded.Failed ->
+                                YouTubePlayer(
+                                    videoId = videoId,
+                                    start = VideoPositions.resumeAt(videoPositions.get(articleKey)),
+                                    title = title,
+                                    onPosition = { t, d, stopped ->
+                                        if (articleKey.isNotEmpty()) {
+                                            videoPositions.save(articleKey, t, d)
+                                            if (stopped) runOnceSyncChainSendRead(di)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                    control = iframe,
+                                )
+                            else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                        }
+                    }
                 }
-            }
-        }
 
-        // What yt-dlp's standby adds while it plays (chapters, followers) shows once it is in
-        val playing by playback.state.collectAsState()
-        val details = playing?.takeIf { it.videoId == videoId }?.details ?: (loaded as? Loaded.Ready)?.details
-        val listState = rememberLazyListState()
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            item(key = "info") {
-                VideoInfoSection(
-                    title = title.ifBlank { details?.title ?: "" },
-                    details = details,
-                    item = item,
-                    playerKey = playerKey,
-                    next = next,
-                    onUnsubscribe = { viewModel.unsubscribe(it) },
-                    onSubscribe = { channelId -> viewModel.addChannel(channelId) },
-                    statsFor = viewModel::statsFor,
-                    onToggleSave = {
-                        item?.let { i -> scope.launch { repository.setBookmarked(i.id, !i.bookmarked) } }
-                    },
-                    videoId = videoId,
-                )
-            }
-            item(key = "comments") {
-                firstComments?.takeIf { it.comments.isNotEmpty() }?.let { page ->
-                    CommentsCard(page, onClick = { showComments = true })
+                val listState = rememberLazyListState()
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    item(key = "info") {
+                        VideoInfoSection(
+                            title = title.ifBlank { details?.title ?: "" },
+                            details = details,
+                            item = item,
+                            playerKey = playerKey,
+                            next = next,
+                            onUnsubscribe = { viewModel.unsubscribe(it) },
+                            onSubscribe = { channelId -> viewModel.addChannel(channelId) },
+                            statsFor = viewModel::statsFor,
+                            onToggleSave = {
+                                item?.let { i -> scope.launch { repository.setBookmarked(i.id, !i.bookmarked) } }
+                            },
+                            videoId = videoId,
+                        )
+                    }
+                    // Phone: the transcript right under the video's details, where related videos were
+                    if (itemId > 0 && !wide) {
+                        item(key = "transcript") {
+                            VideoTranscriptCard(
+                                itemId = itemId,
+                                positionMs = transcriptPosition,
+                                onSeek = seekTranscript,
+                                chapters = chapters,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(PHONE_TRANSCRIPT_HEIGHT),
+                            )
+                        }
+                    }
+                    item(key = "comments") {
+                        firstComments?.takeIf { it.comments.isNotEmpty() }?.let { page ->
+                            CommentsCard(page, onClick = { showComments = true })
+                        }
+                    }
                 }
             }
-            items(next?.related.orEmpty(), key = { "r:" + it.videoId }) { r ->
-                RelatedCard(r, onClick = { onOpenVideo(0L, r.videoId) })
+            if (wide) {
+                VideoTranscriptCard(
+                    itemId = itemId,
+                    positionMs = transcriptPosition,
+                    onSeek = seekTranscript,
+                    chapters = chapters,
+                    modifier =
+                        Modifier
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(12.dp)
+                            .width(sideWidth)
+                            .fillMaxHeight(),
+                )
             }
         }
     }
@@ -665,74 +718,36 @@ private fun CommentRow(c: Comment) {
     }
 }
 
-/** A related video as a big card with the channel's avatar and a ⋮ menu (Share, Open in YouTube). */
+/** The video's transcript in a card: under chapter headings, the line being said lit. */
 @Composable
-private fun RelatedCard(
-    r: RelatedVideo,
-    onClick: () -> Unit,
+private fun VideoTranscriptCard(
+    itemId: Long,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    chapters: List<TranscriptChapter>,
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(top = FeederTokens.Space.sm, bottom = FeederTokens.Space.md),
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(20.dp),
+        modifier = modifier,
     ) {
-        VideoThumbnail(
-            url = r.thumbnail ?: youtubeThumbnail(r.videoId, large = true),
-            badge = r.durationText,
-            progress = 0f,
-            corner = 0.dp,
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        TranscriptPanel(
+            itemId = itemId,
+            positionMs = positionMs,
+            onSeek = onSeek,
+            video = true,
+            chapters = chapters,
+            modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
-            modifier = Modifier.padding(start = FeederTokens.Space.md, top = FeederTokens.Space.md),
-        ) {
-            ChannelAvatar(r.channel, r.channelAvatar, 36.dp)
-            Column(Modifier.weight(1f)) {
-                Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(r.channel, r.viewsText, r.ageText).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            Box {
-                IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.open_menu))
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.share)) },
-                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-                        onClick = {
-                            menu = false
-                            val intent =
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, youtubeWatchUrl(r.videoId))
-                                }
-                            context.startActivity(Intent.createChooser(intent, null))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.open_in_youtube_app)) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-                        onClick = {
-                            menu = false
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, youtubeWatchUrl(r.videoId).toUri())) }
-                        },
-                    )
-                }
-            }
-        }
     }
 }
+
+/** From this width the transcript is a column beside the video instead of a card under it. */
+private val WIDE_PAGE = 840.dp
+
+/** The transcript card's height on a phone: a few lines either side of the one being said. */
+private val PHONE_TRANSCRIPT_HEIGHT = 420.dp
 
 /** Related videos whose streams are fetched while this one plays. */
 private const val PREFETCH_RELATED = 2

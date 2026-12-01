@@ -9915,8 +9915,17 @@ mark.sr-mark {
   gap: var(--sp-4);
   min-width: 0;
 }
-.ytw-related .yt-title {
-  font-size: var(--fs-md);
+/* The transcript where YouTube shows related videos: it stays in view while the page scrolls */
+.ytw-grid.no-side {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ytw-side .vtp {
+  position: sticky;
+  top: 56px;
+  margin-top: 0;
+}
+.ytw-side .vtp-scroll {
+  max-height: calc(100vh - 88px);
 }
 .ytw-sheet-backdrop {
   position: fixed;
