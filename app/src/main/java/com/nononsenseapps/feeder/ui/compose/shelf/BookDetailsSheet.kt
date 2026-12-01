@@ -69,7 +69,7 @@ class ShelfDetailsState(
             var found = 0
             todo.forEachIndexed { n, i ->
                 finding = context.getString(R.string.shelf_finding_genres, n + 1, todo.size)
-                val g = BookMeta.findGenre(listOfNotNull(i.title, i.subtitle).joinToString(" "))
+                val g = BookMeta.findGenre(i.title, i.subtitle.orEmpty())
                 if (g != null) {
                     marks.setGenre(i.details!!.key, g)
                     found++
@@ -192,7 +192,7 @@ fun BookDetailsDialog(
                             onClick = {
                                 looking = true
                                 scope.launch {
-                                    found = BookMeta.lookUp(listOf(t.ifBlank { d.fileTitle }, a.ifBlank { d.fileAuthor ?: "" }).filter { it.isNotBlank() }.joinToString(" "))
+                                    found = BookMeta.lookUp(t.ifBlank { d.fileTitle }, a.ifBlank { d.fileAuthor ?: "" })
                                     looking = false
                                 }
                             },

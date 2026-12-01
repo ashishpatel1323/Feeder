@@ -55,4 +55,26 @@ class BookMetaTest {
         assertEquals("Wikipedia", BookMeta.zimSource("wikipedia_en_all_maxi_2025-01.zim"))
         assertNull(BookMeta.zimSource("radarquikdoc_2026-11.zim"))
     }
+
+    @Test
+    fun readsAppleBooksAndTidiesAuthor() {
+        val root =
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"results":[{"trackName":"Belonging","artistName":"SONIA, GANDHI","genres":["Biographies & Memoirs","Books"],"releaseDate":"2025-11-20T08:00:00Z"}]}""",
+            )
+        val f = BookMeta.parseApple(root).single()
+        assertEquals("Belonging", f.title)
+        assertEquals("Sonia Gandhi", f.author)
+        assertEquals("Biography & memoir", f.genre)
+        assertEquals("2025", f.year)
+        assertEquals(listOf("Biographies & Memoirs"), f.subjects)
+    }
+
+    @Test
+    fun ranksByTitleThenAuthor() {
+        assertEquals(1.0, BookMeta.overlap("Never Finished", "Never Finished: Unshackle Your Mind"), 0.001)
+        val good = FoundDetails("Belonging", "Sonia Gandhi", null, emptyList(), null, "x")
+        val other = FoundDetails("Belonging", "Someone Else", null, emptyList(), null, "x")
+        assert(BookMeta.matchScore(good, "Belonging", "Sonia Gandhi") > BookMeta.matchScore(other, "Belonging", "Sonia Gandhi"))
+    }
 }

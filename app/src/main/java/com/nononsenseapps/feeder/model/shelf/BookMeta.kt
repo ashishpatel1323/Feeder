@@ -147,7 +147,7 @@ object BookMeta {
             "Technology" to listOf("computer", "software", "programming", "artificial intelligence", "technology", "engineering", "internet", "data", "machine learning", "information systems"),
             "Science" to listOf("science", "physics", "biology", "chemistry", "mathematics", "astronomy", "evolution", "nature"),
             "History" to listOf("history", "war", "ancient", "civilization", "historical"),
-            "Biography & memoir" to listOf("biography", "autobiography", "memoir"),
+            "Biography & memoir" to listOf("biography", "biographies", "autobiography", "memoir"),
             "Philosophy & religion" to listOf("philosophy", "religion", "spiritual", "buddhism", "christianity", "meditation", "ethics", "stoic", "stoicism", "theology"),
             "Arts & design" to listOf("art", "design", "music", "photography", "architecture", "film", "crafts"),
             "Children" to listOf("juvenile", "children"),
@@ -249,23 +249,112 @@ object BookMeta {
             FoundDetails(info["title"].str(), info["authors"].strs().firstOrNull(), foldGenre(subjects), subjects, info["publishedDate"].str()?.take(4), "Google Books")
         }
 
-    /** Details for [query] (title and author) from Open Library and Google Books; ones with a genre first. */
-    suspend fun lookUp(query: String): List<FoundDetails> =
-        withContext(Dispatchers.IO) {
-            val q = Uri.encode(query.trim())
-            if (q.isEmpty()) return@withContext emptyList()
-            val found =
-                coroutineScope {
-                    listOf(
-                        "https://openlibrary.org/search.json?q=$q&fields=title,author_name,subject,first_publish_year&limit=5" to ::parseOpenLibrary,
-                        "https://www.googleapis.com/books/v1/volumes?q=$q&maxResults=5&printType=books" to ::parseGoogleBooks,
-                    ).map { (url, parse) -> async { runCatching { parse(get(url)) }.getOrDefault(emptyList()) } }.awaitAll()
-                }
-            // Take turns between sources so both show near the top
-            val out = (0 until 5).flatMap { n -> found.mapNotNull { it.getOrNull(n) } }
-            val good = out.filter { it.genre != null && it.genre != "Other" }
-            good + (out - good.toSet())
+    fun parseApple(root: JsonElement): List<FoundDetails> =
+        ((root as? JsonObject)?.get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { r ->
+            // "Books" and "eBooks" say nothing about the book
+            val subjects = (r["genres"].strs() + listOfNotNull(r["primaryGenreName"].str())).filterNot { BOOKS_WORD.matches(it) }
+            val who = r["artistName"].str()
+            FoundDetails(r["trackName"].str() ?: r["collectionName"].str(), who?.let(::tidyAuthor), foldGenre(subjects), subjects.take(6), r["releaseDate"].str()?.take(4), "Apple Books")
         }
 
-    suspend fun findGenre(query: String): String? = runCatching { lookUp(query).firstOrNull()?.genre }.getOrNull()
+    private val BOOKS_WORD = Regex("^(e?books|audiobooks)$", RegexOption.IGNORE_CASE)
+
+    /** Apple sometimes writes authors "SONIA, GANDHI": that becomes "Sonia Gandhi". */
+    fun tidyAuthor(who: String): String =
+        if (Regex("^[A-Z\\s,.'-]+$").matches(who)) {
+            who.lowercase().replace(Regex(",\\s*"), " ").split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        } else {
+            who
+        }
+
+    private fun words(s: String?): List<String> =
+        java.text.Normalizer
+            .normalize(s.orEmpty().lowercase(), java.text.Normalizer.Form.NFKD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .split(' ')
+            .filter { it.length > 1 }
+
+    /** How much of [want] is in [got], 0–1: the share of its words found there. */
+    fun overlap(
+        want: String?,
+        got: String?,
+    ): Double {
+        val w = words(want)
+        if (w.isEmpty()) return 0.0
+        val g = words(got).toSet()
+        return w.count { it in g }.toDouble() / w.size
+    }
+
+    /** How well [f] matches the book: title counts most, then author, then having a genre. */
+    fun matchScore(
+        f: FoundDetails,
+        title: String,
+        author: String,
+    ): Double = overlap(title, f.title) * 2 + (if (author.isNotBlank()) overlap(author, f.author) else 0.0) + (if (f.genre != null && f.genre != "Other") 0.25 else 0.0)
+
+    private suspend fun fromSources(sources: List<Pair<String, (JsonElement) -> List<FoundDetails>>>): List<FoundDetails> =
+        coroutineScope {
+            // A source that is down or out of quota (Google Books often is) just adds nothing
+            sources.map { (url, parse) -> async { runCatching { parse(get(url)) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+        }
+
+    /**
+     * Details for a book from Apple Books, Open Library and Google Books, best match first. Asks for
+     * title and author together first; when nothing fits, asks for the title alone and keeps what
+     * has the author, then for the author alone and keeps what has the title. Same as the web app.
+     */
+    suspend fun lookUp(
+        title: String,
+        author: String = "",
+    ): List<FoundDetails> =
+        withContext(Dispatchers.IO) {
+            val t = title.trim()
+            val a = author.trim()
+            if (t.isEmpty() && a.isEmpty()) return@withContext emptyList()
+            val e = { s: String -> Uri.encode(s) }
+
+            fun ask(
+                term: String,
+                olQuery: String,
+                gQuery: String,
+            ): List<Pair<String, (JsonElement) -> List<FoundDetails>>> =
+                listOf(
+                    "https://itunes.apple.com/search?term=${e(term)}&media=ebook&limit=8" to ::parseApple,
+                    "https://itunes.apple.com/search?term=${e(term)}&media=audiobook&limit=5" to ::parseApple,
+                    "https://openlibrary.org/search.json?$olQuery&fields=title,author_name,subject,first_publish_year&limit=8" to ::parseOpenLibrary,
+                    "https://www.googleapis.com/books/v1/volumes?q=${e(gQuery)}&maxResults=8&printType=books" to ::parseGoogleBooks,
+                )
+            val both = listOf(t, a).filter { it.isNotEmpty() }.joinToString(" ")
+            val tries =
+                buildList<Pair<List<Pair<String, (JsonElement) -> List<FoundDetails>>>, (FoundDetails) -> Boolean>> {
+                    add(
+                        ask(both, "q=${e(both)}", listOf(if (t.isNotEmpty()) "intitle:$t" else "", if (a.isNotEmpty()) "inauthor:$a" else "").filter { it.isNotEmpty() }.joinToString(" ")) to
+                            { f -> t.isEmpty() || overlap(t, f.title) >= 0.5 },
+                    )
+                    if (t.isNotEmpty() && a.isNotEmpty()) {
+                        add(ask(t, "title=${e(t)}", "intitle:$t") to { f -> overlap(t, f.title) >= 0.5 && overlap(a, f.author) > 0 })
+                        add(ask(a, "author=${e(a)}", "inauthor:$a") to { f -> overlap(t, f.title) >= 0.5 })
+                    }
+                }
+            for ((sources, keep) in tries) {
+                val hits = fromSources(sources).filter(keep)
+                if (hits.isEmpty()) continue
+                return@withContext hits
+                    .sortedByDescending { matchScore(it, t, a) }
+                    .distinctBy { "${words(it.title).joinToString(" ")}|${words(it.author).joinToString(" ")}|${it.genre}" }
+                    .take(8)
+            }
+            emptyList()
+        }
+
+    /** The genre of the best match, for the "Find genres online" button. */
+    suspend fun findGenre(
+        title: String,
+        author: String = "",
+    ): String? =
+        runCatching {
+            val found = lookUp(title, author)
+            found.firstOrNull { it.genre != null && it.genre != "Other" }?.genre ?: found.firstOrNull()?.genre
+        }.getOrNull()
 }
