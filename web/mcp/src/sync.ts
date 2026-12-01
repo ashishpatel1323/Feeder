@@ -189,6 +189,10 @@ export function applyRecord(db: Db, p: Payload, ts: number, result?: PullResult)
     case 'layout':
       if (isObj(v)) setKv(db, 'layout', v)
       return
+    case 'plorder':
+      // The order playlists were dragged into on a device (newest wins)
+      if (isObj(v) && Array.isArray(v.ids)) setKv(db, 'playlistOrder', v.ids.filter((x: unknown) => typeof x === 'string'))
+      return
     case 'brief':
       // A playlist's Morning brief (brief.ts), from any device or from save_morning_brief
       applyBrief(db, p.key, v, ts)

@@ -65,6 +65,8 @@ const val SYNC2_SERVER = "https://feeder-web-snowy.vercel.app"
  *   layout  "main"              feed/folder order (web only; kept, not used here)
  *   video   feedUrl \n guid     { t, d }: where a video or podcast episode was left, in seconds
  *   playlist (key: playlist id) [SyncedPlaylist], or {"deleted": true} after deleting it
+ *   plorder "main"               { ids }: the order playlists were dragged into (newest wins;
+ *     playlists not named go after)
  *   highlight (key: highlight id) [highlightValue], or {"deleted": true} after deleting it
  *   bookpos (key: ebook id)       { cfi, f }: where an ebook was left (newest wins)
  *   audiopos (key: audiobook id) { i, h, ms, f }: where an audiobook was left (newest wins):
@@ -510,6 +512,16 @@ class Sync2Client(
         // Playlists: new, edited (newest edit wins) and deleted ones
         out += collectPlaylists(now)
 
+        // The order playlists were dragged into (newest wins)
+        val (orderIds, orderTs) = playlistStore.order()
+        if (orderTs > 0) {
+            val orderValue = mapOf("ids" to orderIds)
+            val ko = dao.getKnown(knownKey(PLAYLIST_ORDER, PLAYLIST_ORDER_KEY))
+            if (ko == null || parse(ko.v) != parse(canonical(orderValue))) {
+                out += Pending(PLAYLIST_ORDER, PLAYLIST_ORDER_KEY, orderValue, maxOf(orderTs, (ko?.ts ?: 0) + 1))
+            }
+        }
+
         // Highlights: new, recolored or noted (newest edit wins) and deleted ones
         val knownHl = dao.getKnownWithPrefix("highlight\n").associateBy { it.k.removePrefix("highlight\n") }
         val highlights = highlightStore.highlights.value
@@ -791,6 +803,13 @@ class Sync2Client(
                     }
                 }
 
+                PLAYLIST_ORDER -> {
+                    if (key == PLAYLIST_ORDER_KEY && v is Map<*, *>) {
+                        val ids = (v["ids"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        playlistStore.applyOrderFromSync(ids, ts)
+                    }
+                }
+
                 "highlight" -> {
                     if (isDeleted(v)) {
                         highlightStore.deleteFromSync(key)
@@ -950,6 +969,8 @@ class Sync2Client(
         const val DROPBOX_KEY = "main"
         const val HISTORY = "history"
         const val ABTX = "abtx"
+        const val PLAYLIST_ORDER = "plorder"
+        const val PLAYLIST_ORDER_KEY = "main"
         const val BRIEF = "brief"
         const val RECENT = "recent"
 

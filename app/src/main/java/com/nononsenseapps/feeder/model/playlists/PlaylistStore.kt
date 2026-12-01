@@ -22,7 +22,17 @@ class PlaylistStore(
     private val listSerializer = ListSerializer(Playlist.serializer())
     private val positionsSerializer = MapSerializer(Long.serializer(), ListSerializer(Long.serializer()))
 
-    private val _playlists = MutableStateFlow(load())
+    private val idsSerializer = ListSerializer(String.serializer())
+
+    // The order picked by dragging (playlist ids; ones not named go after) and when it last
+    // changed here or on another device; 0 = never reordered, so sync doesn't send it
+    private var order: List<String> =
+        runCatching { json.decodeFromString(idsSerializer, prefs.getString(PREF_ORDER, null) ?: "[]") }.getOrDefault(emptyList())
+    private var orderTs: Long = prefs.getLong(PREF_ORDER_TS, 0L)
+
+    private val _playlists = MutableStateFlow(orderPlaylists(load(), order))
+
+    /** Every playlist, in the order picked by dragging (Playlists, Home, Add to playlist, the car). */
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
     // Item id to (seconds played, length, when saved in epoch millis; 0 before positions synced)
@@ -151,7 +161,43 @@ class PlaylistStore(
         write(next)
     }
 
-    private fun write(next: List<Playlist>) {
+    /** The picked order and when it changed (0 = never), for sync. */
+    @Synchronized
+    fun order(): Pair<List<String>, Long> = order to orderTs
+
+    /** The person dragged the playlists into this order: kept and sent to the other devices. */
+    @Synchronized
+    fun reorder(ids: List<String>) {
+        if (ids == _playlists.value.map { it.id }) return
+        putOrder(ids, maxOf(System.currentTimeMillis(), orderTs + 1))
+        onChanged?.invoke(false)
+    }
+
+    /** An order picked on another device at [ts]: kept unless this one changed later. */
+    @Synchronized
+    fun applyOrderFromSync(
+        ids: List<String>,
+        ts: Long,
+    ) {
+        if (orderTs > ts) return
+        putOrder(ids, ts)
+    }
+
+    private fun putOrder(
+        ids: List<String>,
+        ts: Long,
+    ) {
+        order = ids
+        orderTs = ts
+        prefs.edit {
+            putString(PREF_ORDER, json.encodeToString(idsSerializer, ids))
+            putLong(PREF_ORDER_TS, ts)
+        }
+        write(_playlists.value)
+    }
+
+    private fun write(unordered: List<Playlist>) {
+        val next = orderPlaylists(unordered, order)
         _playlists.value = next
         prefs.edit {
             putString(PREF_PLAYLISTS, json.encodeToString(listSerializer, next))
@@ -273,6 +319,8 @@ class PlaylistStore(
         private const val PREF_POSITIONS = "playlists_positions"
         private const val PREF_POSITION_DEVICES = "playlists_position_devices"
         private const val PREF_AUDIO_SPEED = "playlists_audio_speed"
+        private const val PREF_ORDER = "playlists_order"
+        private const val PREF_ORDER_TS = "playlists_order_ts"
         private const val MAX_POSITIONS = 500
     }
 }
@@ -285,4 +333,17 @@ internal fun stampChanged(
 ): List<Playlist> {
     val old = before.associate { it.id to it.copy(modifiedAt = 0L) }
     return next.map { if (old[it.id] == it.copy(modifiedAt = 0L)) it else it.copy(modifiedAt = now) }
+}
+
+/**
+ * [list] in the picked order: playlists named in [ids] first, in that order, then the rest (new
+ * ones, or ones from before any reordering) oldest first, so every device lists them the same.
+ * Same as orderPlaylists on the web.
+ */
+internal fun orderPlaylists(
+    list: List<Playlist>,
+    ids: List<String>,
+): List<Playlist> {
+    val at = ids.withIndex().associate { (n, id) -> id to n }
+    return list.sortedWith(compareBy<Playlist> { at[it.id] ?: Int.MAX_VALUE }.thenBy { if (it.id in at) 0L else it.createdAt })
 }

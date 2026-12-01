@@ -6,7 +6,7 @@ import { decryptString, encryptString } from '../crypto'
 import { saveVideoPos } from '../videopos'
 import { deviceId, deviceName, otherDeviceText } from '../device'
 import { deleteHighlight, saveHighlight, updateHighlight } from '../highlights'
-import { deletePlaylist, loadPlaylists, newPlaylist, savePlaylist, seedPlaylists, PLAYLISTS_KEY } from '../playlists'
+import { deletePlaylist, loadPlaylists, newPlaylist, savePlaylist, seedPlaylists, setPlaylistOrder, PLAYLISTS_KEY } from '../playlists'
 import {
   addDeviceLink,
   deriveKeys,
@@ -449,6 +449,35 @@ describe('sync client', () => {
     expect((await other.all()).find((p) => p.k === 'playlist' && p.key === mine.id)?.v).toEqual({ deleted: true })
     expect((await syncNow())?.sent).toBe(0)
     expect(await loadPlaylists()).toEqual([])
+  })
+
+  it('syncs the order playlists were dragged into, newest wins', async () => {
+    await joinSync(CODE, KEY)
+    await seedPlaylists()
+    await syncNow()
+    const other = await otherDevice()
+    // Never reordered: nothing sent
+    expect((await other.all()).some((p) => p.k === 'plorder')).toBe(false)
+
+    await setPlaylistOrder(['starter-short-reads', 'starter-morning-drive', 'starter-new-podcast-episodes'])
+    expect((await loadPlaylists()).map((p) => p.id)).toEqual(['starter-short-reads', 'starter-morning-drive', 'starter-new-podcast-episodes'])
+    expect((await syncNow())?.sent).toBe(1)
+    expect((await other.all()).find((p) => p.k === 'plorder')).toMatchObject({ key: 'main', v: { ids: ['starter-short-reads', 'starter-morning-drive', 'starter-new-podcast-episodes'] } })
+    expect((await syncNow())?.sent).toBe(0)
+
+    // Reordered on another device, which also has a playlist this one hasn't seen yet
+    await other.push({ k: 'plorder', key: 'main', v: { ids: ['pl-phone', 'starter-new-podcast-episodes', 'starter-short-reads', 'starter-morning-drive'] }, ts: Date.now() + 1000 })
+    await syncNow()
+    expect((await loadPlaylists()).map((p) => p.id)).toEqual(['starter-new-podcast-episodes', 'starter-short-reads', 'starter-morning-drive'])
+    expect((await syncNow())?.sent).toBe(0)
+    // A playlist made here and not in the order yet goes last
+    const mine = newPlaylist({ name: 'Gym', smart: false })
+    await savePlaylist(mine)
+    expect((await loadPlaylists()).map((p) => p.id).at(-1)).toBe(mine.id)
+    // An older order from elsewhere doesn't undo the newer one
+    await other.push({ k: 'plorder', key: 'main', v: { ids: ['starter-morning-drive'] }, ts: 5 })
+    await syncNow()
+    expect((await loadPlaylists())[0].id).toBe('starter-new-podcast-episodes')
   })
 
   it('gives starter playlists made before fixed ids their fixed id', async () => {

@@ -303,6 +303,9 @@ class PlaylistsViewModel(
         to: Int,
     ) = store.move(playlistId, itemId, to)
 
+    /** The playlists in the order they were dragged into (synced to the other devices). */
+    fun reorder(ids: List<String>) = store.reorder(ids)
+
     fun newPlaylistDraft(smart: Boolean): Playlist = newPlaylist(if (smart) "New smart playlist" else "New playlist", smart, store.playlists.value)
 
     /** Saves the YouTube videos and podcast episodes in the list that aren't on the phone yet. */

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -76,18 +79,25 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nononsenseapps.feeder.R
@@ -140,7 +151,6 @@ import com.nononsenseapps.feeder.ui.compose.item.rememberItemCommands
 import com.nononsenseapps.feeder.ui.compose.item.rememberItemProgress
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchTopBar
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
-import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.SensibleTopAppBar
 import kotlinx.coroutines.launch
 import org.kodein.di.compose.LocalDI
@@ -285,7 +295,7 @@ fun PlaylistsScreen(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (open == null) {
-                PlaylistIndex(state, queue, onOpen = viewModel::open, onPlay = { viewModel.play(it) })
+                PlaylistIndex(state, queue, onOpen = viewModel::open, onPlay = { viewModel.play(it) }, onReorder = viewModel::reorder)
             } else {
                 PlaylistDetail(open, state, queue, viewModel, onEdit = { editing = open }, onOpenArticle = onOpenArticle, snackbar = snackbar)
             }
@@ -329,47 +339,151 @@ fun PlaylistsScreen(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = FeederTokens.Space.lg, top = FeederTokens.Space.lg, bottom = FeederTokens.Space.sm),
-    )
-}
-
-@Composable
 private fun PlaylistIndex(
     state: PlaylistsViewState,
     queue: QueueState,
     onOpen: (String) -> Unit,
     onPlay: (Playlist) -> Unit,
+    onReorder: (List<String>) -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
+    // While dragging: the order shown, saved when the drag ends
+    var dragOrder by remember { mutableStateOf<List<String>?>(null) }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val listState = rememberLazyListState()
+    val byId = remember(state.playlists) { state.playlists.associateBy { it.id } }
+    val stored = remember(state.playlists) { state.playlists.map { it.id } }
+    val order = dragOrder?.let { d -> d.filter { it in byId } + stored.filter { it !in d } } ?: stored
+    // Read at drag time: the gesture handler outlives the composition that started it
+    val currentOrder by rememberUpdatedState(order)
+    // The saved order arrived (from this drag or another device): show it instead of the drag copy
+    LaunchedEffect(stored) { if (dragging == null) dragOrder = null }
+    LaunchedEffect(dragging) { if (dragging == null && dragOrder == stored) dragOrder = null }
+    val moveUp = stringResource(R.string.bottom_bar_move_up)
+    val moveDown = stringResource(R.string.bottom_bar_move_down)
+
+    fun move(
+        id: String,
+        by: Int,
+    ): List<String> {
+        val now = currentOrder
+        val i = now.indexOf(id)
+        val j = (i + by).coerceIn(0, now.lastIndex)
+        if (i < 0 || i == j) return now
+        return now.toMutableList().apply { add(j, removeAt(i)) }
+    }
+
+    fun commit(next: List<String>) {
+        dragOrder = next
+        if (next != stored) onReorder(next)
+    }
+
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "intro") {
             Text(
-                stringResource(R.string.playlists_intro),
+                stringResource(if (order.size > 1) R.string.playlists_intro_reorder else R.string.playlists_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            SectionLabel(stringResource(R.string.playlists_smart_section))
         }
-        val smart = state.playlists.filter { it.smart }
-        smart.forEach { pl -> item(key = pl.id) { PlaylistRow(pl, state, queue, onOpen, onPlay) } }
-        item { SectionLabel(stringResource(R.string.playlists_manual_section)) }
-        val manual = state.playlists.filter { !it.smart }
-        if (manual.isEmpty()) {
-            item {
+        if (order.isEmpty()) {
+            item(key = "empty") {
                 Text(
-                    stringResource(R.string.playlists_manual_empty),
+                    stringResource(R.string.playlists_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(16.dp),
                 )
             }
         }
-        manual.forEach { pl -> item(key = pl.id) { PlaylistRow(pl, state, queue, onOpen, onPlay) } }
+        itemsIndexed(order, key = { _, id -> id }) { index, id ->
+            val pl = byId[id] ?: return@itemsIndexed
+            val isDragged = dragging == id
+            val handle: @Composable () -> Unit = {
+                Icon(
+                    Icons.Default.DragHandle,
+                    contentDescription = stringResource(R.string.bottom_bar_reorder),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .size(36.dp)
+                            .padding(6.dp)
+                            .pointerInput(id) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragging = id
+                                        dragOrder = currentOrder
+                                        dragOffset = 0f
+                                    },
+                                    onDragEnd = {
+                                        dragging = null
+                                        dragOffset = 0f
+                                        dragOrder?.let { commit(it) }
+                                    },
+                                    onDragCancel = {
+                                        dragging = null
+                                        dragOffset = 0f
+                                        dragOrder?.let { commit(it) }
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount.y
+                                        val height =
+                                            listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == id }
+                                                ?.size
+                                                ?.toFloat() ?: return@detectDragGestures
+                                        if (dragOffset > height / 2) {
+                                            val next = move(id, 1)
+                                            if (next != currentOrder) {
+                                                dragOrder = next
+                                                dragOffset -= height
+                                            }
+                                        } else if (dragOffset < -height / 2) {
+                                            val next = move(id, -1)
+                                            if (next != currentOrder) {
+                                                dragOrder = next
+                                                dragOffset += height
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                )
+            }
+            Surface(
+                color = if (isDragged) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                shadowElevation = if (isDragged) 4.dp else 0.dp,
+                modifier =
+                    Modifier
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer { translationY = if (isDragged) dragOffset else 0f }
+                        .semantics {
+                            customActions =
+                                listOfNotNull(
+                                    if (index > 0) {
+                                        CustomAccessibilityAction(moveUp) {
+                                            commit(move(id, -1))
+                                            true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    if (index < order.lastIndex) {
+                                        CustomAccessibilityAction(moveDown) {
+                                            commit(move(id, 1))
+                                            true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                        },
+            ) {
+                PlaylistRow(pl, state, queue, onOpen, onPlay, leading = if (order.size > 1) handle else null)
+            }
+        }
     }
 }
 
@@ -380,6 +494,7 @@ private fun PlaylistRow(
     queue: QueueState,
     onOpen: (String) -> Unit,
     onPlay: (Playlist) -> Unit,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val items = remember(pl, state) { pl.items(state.candidates, state.ctx, state.byId) }
     val total = remember(items, state.ctx) { items.totalSeconds(state.ctx).first }
@@ -390,8 +505,9 @@ private fun PlaylistRow(
             Modifier
                 .fillMaxWidth()
                 .clickable { onOpen(pl.id) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = if (leading != null) 4.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
     ) {
+        if (leading != null) leading()
         PlaylistTile(pl.icon, pl.color, 48, images = remember(items) { items.playlistArt() })
         Column(Modifier.weight(1f)) {
             Text(pl.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

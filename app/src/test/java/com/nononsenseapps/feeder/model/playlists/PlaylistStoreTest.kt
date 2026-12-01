@@ -49,6 +49,41 @@ class PlaylistStoreTest {
         store.save(playlist("pl-new"))
         assertEquals("not json", prefs.getString("playlists_json_unreadable", null))
     }
+
+    @Test
+    fun reorderingIsKeptAcrossRestartsAndNewPlaylistsGoLast() {
+        val prefs = MemoryPrefs()
+        PlaylistStore(prefs).apply {
+            replaceFromSync { listOf(playlist("a"), playlist("b"), playlist("c")) }
+            var told = 0
+            onChanged = { told++ }
+            reorder(listOf("c", "a", "b"))
+            assertEquals(listOf("c", "a", "b"), playlists.value.map { it.id })
+            assertEquals(1, told)
+            assertTrue(order().second > 0)
+            save(playlist("d"))
+            assertEquals(listOf("c", "a", "b", "d"), playlists.value.map { it.id })
+        }
+        assertEquals(listOf("c", "a", "b", "d"), PlaylistStore(prefs).playlists.value.map { it.id })
+    }
+
+    @Test
+    fun anOrderFromAnotherDeviceWinsOnlyWhenNewer() {
+        val store = PlaylistStore(MemoryPrefs())
+        store.replaceFromSync { listOf(playlist("a"), playlist("b"), playlist("c")) }
+        assertEquals(0L, store.order().second)
+        store.applyOrderFromSync(listOf("phone-only", "b", "c", "a"), 100L)
+        assertEquals(listOf("b", "c", "a"), store.playlists.value.map { it.id })
+        store.applyOrderFromSync(listOf("a"), 50L)
+        assertEquals(listOf("b", "c", "a"), store.playlists.value.map { it.id })
+    }
+
+    @Test
+    fun orderPlaylistsPutsNamedOnesFirst() {
+        val ls = listOf("a", "b", "c", "d").map { playlist(it) }
+        assertEquals(listOf("a", "b", "c", "d"), orderPlaylists(ls, emptyList()).map { it.id })
+        assertEquals(listOf("c", "a", "b", "d"), orderPlaylists(ls, listOf("c", "a")).map { it.id })
+    }
 }
 
 /** SharedPreferences in memory, for tests. */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { feedDisplayTitle, sortFolders, type Feed, type Item } from '../lib/db'
@@ -14,7 +14,10 @@ import {
   loadPlaylists,
   seedPlaylists,
   matchesRules,
+  moveId,
   moveItem,
+  orderPlaylists,
+  setPlaylistOrder,
   newPlaylist,
   PLAY_STATUS_LABELS,
   PLAY_STATUSES,
@@ -228,12 +231,76 @@ function PlaylistIndex(p: {
   onBack: () => void
 }) {
   const q = useQueue()
+  // While dragging: the order shown, saved when the drag ends
+  const [order, setOrder] = useState<string[] | null>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const drag = useRef<{ id: string; y: number; rowH: number; from: number; ids: string[] } | null>(null)
+  const lists = order ? orderPlaylists(p.lists, order) : p.lists
+  const ids = lists.map((l) => l.id)
+  // The saved order arrived (from this drag or another device): show it instead of the drag copy
+  const storedKey = p.lists.map((l) => l.id).join('\n')
+  useEffect(() => {
+    if (!drag.current) setOrder(null)
+  }, [storedKey])
+
+  const commit = (next: string[]) => {
+    setOrder(next)
+    if (next.join('\n') !== storedKey) void setPlaylistOrder(next)
+  }
+  const onGripDown = (e: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+    if (e.button !== 0) return
+    const row = e.currentTarget.closest('li')
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { id, y: e.clientY, rowH: row?.getBoundingClientRect().height || 64, from: ids.indexOf(id), ids }
+    setDragging(id)
+  }
+  const onGripMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = drag.current
+    if (!d) return
+    const to = Math.max(0, Math.min(d.ids.length - 1, d.from + Math.round((e.clientY - d.y) / d.rowH)))
+    const next = moveId(d.ids, d.id, to)
+    if (next.join('\n') !== ids.join('\n')) setOrder(next)
+  }
+  const onGripUp = () => {
+    const d = drag.current
+    drag.current = null
+    setDragging(null)
+    if (d) commit(ids)
+  }
+  // A drag that changed nothing leaves no copy behind
+  useEffect(() => {
+    if (!dragging && order && order.join('\n') === storedKey) setOrder(null)
+  }, [dragging, order, storedKey])
+  const onGripKey = (e: ReactKeyboardEvent, id: string) => {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+    if (!by) return
+    e.preventDefault()
+    const at = ids.indexOf(id)
+    if (at + by < 0 || at + by >= ids.length) return
+    commit(moveId(ids, id, at + by))
+  }
+
   const row = (pl: Playlist) => {
     const its = playlistItems(pl, p.items, p.ctx, p.byId)
     const t = totalSeconds(its, p.ctx)
     const playingThis = q.playlistId === pl.id && q.kind
     return (
-      <li key={pl.id} className="pl-row">
+      <li key={pl.id} className={`pl-row${dragging === pl.id ? ' dragging' : ''}`}>
+        {lists.length > 1 ? (
+          <button
+            type="button"
+            className="pl-grip"
+            aria-label={`Move ${pl.name}`}
+            title="Drag to reorder (or use the arrow keys)"
+            onPointerDown={(e) => onGripDown(e, pl.id)}
+            onPointerMove={onGripMove}
+            onPointerUp={onGripUp}
+            onPointerCancel={onGripUp}
+            onKeyDown={(e) => onGripKey(e, pl.id)}
+          >
+            <Icon name="dragHandle" size={20} />
+          </button>
+        ) : null}
         <button className="pl-row-main" onClick={() => p.onOpen(pl.id)}>
           <Tile pl={pl} art={playlistArt(its, p.ctx.feeds)} />
           <span className="pl-row-text">
@@ -252,8 +319,6 @@ function PlaylistIndex(p: {
       </li>
     )
   }
-  const smart = p.lists.filter((l) => l.smart)
-  const manual = p.lists.filter((l) => !l.smart)
   return (
     <>
       <div className="mf-head">
@@ -272,14 +337,14 @@ function PlaylistIndex(p: {
           <span>New playlist</span>
         </button>
       </div>
-      <h2 className="pl-section">Smart playlists · fill themselves from rules</h2>
-      {smart.length ? <ul className="pl-list">{smart.map(row)}</ul> : <p className="mf-note">No smart playlists. Make one to collect, say, every unread episode under 40 minutes.</p>}
-      <h2 className="pl-section">My playlists · you add and order</h2>
-      {manual.length ? (
-        <ul className="pl-list">{manual.map(row)}</ul>
+      {lists.length ? (
+        <>
+          {lists.length > 1 ? <p className="pl-order-hint">Drag the handle to reorder. Home, the sidebar, Add to playlist and the car follow this order on every device.</p> : null}
+          <ul className="pl-list">{lists.map(row)}</ul>
+        </>
       ) : (
         <p className="mf-note">
-          None yet. Use the <b>Playlist</b> button on any article, episode or video to start one.
+          None yet. Make a smart playlist to collect, say, every unread episode under 40 minutes, or use the <b>Playlist</b> button on any article, episode or video.
         </p>
       )}
     </>
