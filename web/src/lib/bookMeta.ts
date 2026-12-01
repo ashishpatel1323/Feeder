@@ -154,11 +154,16 @@ export const GROUP_LABEL: Record<GroupBy, string> = {
   none: 'None (A–Z)',
 }
 
+/** A ZIM's genre is called its category (Work docs, Reference…): free words, no online lookup. */
+export function groupLabel(tab: string, g: GroupBy): string {
+  return tab === 'zim' && g === 'genre' ? 'Category' : GROUP_LABEL[g]
+}
+
 /** What each Books tab can group by; the first is the default. */
 export const GROUPS_FOR: Record<string, GroupBy[]> = {
   ebooks: ['status', 'genre', 'author', 'series', 'added', 'none'],
   audiobooks: ['status', 'genre', 'author', 'series', 'narrator', 'added', 'none'],
-  zim: ['status', 'source', 'added', 'none'],
+  zim: ['status', 'genre', 'source', 'added', 'none'],
   player: ['folder', 'kind', 'genre', 'author', 'added', 'none'],
 }
 

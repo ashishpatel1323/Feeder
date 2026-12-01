@@ -87,6 +87,14 @@ class ShelfMarks private constructor(
     val statuses: StateFlow<Map<String, PickedStatus>> = _statuses.asStateFlow()
     private val _covers = MutableStateFlow(load("c:", PickedCover.serializer()))
     val covers: StateFlow<Map<String, PickedCover>> = _covers.asStateFlow()
+    private val _details = MutableStateFlow(load("d:", PickedDetails.serializer()))
+
+    /** Book details set by hand ([BookMeta]), by [ShelfStatusRules.key]; "media:<id>" for Player files */
+    val details: StateFlow<Map<String, PickedDetails>> = _details.asStateFlow()
+    private val _groups = MutableStateFlow(load("g:", PickedGroup.serializer()))
+
+    /** What each Books tab groups by, by tab ("ebooks", "audiobooks", "zim", "player") */
+    val groups: StateFlow<Map<String, PickedGroup>> = _groups.asStateFlow()
 
     /** Told after a change made here (not after one from sync). */
     @Volatile
@@ -150,6 +158,73 @@ class ShelfMarks private constructor(
         if (local != null && local.ts >= ts) return
         putCover(key, PickedCover(url, ts))
         if (local?.url != url) onRemoteCover?.invoke(key, url)
+    }
+
+    /** Puts [d] on the book [key] on every device; all fields empty = back to what the file says. */
+    @Synchronized
+    fun setDetails(
+        key: String,
+        d: PickedDetails,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val ts = maxOf(now, (_details.value[key]?.ts ?: 0) + 1)
+        putDetails(key, d.cleaned().copy(ts = ts))
+        onChanged?.invoke()
+    }
+
+    /** Only the genre of [key], keeping the rest (the "Find genres online" button). */
+    fun setGenre(
+        key: String,
+        genre: String,
+    ) = setDetails(key, (_details.value[key] ?: PickedDetails()).copy(g = genre))
+
+    @Synchronized
+    fun applyRemoteDetails(
+        key: String,
+        d: PickedDetails,
+    ) {
+        val local = _details.value[key]
+        if (local != null && local.ts >= d.ts) return
+        putDetails(key, d)
+    }
+
+    @Synchronized
+    fun setGroup(
+        tab: String,
+        g: GroupBy,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val ts = maxOf(now, (_groups.value[tab]?.ts ?: 0) + 1)
+        putGroup(tab, PickedGroup(g.code, ts))
+        onChanged?.invoke()
+    }
+
+    @Synchronized
+    fun applyRemoteGroup(
+        tab: String,
+        g: String,
+        ts: Long,
+    ) {
+        if (BookMeta.GROUPS_FOR[tab]?.any { it.code == g } != true) return
+        val local = _groups.value[tab]
+        if (local != null && local.ts >= ts) return
+        putGroup(tab, PickedGroup(g, ts))
+    }
+
+    private fun putDetails(
+        key: String,
+        v: PickedDetails,
+    ) {
+        _details.value = _details.value + (key to v)
+        prefs.edit { putString("d:$key", json.encodeToString(PickedDetails.serializer(), v)) }
+    }
+
+    private fun putGroup(
+        tab: String,
+        v: PickedGroup,
+    ) {
+        _groups.value = _groups.value + (tab to v)
+        prefs.edit { putString("g:$tab", json.encodeToString(PickedGroup.serializer(), v)) }
     }
 
     private fun putStatus(

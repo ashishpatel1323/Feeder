@@ -68,6 +68,7 @@ fun rememberSharedShelf(
         if (books != null) catalog.publish(kind, books, complete, device.id, name)
     }
     val rows by catalog.rows.collectAsState()
+    val details = rememberDetails()
     if (books == null) return emptyList()
     val here = books.mapTo(HashSet()) { it.id }
     val problemText = problem.text()
@@ -106,6 +107,6 @@ fun rememberSharedShelf(
                     }
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             },
-        )
+        ).withDetails(details["$kind:${b.id}"])
     }
 }

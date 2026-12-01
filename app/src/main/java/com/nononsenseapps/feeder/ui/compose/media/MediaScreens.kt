@@ -1,5 +1,10 @@
 package com.nononsenseapps.feeder.ui.compose.media
 
+import com.nononsenseapps.feeder.model.shelf.BookMeta
+import com.nononsenseapps.feeder.model.shelf.GroupBy
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberShelfDetailsState
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -324,6 +329,10 @@ fun MediaScreen(
     val link by dropbox.link.collectAsState()
     val s by player.state.collectAsState()
     val prefs = rememberShelfPrefs("player", defaultCards = false)
+    val fileDetails = rememberDetails()
+    val shelfDetails = rememberShelfDetailsState()
+    // Grouped some other way than by folder: every file under this folder, in groups
+    val grouped = prefs.groupBy != GroupBy.FOLDER
     var deleting by remember { mutableStateOf<MediaFile?>(null) }
     var menu by remember { mutableStateOf(false) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> library.addFiles(uris) }
@@ -378,11 +387,11 @@ fun MediaScreen(
     // A search looks through every folder
     val files =
         if (query.isEmpty()) {
-            folderFiles
+            if (grouped) MediaRules.filesUnder(all, folder) else folderFiles
         } else {
             all.filter { it.name.contains(query, ignoreCase = true) || it.folder.contains(query, ignoreCase = true) }.sortedBy { it.name.lowercase() }
         }
-    val folders = if (query.isEmpty()) allFolders else allFolders.filter { it.name.contains(query, ignoreCase = true) }
+    val folders = if (grouped) emptyList() else if (query.isEmpty()) allFolders else allFolders.filter { it.name.contains(query, ignoreCase = true) }
     val under = remember(all, folder) { MediaRules.filesUnder(all, folder) }
     val thumbs = rememberMediaThumbs(files, library.version.collectAsState().value)
     val downloadingText = stringResource(R.string.shelf_downloading)
@@ -407,7 +416,10 @@ fun MediaScreen(
             ShelfItem(
                 key = m.id,
                 title = m.title,
-                subtitle = if (query.isNotEmpty()) m.folder.replace("/", " › ") else null,
+                subtitle = if (query.isNotEmpty() || grouped) m.folder.replace("/", " › ").ifBlank { null } else null,
+                kindLabel = if (m.isVideo) "Video" else "Audio",
+                addedAt = m.addedAt,
+                details = ShelfDetails(BookMeta.MEDIA, "${BookMeta.MEDIA}:${m.id}", m.title),
                 detail =
                     listOf(
                         progressText(m, p, thisDeviceId),
@@ -431,7 +443,7 @@ fun MediaScreen(
                     },
                 onOpen = { onOpenFile(m.id) },
                 actions = actionsFor(m),
-            )
+            ).withDetails(fileDetails["${BookMeta.MEDIA}:${m.id}"])
         }
 
     val title = if (folder.isEmpty()) stringResource(R.string.media_player) else folder.substringAfterLast('/')
@@ -546,6 +558,11 @@ fun MediaScreen(
                     }
                 }
             }
+            if (items.isNotEmpty() || folders.isNotEmpty()) {
+                item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
+                    ShelfControls(prefs, items, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), showLayout = false)
+                }
+            }
             items(folders, key = { "folder:${it.path}" }, span = { GridItemSpan(maxLineSpan) }) { f ->
                 ListItem(
                     headlineContent = { Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -561,10 +578,7 @@ fun MediaScreen(
                 )
             }
             if (items.isNotEmpty()) {
-                item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
-                    ShelfControls(prefs, items, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), showLayout = false)
-                }
-                shelf(items, prefs, emptyPhoneText, streams = true)
+                shelf(items, prefs, emptyPhoneText, streams = true, details = shelfDetails)
             }
         }
     }

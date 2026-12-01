@@ -102,6 +102,8 @@ import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.model.shelf.BookStatus
 import com.nononsenseapps.feeder.model.shelf.CoverBitmaps
 import com.nononsenseapps.feeder.model.shelf.ShelfMarks
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.model.shelf.ShelfStatusRules
 import com.nononsenseapps.feeder.model.shelf.loadCovers
 import com.nononsenseapps.feeder.sync2.SyncNudge
@@ -250,6 +252,7 @@ fun AudiobooksScreen(
     val problem by library.dropboxProblem.collectAsState()
     val listed by library.listed.collectAsState()
     val prefs = rememberShelfPrefs("audiobooks", defaultCards = true)
+    val bookDetails = rememberDetails()
     var deleting by remember { mutableStateOf<Audiobook?>(null) }
     val marks: ShelfMarks by di.instance()
     val picked by marks.statuses.collectAsState()
@@ -312,6 +315,8 @@ fun AudiobooksScreen(
                 status = status,
                 sortAt = if (status == BookStatus.NEW) b.addedAt else maxOf(activity, picked[markKey]?.ts ?: 0),
                 onStatus = { marks.setStatus(markKey, it) },
+                addedAt = b.addedAt,
+                details = ShelfDetails(ShelfStatusRules.AUDIOBOOK, markKey, b.title, b.author.ifBlank { null }) { coverFor = b },
                 key = b.id,
                 title = b.title,
                 subtitle = b.author,
@@ -350,7 +355,7 @@ fun AudiobooksScreen(
                     ) { if (isPlaying) player.pause() else player.open(b.id) },
                 onOpen = { onOpenBook(b.id) },
                 actions = actions,
-            )
+            ).withDetails(bookDetails[markKey])
         }
 
     val shelfBooks =

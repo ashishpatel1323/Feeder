@@ -12,7 +12,7 @@ export type DetailsKind = 'ebook' | 'audiobook' | 'zim' | 'media'
 const FIELDS: Record<DetailsKind, (keyof BookDetails)[]> = {
   ebook: ['t', 'a', 'g', 'se', 'sn'],
   audiobook: ['t', 'a', 'nr', 'g', 'se', 'sn'],
-  zim: ['t', 'src'],
+  zim: ['t', 'g', 'src'],
   media: ['t', 'a', 'g'],
 }
 const LABEL: Record<keyof BookDetails, string> = {
@@ -33,7 +33,10 @@ const LABEL: Record<keyof BookDetails, string> = {
 export function BookDetailsSheet({ item, onClose, toast }: { item: ShelfItem; onClose: () => void; toast: (m: string) => void }) {
   const d = item.details!
   const saved = useLiveQuery(async () => (await db.bookMeta.get(d.key)) ?? null, [d.key])
-  const usedGenres = useLiveQuery(async () => [...new Set((await db.bookMeta.toArray()).map((r) => r.g).filter((g): g is string => !!g))], []) ?? []
+  const zim = d.kind === 'zim'
+  // A ZIM's genre is its category: your own words, offered again from the other ZIMs
+  const usedGenres =
+    useLiveQuery(async () => [...new Set((await db.bookMeta.toArray()).filter((r) => r.key.startsWith('zim:') === zim).map((r) => r.g).filter((g): g is string => !!g))], [zim]) ?? []
   const [form, setForm] = useState<BookDetails | null>(null)
   const [found, setFound] = useState<FoundDetails[] | null>(null)
   const [looking, setLooking] = useState(false)
@@ -41,9 +44,9 @@ export function BookDetailsSheet({ item, onClose, toast }: { item: ShelfItem; on
     if (form === null && saved !== undefined) setForm(saved ? { ...saved } : {})
   }, [saved, form])
   const fields = FIELDS[d.kind]
-  const placeholder = (f: keyof BookDetails) => (f === 't' ? d.fileTitle : f === 'a' ? d.fileAuthor || '' : f === 'g' ? 'Self-help, Fiction…' : f === 'sn' ? '1' : '')
+  const placeholder = (f: keyof BookDetails) => (f === 't' ? d.fileTitle : f === 'a' ? d.fileAuthor || '' : f === 'g' ? (zim ? 'Work docs, Reference…' : 'Self-help, Fiction…') : f === 'sn' ? '1' : '')
   const set = (f: keyof BookDetails, v: string) => setForm((x) => ({ ...(x ?? {}), [f]: v }))
-  const genres = [...new Set([...GENRES, ...usedGenres])]
+  const genres = zim ? usedGenres : [...new Set([...GENRES, ...usedGenres])]
 
   const lookUp = async () => {
     setLooking(true)
@@ -88,7 +91,7 @@ export function BookDetailsSheet({ item, onClose, toast }: { item: ShelfItem; on
             f === 'sn' ? null : (
               <Fragment key={f}>
                 <label className={`details-field${f === 'se' ? ' details-series' : ''}`}>
-                  <span>{LABEL[f]}</span>
+                  <span>{zim && f === 'g' ? 'Category' : LABEL[f]}</span>
                   {f === 'se' ? (
                     <span className="details-row">
                       <input value={form.se ?? ''} placeholder="Not in a series" onChange={(e) => set('se', e.target.value)} />
@@ -100,7 +103,7 @@ export function BookDetailsSheet({ item, onClose, toast }: { item: ShelfItem; on
                 </label>
                 {f === 'g' ? (
                   <div className="details-genres" role="group" aria-label="Pick a genre">
-                    {GENRES.filter((g) => g !== 'Other').map((g) => (
+                    {(zim ? usedGenres : GENRES.filter((g) => g !== 'Other')).map((g) => (
                       <button key={g} type="button" className={`chip${form.g === g ? ' on' : ''}`} aria-pressed={form.g === g} onClick={() => set('g', form.g === g ? '' : g)}>
                         {g}
                       </button>

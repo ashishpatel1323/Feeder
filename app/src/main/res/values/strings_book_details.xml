@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Books: Group by and Edit details (shelf/BookDetailsSheet.kt, Shelf.kt) -->
+<resources>
+    <string name="shelf_edit_details">Edit details</string>
+    <string name="shelf_find_genres">Find genres online</string>
+    <string name="shelf_finding_genres">Looking up %1$d of %2$d…</string>
+    <string name="shelf_found_genres">Found a genre for %1$d of %2$d</string>
+    <string name="shelf_no_genres">No genres found. Set them with ⋮ › Edit details.</string>
+    <string name="group_category">Category</string>
+    <string name="details_category">Category</string>
+    <string name="group_status">Status</string>
+    <string name="group_genre">Genre</string>
+    <string name="group_author">Author</string>
+    <string name="group_series">Series</string>
+    <string name="group_narrator">Narrator</string>
+    <string name="group_added">Recently added</string>
+    <string name="group_source">Source</string>
+    <string name="group_kind">Kind</string>
+    <string name="group_folder">Folders</string>
+    <string name="group_none">None (A–Z)</string>
+    <string name="details_title">Title</string>
+    <string name="details_author">Author</string>
+    <string name="details_narrator">Narrator</string>
+    <string name="details_genre">Genre</string>
+    <string name="details_series">Series</string>
+    <string name="details_source">Source</string>
+    <string name="details_look_up">Look up online</string>
+    <string name="details_looking">Looking up…</string>
+    <string name="details_nothing_found">Nothing found. Try changing the title or author first.</string>
+    <string name="details_note">Saved in Feeder and synced to your other devices. The file itself isn’t changed.</string>
+    <string name="details_reset">Reset to file</string>
+    <string name="details_reset_done">Back to what the file says</string>
+    <string name="details_saved">Details saved</string>
+    <string name="details_save">Save</string>
+</resources>
