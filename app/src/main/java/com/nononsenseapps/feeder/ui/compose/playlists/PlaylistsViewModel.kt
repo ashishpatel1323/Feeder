@@ -5,13 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.nononsenseapps.feeder.archmodel.FeedItemStore
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.base.DIAwareViewModel
-import com.nononsenseapps.feeder.db.room.FeedItemDao
 import com.nononsenseapps.feeder.db.room.PlaylistCandidate
 import com.nononsenseapps.feeder.model.TTSStateHolder
 import com.nononsenseapps.feeder.model.offline.OfflineFiles
 import com.nononsenseapps.feeder.model.offline.OfflineVideos
 import com.nononsenseapps.feeder.model.playlists.ItemKind
 import com.nononsenseapps.feeder.model.playlists.Playlist
+import com.nononsenseapps.feeder.model.playlists.PlaylistCandidates
 import com.nononsenseapps.feeder.model.playlists.PlaylistContext
 import com.nononsenseapps.feeder.model.playlists.PlaylistPlayer
 import com.nononsenseapps.feeder.model.playlists.PlaylistStore
@@ -52,7 +52,7 @@ data class PlaylistsViewState(
 class PlaylistsViewModel(
     di: DI,
 ) : DIAwareViewModel(di) {
-    private val dao: FeedItemDao by instance()
+    private val playlistCandidates: PlaylistCandidates by instance()
     private val store: PlaylistStore by instance()
     private val player: PlaylistPlayer by instance()
     private val tts: TTSStateHolder by instance()
@@ -192,7 +192,7 @@ class PlaylistsViewModel(
 
     val viewState: StateFlow<PlaylistsViewState> =
         combine(
-            dao.loadPlaylistCandidates(),
+            playlistCandidates.all,
             store.playlists,
             store.positions,
             downloaded,

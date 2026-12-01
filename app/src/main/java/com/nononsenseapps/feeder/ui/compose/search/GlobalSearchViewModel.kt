@@ -17,6 +17,7 @@ import com.nononsenseapps.feeder.model.playlists.PLAYED_TAIL_SECONDS
 import com.nononsenseapps.feeder.model.playlists.PlaylistContext
 import com.nononsenseapps.feeder.model.playlists.PlaylistStore
 import com.nononsenseapps.feeder.model.playlists.kind
+import com.nononsenseapps.feeder.model.playlists.retryOnCursorErrors
 import com.nononsenseapps.feeder.model.search.ItemHit
 import com.nononsenseapps.feeder.model.search.ItemText
 import com.nononsenseapps.feeder.model.search.SearchData
@@ -74,6 +75,7 @@ class GlobalSearchViewModel(
     di: DI,
 ) : DIAwareViewModel(di) {
     private val dao: FeedItemDao by instance()
+    private val playlistCandidates: com.nononsenseapps.feeder.model.playlists.PlaylistCandidates by instance()
     private val highlights: HighlightStore by instance()
     private val playlists: PlaylistStore by instance()
     private val transcripts: Transcripts by instance()
@@ -108,8 +110,8 @@ class GlobalSearchViewModel(
 
     private val data =
         combine(
-            dao.loadPlaylistCandidates(),
-            dao.loadSearchTexts(),
+            playlistCandidates.all,
+            dao.loadSearchTexts().retryOnCursorErrors(),
             highlights.highlights,
             playlists.playlists,
             transcriptLines,

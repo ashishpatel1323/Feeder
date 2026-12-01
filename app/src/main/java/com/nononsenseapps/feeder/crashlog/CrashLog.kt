@@ -71,6 +71,10 @@ object CrashLog {
     private val rawCrumbs = HashMap<String, String>()
     private var crumbFile: File? = null
 
+    /** Freed when the app crashes, so the crash entry can still be written when memory ran out. */
+    @Volatile
+    private var reserve: ByteArray? = ByteArray(256 * 1024)
+
     /** What was going on when the app last closed (read at start, before this run's crumbs). */
     private var previousCrumbs: String = ""
     private var previousCrumbsAt: Long = 0L
@@ -96,10 +100,18 @@ object CrashLog {
             }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            // Out of memory, writing the entry needs memory too: give back the reserve first
+            reserve = null
+            val at = System.currentTimeMillis()
             try {
                 // Written here and now: the process is about to end
-                write(KIND_CRASH, System.currentTimeMillis(), e.oneLine(), body("Crashed on thread \"${thread.name}\"", e.stackText(), crumbsNow()))
+                write(KIND_CRASH, at, e.oneLine(), body("Crashed on thread \"${thread.name}\"", e.stackText(), crumbsNow()))
             } catch (_: Throwable) {
+                // The full entry didn't fit (usually out of memory): at least say what it was
+                try {
+                    write(KIND_CRASH, at, e.javaClass.name, "Crashed on thread \"${thread.name}\": ${e.javaClass.name}: ${e.message?.take(200)}")
+                } catch (_: Throwable) {
+                }
             }
             previous?.uncaughtException(thread, e)
         }
