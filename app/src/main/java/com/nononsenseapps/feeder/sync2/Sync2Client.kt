@@ -73,6 +73,8 @@ const val SYNC2_SERVER = "https://feeder-web-snowy.vercel.app"
  *     file index and content hash, ms into that file, 0–1 through the book
  *   shelfstatus (key: kind:id)    { s }: a Books status picked by hand, "new" / "current" / "done"
  *   bookcover (key: kind:id)      { url }: a cover picked from the Internet for an ebook or audiobook
+ *   bookmeta (key: kind:id)       { t, a, g, se, sn, nr, src }: book details set by hand (title, author, genre, series, number, narrator, source)
+ *   booksgroup (key: tab)         { g }: what a Books tab groups by ("status", "genre", "author"…)
  *   shelf (key: kind:id@device)   { t, a, n, d, l, dn }: one book on one device's Books shelf
  *     ([com.nononsenseapps.feeder.model.shelf.LibraryCatalog]), so every device lists the same library
  *   dropbox "main"                [DropboxLink], or {"deleted": true} after signing out
@@ -580,6 +582,18 @@ class Sync2Client(
             if (kn == null || v.ts > kn.ts) out += Pending("bookcover", key, linkedMapOf<String, Any?>("url" to v.url), maxOf(v.ts, (kn?.ts ?: 0) + 1))
         }
 
+        // Book details and group-bys set here since they were last exchanged
+        val knownMeta = dao.getKnownWithPrefix("bookmeta\n").associateBy { it.k.removePrefix("bookmeta\n") }
+        for ((key, v) in shelfMarks.details.value) {
+            val kn = knownMeta[key]
+            if (kn == null || v.ts > kn.ts) out += Pending("bookmeta", key, v.value(), maxOf(v.ts, (kn?.ts ?: 0) + 1))
+        }
+        val knownGroups = dao.getKnownWithPrefix("booksgroup\n").associateBy { it.k.removePrefix("booksgroup\n") }
+        for ((tab, v) in shelfMarks.groups.value) {
+            val kn = knownGroups[tab]
+            if (kn == null || v.ts > kn.ts) out += Pending("booksgroup", tab, linkedMapOf<String, Any?>("g" to v.g), maxOf(v.ts, (kn?.ts ?: 0) + 1))
+        }
+
         // What is on this device's Books shelves, changed since it was last exchanged
         val knownShelf = dao.getKnownWithPrefix("shelf\n").associateBy { it.k.removePrefix("shelf\n") }
         for ((key, r) in libraryCatalog.rows.value) {
@@ -845,6 +859,14 @@ class Sync2Client(
 
                 "bookcover" -> {
                     (v as? Map<*, *>)?.let { m -> (m["url"] as? String)?.let { shelfMarks.applyRemoteCover(key, it, ts) } }
+                }
+
+                "bookmeta" -> {
+                    (v as? Map<*, *>)?.let { m -> shelfMarks.applyRemoteDetails(key, com.nononsenseapps.feeder.model.shelf.PickedDetails.fromValue(m, ts)) }
+                }
+
+                "booksgroup" -> {
+                    (v as? Map<*, *>)?.let { m -> (m["g"] as? String)?.let { shelfMarks.applyRemoteGroup(key, it, ts) } }
                 }
 
                 "audiopos" -> {

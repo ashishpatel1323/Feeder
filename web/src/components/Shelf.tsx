@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatBytes } from '../lib/offline'
 import { DropboxButton } from './DropboxPanel'
 import { Icon, IconButton, type IconName } from './Icon'
 import { STATUS_LABEL, STATUS_ORDER, type BookStatus } from '../lib/shelfMarks'
+import { addedBucket, findGenre, GENRES, groupLabel, GROUPS_FOR, groupOf, patchDetails, setGroup, detailsValue, type BookDetails, type GroupBy } from '../lib/bookMeta'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../lib/db'
+import { BookDetailsSheet, type DetailsKind } from './BookDetails'
 import { BOOK_TABS, bookCounts, rememberBookCount, rememberBookTab, tabKeys, type BookTab } from './Tabs'
 
 /**
@@ -61,6 +65,19 @@ export interface ShelfItem {
   sortAt?: number
   /** Picks the status by hand, from the item's ⋮ menu */
   onStatus?: (s: BookStatus) => void
+  /** Details for the other groupings (bookMeta.ts): set by hand, or what the file says */
+  genre?: string
+  series?: string
+  seriesNo?: string
+  narrator?: string
+  /** A ZIM site's source ("Zeta docs") */
+  source?: string
+  /** The Player's kind of file: Audio or Video */
+  kindLabel?: string
+  /** When it was added to the library, for Recently added */
+  addedAt?: number
+  /** Makes "Edit details" show in the ⋮ menu: the record's key and what the file itself says */
+  details?: { kind: DetailsKind; key: string; fileTitle: string; fileAuthor?: string; onCover?: () => void }
 }
 
 const BOOKS_VIEW_KEY = 'feeder.booksView'
@@ -111,7 +128,9 @@ export function useShelfPrefs(tab: string, defaultView: ShelfView = 'cards') {
   const [view, setView] = useStored<ShelfView>(BOOKS_VIEW_KEY, ['cards', 'list'], defaultView)
   // The Completed group starts closed, so finished books don't push the rest down
   const [done, setDone] = useStored<'open' | 'closed'>(`feeder.${tab}Done`, ['open', 'closed'], 'closed')
-  return { show, setShow, view, setView, doneOpen: done === 'open', setDoneOpen: (o: boolean) => setDone(o ? 'open' : 'closed') }
+  const metaRows = useLiveQuery(() => db.bookMeta.where('key').startsWith('group:').toArray(), [])
+  const groupBy = groupOf(metaRows, tab)
+  return { show, setShow, view, setView, doneOpen: done === 'open', setDoneOpen: (o: boolean) => setDone(o ? 'open' : 'closed'), groupBy, setGroupBy: (g: GroupBy) => void setGroup(tab, g) }
 }
 
 const STATUS_ICON: Record<BookStatus, IconName> = { new: 'hourglass', current: 'book', done: 'check' }
@@ -154,7 +173,7 @@ export function Availability({ where, size, busy, whereText }: { where: Where; s
   )
 }
 
-export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view: ShelfView; setView: (v: ShelfView) => void; items: ShelfItem[]; hideView?: boolean }) {
+export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view: ShelfView; setView: (v: ShelfView) => void; items: ShelfItem[]; hideView?: boolean; group?: { tab: string; value: GroupBy; onChange: (g: GroupBy) => void } }) {
   const cloud = p.items.filter((i) => i.where === 'cloud').length
   const device = p.items.filter((i) => i.where === 'both' || i.where === 'device').length
   const counts = { all: p.items.length, device, cloud }
@@ -162,6 +181,7 @@ export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view:
   const current: Show = p.show === 'cloud' && !cloud ? 'all' : p.show
   return (
     <div className="shelf-controls">
+      {p.group ? <GroupByChip {...p.group} /> : null}
       <span className="feeds-switch" role="radiogroup" aria-label="Show">
         {(
           [
@@ -214,7 +234,23 @@ export function GeneratedCover({ title, icon, small }: { title: string; icon: Ic
  * "On this device" and "In Dropbox" sections, filtered by [show], as cards or rows. [streams]:
  * what is in Dropbox plays from there right away (audiobooks), so it isn't dimmed.
  */
-export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; emptyDevice: string; streams?: boolean; doneOpen?: boolean; setDoneOpen?: (o: boolean) => void }) {
+export function Shelf(p: {
+  items: ShelfItem[]
+  show: Show
+  view: ShelfView
+  emptyDevice: string
+  streams?: boolean
+  doneOpen?: boolean
+  setDoneOpen?: (o: boolean) => void
+  /** How to group; status (when items have one) or where they are when left out */
+  groupBy?: GroupBy
+  onEdit?: (i: ShelfItem) => void
+  /** Looks up genres online for these items (the "No genre yet" group's button) */
+  onFindGenres?: (list: ShelfItem[]) => void
+  findingGenres?: string | null
+  /** The Books tab ("zim" calls genre Category and has no online lookup) */
+  tab?: string
+}) {
   const [menu, setMenu] = useState<string | null>(null)
   const onDevice = p.items.filter((i) => i.where === 'both' || i.where === 'device')
   const cloud = p.items.filter((i) => i.where === 'cloud')
@@ -223,7 +259,7 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
   const show: Show = cloud.length ? p.show : p.show === 'cloud' ? 'all' : p.show
 
   const more = (i: ShelfItem) =>
-    i.actions.length || i.onStatus ? (
+    i.actions.length || i.onStatus || i.details ? (
       <span className="book-more" onClick={(e) => e.stopPropagation()}>
         <IconButton icon="moreVert" label={`More for ${i.title}`} onClick={() => setMenu(menu === i.key ? null : i.key)} />
         {menu === i.key ? (
@@ -247,6 +283,18 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
                   </button>
                 ))}
               </span>
+            ) : null}
+            {i.details && p.onEdit ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null)
+                  p.onEdit?.(i)
+                }}
+              >
+                Edit details
+              </button>
             ) : null}
             {i.actions.map((a) => (
               <button
@@ -352,7 +400,32 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
 
   const group = (list: ShelfItem[]) => (p.view === 'cards' ? <div className="books-grid">{list.map(card)}</div> : <div className="lib-list">{list.map(row)}</div>)
 
-  if (p.items.some((i) => i.status)) {
+  const by = p.groupBy && p.groupBy !== 'status' && p.groupBy !== 'folder' ? p.groupBy : null
+  if (by) {
+    // Where a book is stays the chips' filter and each cover's badge
+    const shown = show === 'all' ? p.items : show === 'device' ? onDevice : cloud
+    if (!shown.length && show === 'device') return <p className="muted shelf-none">{p.emptyDevice}</p>
+    return (
+      <>
+        {groupItems(shown, by, Date.now(), p.tab).map((g) => (
+          <section key={g.label} className="status-group" aria-label={g.label}>
+            <h2 className="status-head">
+              {g.label} <span className="status-count">{g.items.length}</span>
+              {g.missing && by === 'genre' && p.onFindGenres && p.tab !== 'zim' ? (
+                <button type="button" className="mf-btn status-head-action" disabled={!!p.findingGenres} onClick={() => p.onFindGenres?.(g.items)}>
+                  <Icon name="search" size={16} />
+                  {p.findingGenres ?? 'Find genres online'}
+                </button>
+              ) : null}
+            </h2>
+            {group(g.items)}
+          </section>
+        ))}
+      </>
+    )
+  }
+
+  if (p.groupBy !== 'folder' && p.items.some((i) => i.status)) {
     // Grouped like the Voice app; where a book is stays the chips' filter and each cover's badge
     const shown = show === 'all' ? p.items : show === 'device' ? onDevice : cloud
     if (!shown.length && show === 'device') return <p className="muted shelf-none">{p.emptyDevice}</p>
@@ -422,6 +495,117 @@ export function Shelf(p: { items: ShelfItem[]; show: Show; view: ShelfView; empt
       ) : null}
     </>
   )
+}
+
+interface ShelfGroup {
+  label: string
+  items: ShelfItem[]
+  /** The group of items that have no value for this grouping ("No genre yet") */
+  missing?: boolean
+}
+
+const byTitle = (a: ShelfItem, b: ShelfItem) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true })
+
+/**
+ * [items] grouped by [by], groups in a useful order and items A–Z inside (series by number,
+ * Recently added newest first). Same as Android's ShelfGroups.group.
+ */
+export function groupItems(items: ShelfItem[], by: GroupBy, now = Date.now(), tab = ''): ShelfGroup[] {
+  if (by === 'none') return [{ label: 'A–Z', items: [...items].sort(byTitle) }]
+  if (by === 'added') {
+    const buckets = new Map<string, { order: number; items: ShelfItem[] }>()
+    for (const i of items) {
+      const b = addedBucket(i.addedAt, now)
+      if (!buckets.has(b.label)) buckets.set(b.label, { order: b.order, items: [] })
+      buckets.get(b.label)!.items.push(i)
+    }
+    return [...buckets.entries()].sort((a, b) => a[1].order - b[1].order).map(([label, v]) => ({ label, items: v.items.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)) }))
+  }
+  const valueOf = (i: ShelfItem): string | undefined =>
+    by === 'genre' ? i.genre : by === 'author' ? i.subtitle : by === 'series' ? i.series : by === 'narrator' ? i.narrator : by === 'source' ? i.source : by === 'kind' ? i.kindLabel : undefined
+  const missingLabel: Record<string, string> = { genre: tab === 'zim' ? 'No category yet' : 'No genre yet', author: 'Unknown author', series: 'Not in a series', narrator: 'Unknown narrator', source: 'Unknown source', kind: 'Other' }
+  const groups = new Map<string, ShelfItem[]>()
+  const missing: ShelfItem[] = []
+  for (const i of items) {
+    const v = valueOf(i)?.trim()
+    if (!v) missing.push(i)
+    else {
+      // "Rippetoe, Mark" and "rippetoe, mark" are one group
+      const k = [...groups.keys()].find((x) => x.toLowerCase() === v.toLowerCase()) ?? v
+      groups.set(k, [...(groups.get(k) ?? []), i])
+    }
+  }
+  const genreRank = (g: string) => {
+    const n = (GENRES as readonly string[]).indexOf(g)
+    return n < 0 ? GENRES.length - 1.5 : n
+  }
+  const labels = [...groups.keys()].sort(by === 'genre' ? (a, b) => genreRank(a) - genreRank(b) || a.localeCompare(b) : (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  const seriesSort = (a: ShelfItem, b: ShelfItem) => (parseFloat(a.seriesNo ?? '') || 9999) - (parseFloat(b.seriesNo ?? '') || 9999) || byTitle(a, b)
+  const out: ShelfGroup[] = labels.map((label) => ({ label, items: groups.get(label)!.sort(by === 'series' ? seriesSort : byTitle) }))
+  if (missing.length) out.push({ label: missingLabel[by] ?? 'Other', items: missing.sort(byTitle), missing: true })
+  return out
+}
+
+/** Details set by hand for one kind of book ("ebook"), by record key ("ebook:<id>"). */
+export function useDetailsOf(kind: DetailsKind): Map<string, BookDetails> {
+  const rows = useLiveQuery(() => db.bookMeta.where('key').startsWith(`${kind}:`).toArray(), [kind])
+  return useMemo(() => new Map((rows ?? []).map((r) => [r.key, detailsValue(r)])), [rows])
+}
+
+/** The "Group by" chip and its menu: the choices [tab] has. */
+export function GroupByChip({ tab, value, onChange }: { tab: string; value: GroupBy; onChange: (g: GroupBy) => void }) {
+  const [open, setOpen] = useState(false)
+  const choices = GROUPS_FOR[tab] ?? []
+  if (choices.length < 2) return null
+  return (
+    <span className="group-by-wrap">
+      <button type="button" className="group-by-chip" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Group by">
+        <Icon name="viewAgenda" size={16} />
+        {groupLabel(tab, value)}
+        <Icon name="expandMore" size={18} />
+      </button>
+      {open ? (
+        <span className="book-menu group-by-menu" role="menu" onMouseLeave={() => setOpen(false)}>
+          <span className="book-menu-label">Group by</span>
+          {choices.map((g) => (
+            <button key={g} type="button" role="menuitemradio" aria-checked={value === g} onClick={() => (setOpen(false), onChange(g))}>
+              {groupLabel(tab, g)}
+              {value === g ? (
+                <span className="book-menu-check">
+                  <Icon name="check" size={18} />
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * Edit details and the "Find genres online" button, shared by every listing: [editing] is the
+ * item whose sheet is open.
+ */
+export function useShelfDetails(toast: (m: string) => void) {
+  const [editing, setEditing] = useState<ShelfItem | null>(null)
+  const [finding, setFinding] = useState<string | null>(null)
+  const findGenres = async (list: ShelfItem[]) => {
+    const todo = list.filter((i) => i.details)
+    let found = 0
+    for (const [n, i] of todo.entries()) {
+      setFinding(`Looking up ${n + 1} of ${todo.length}…`)
+      const g = await findGenre([i.title, i.subtitle].filter(Boolean).join(' ')).catch(() => undefined)
+      if (g) {
+        await patchDetails(i.details!.key, { g })
+        found++
+      }
+    }
+    setFinding(null)
+    toast(found ? `Found a genre for ${found} of ${todo.length}` : 'No genres found. Set them with ⋮ › Edit details.')
+  }
+  const sheet = editing?.details ? <BookDetailsSheet item={editing} onClose={() => setEditing(null)} toast={toast} /> : null
+  return { onEdit: setEditing, onFindGenres: (l: ShelfItem[]) => void findGenres(l), findingGenres: finding, sheet }
 }
 
 /** Width in CSS pixels the page is laid out at before it's shrunk: a phone screen. */
@@ -516,6 +700,7 @@ export function LibraryListing(p: {
 }) {
   const [menu, setMenu] = useState(false)
   const [query, setQuery] = useState('')
+  const details = useShelfDetails(p.toast)
   const jobs = p.jobs ?? []
   const tabInfo = BOOK_TABS.find((b) => b.tab === p.bookTab)!
   useEffect(() => rememberBookTab(p.bookTab), [p.bookTab])
@@ -524,7 +709,7 @@ export function LibraryListing(p: {
   }, [p.bookTab, p.items.length, p.loading])
   useBookTabKeys(p.bookTab)
   const q = query.trim().toLowerCase()
-  const shown = q ? p.items.filter((i) => i.title.toLowerCase().includes(q) || !!i.subtitle?.toLowerCase().includes(q)) : p.items
+  const shown = q ? p.items.filter((i) => [i.title, i.subtitle, i.genre, i.series, i.narrator, i.source].some((x) => !!x?.toLowerCase().includes(q))) : p.items
   return (
     <section
       className="manage-pane shelf-page"
@@ -649,12 +834,26 @@ export function LibraryListing(p: {
             </div>
           ) : (
             <>
-              <ShelfControls {...p.prefs} items={shown} hideView />
-              <Shelf items={shown} show={p.prefs.show} view={p.prefs.view} streams={p.streams} emptyDevice={p.emptyDevice} doneOpen={p.prefs.doneOpen} setDoneOpen={p.prefs.setDoneOpen} />
+              <ShelfControls {...p.prefs} items={shown} hideView group={{ tab: p.bookTab, value: p.prefs.groupBy, onChange: p.prefs.setGroupBy }} />
+              <Shelf
+                items={shown}
+                show={p.prefs.show}
+                view={p.prefs.view}
+                streams={p.streams}
+                emptyDevice={p.emptyDevice}
+                doneOpen={p.prefs.doneOpen}
+                setDoneOpen={p.prefs.setDoneOpen}
+                groupBy={p.prefs.groupBy}
+                tab={p.bookTab}
+                onEdit={details.onEdit}
+                onFindGenres={details.onFindGenres}
+                findingGenres={details.findingGenres}
+              />
             </>
           )
         )}
         {p.footer}
+        {details.sheet}
       </div>
     </section>
   )

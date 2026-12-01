@@ -39,7 +39,8 @@ import { Player } from './Player'
 import { otherDeviceText } from '../lib/device'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
-import { LibraryListing, ListingUnavailable, tidyTitle, useShelfPrefs, type ShelfItem } from './Shelf'
+import { LibraryListing, ListingUnavailable, tidyTitle, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { withDetails } from '../lib/bookMeta'
 import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { takeListen } from '../lib/homeBooks'
@@ -78,6 +79,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('ebook:').toArray(), []) ?? []
   const pickedCovers = useLiveQuery(() => db.bookCovers.where('key').startsWith('ebook:').toArray(), []) ?? []
   const [coverFor, setCoverFor] = useState<Book | null>(null)
+  const detailsOf = useDetailsOf('ebook')
   const [jobs, setJobs] = useState<Job[]>([])
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -217,8 +219,10 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       busy: downloading.has(b.id) ? 'Downloading…' : uploading[b.id] !== undefined ? `Uploading ${Math.floor(uploading[b.id] * 100)}%` : undefined,
       onOpen: () => onOpen(b.id),
       actions,
-    }
-  })
+      addedAt: b.addedAt,
+      details: { kind: 'ebook', key: mk, fileTitle: tidyTitle(b.title), fileAuthor: b.author || undefined, onCover: () => setCoverFor(b) },
+    } satisfies ShelfItem
+  }).map((i) => withDetails(i, detailsOf.get(i.details.key)))
 
   const catalog = useMemo(
     () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: b.local })),
@@ -236,7 +240,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       const pos = progressOf.get(id)
       return effectiveStatus(autoStatus(pos?.f, false), statusOf.get(markKey('ebook', id)), pos?.ts ?? 0)
     },
-  }).map((i) => ({ ...i, cover: coverOf.get(markKey('ebook', i.key.slice('elsewhere:'.length))) ?? null }))
+  }).map((i) => withDetails({ ...i, cover: coverOf.get(markKey('ebook', i.key.slice('elsewhere:'.length))) ?? null }, detailsOf.get(markKey('ebook', i.key.slice('elsewhere:'.length)))))
 
   return (
     <LibraryListing

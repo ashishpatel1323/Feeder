@@ -1,5 +1,8 @@
 package com.nononsenseapps.feeder.ui.compose.zim
 
+import com.nononsenseapps.feeder.model.shelf.BookMeta
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.model.shelf.CatalogBook
 import com.nononsenseapps.feeder.model.shelf.CatalogRules
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
@@ -115,6 +118,7 @@ fun ZimLibraryScreen(
             uris.forEach { library.import(it) }
         }
     val shelfPrefs = rememberShelfPrefs("zim", defaultCards = true)
+    val bookDetails = rememberDetails()
     val marks: ShelfMarks by di.instance()
     val picked by marks.statuses.collectAsState()
     val centralHistory: CentralHistory by di.instance()
@@ -194,6 +198,9 @@ fun ZimLibraryScreen(
                 status = status,
                 sortAt = maxOf(opened, picked[markKey]?.ts ?: 0),
                 onStatus = { marks.setStatus(markKey, it) },
+                source = BookMeta.zimSource(book.file.name),
+                addedAt = book.file.lastModified(),
+                details = ShelfDetails(ShelfStatusRules.ZIM, markKey, book.title),
                 key = "local:${book.id}",
                 title = book.title,
                 subtitle = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.description(book.description),
@@ -228,12 +235,13 @@ fun ZimLibraryScreen(
                             },
                         )
                     },
-            )
+            ).withDetails(bookDetails[markKey])
         } +
             onlyInDropbox.map { f ->
                 val down = jobs.firstOrNull { it.label == f.name }
                 ShelfItem(
                     status = BookStatus.NEW,
+                    source = BookMeta.zimSource(f.name),
                     key = "dbx:${f.id}",
                     title = f.name.removeSuffix(".zim").replace('_', ' '),
                     detail = Formatter.formatShortFileSize(context, f.size),

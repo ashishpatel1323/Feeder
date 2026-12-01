@@ -20,6 +20,8 @@
  *                                 content hash, ms into that file, f = 0–1 through the book)
  *   shelfstatus "kind:id"         { s }: a Books status picked by hand, "new" / "current" / "done"
  *   bookcover "kind:id"           { url }: a cover picked from the Internet for an ebook or audiobook
+ *   bookmeta "kind:id"            { t, a, g, se, sn, nr, src }: book details set by hand (title, author, genre, series, number, narrator, source)
+ *   booksgroup "<tab>"            { g }: what a Books tab groups by ("status", "genre", "author"…)
  *   shelf    "kind:id@device"     ShelfValue (libraryCatalog.ts): one book on one device's Books
  *                                 shelf, so every device lists the same library
  *   dropbox  "main"               DropboxLink (the Dropbox sign-in), or { deleted: true } after signing out
@@ -53,6 +55,7 @@ import { applyRecent, recentValue } from './recent'
 import { briefFromValue, BRIEFS_KEY, loadBriefs, type StoredBrief } from './briefs'
 import { fillCoverData, isStatus } from './shelfMarks'
 import { applyRemoteShelf, recordValue } from './libraryCatalog'
+import { applyRemoteDetails, applyRemoteGroup, detailsValue, groupTabOf, isGroupRow } from './bookMeta'
 import { deviceId } from './device'
 import { DELETED_PLAYLISTS_KEY, PLAYLISTS_KEY, PLAYLIST_ORDER_KEY, STARTER_IDS, loadPlaylists, type Playlist, type PlaylistOrder } from './playlists'
 import {
@@ -83,7 +86,7 @@ export interface SyncState {
   lastError?: string | null
 }
 
-export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'abtxon' | 'brief'
+export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'bookmeta' | 'booksgroup' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'abtxon' | 'brief'
 
 /** The plaintext inside a record. */
 export interface Payload {
@@ -629,6 +632,16 @@ export async function collectChanges(now = Date.now()): Promise<Pending[]> {
     if (!kn || (m.ts > kn.ts && !same(kn.v, value))) out.push({ k: 'bookcover', key: m.key, v: value, ts: Math.max(m.ts, (kn?.ts ?? 0) + 1) })
   })
 
+  // Book details and group-bys set here since they were last exchanged
+  const metas = await db.bookMeta.toArray()
+  const knownMeta = await db.syncKnown.bulkGet(metas.map((m) => (isGroupRow(m) ? knownKey('booksgroup', groupTabOf(m)) : knownKey('bookmeta', m.key))))
+  metas.forEach((m, n) => {
+    const kn = knownMeta[n]
+    const group = isGroupRow(m)
+    const value = group ? { g: m.gb } : detailsValue(m)
+    if (!kn || (m.ts > kn.ts && !same(kn.v, value))) out.push(group ? { k: 'booksgroup', key: groupTabOf(m), v: value, ts: Math.max(m.ts, (kn?.ts ?? 0) + 1) } : { k: 'bookmeta', key: m.key, v: value, ts: Math.max(m.ts, (kn?.ts ?? 0) + 1) })
+  })
+
   // What is on this device's Books shelves, changed since it was last exchanged
   const me = deviceId()
   const mine = await db.catalog.filter((r) => r.dv === me).toArray()
@@ -710,7 +723,7 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
   const k = knownKey(p.k, p.key)
   let dropbox: { link: DropboxLink | null } | null = null
   let coverToFetch: { key: string; url: string } | null = null
-  await db.transaction('rw', [db.feeds, db.items, db.syncKnown, db.hidden, db.kv, db.videoPos, db.highlights, db.bookPos, db.audioPos, db.shelfStatus, db.bookCovers, db.catalog], async () => {
+  await db.transaction('rw', [db.feeds, db.items, db.syncKnown, db.hidden, db.kv, db.videoPos, db.highlights, db.bookPos, db.audioPos, db.shelfStatus, db.bookCovers, db.bookMeta, db.catalog], async () => {
     const kn = await db.syncKnown.get(k)
     if (kn && kn.ts > ts) return
     if (kn && kn.ts === ts && same(kn.v, p.v)) return
@@ -819,6 +832,14 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
         const s = (p.v as { s?: unknown } | null)?.s
         const old = await db.shelfStatus.get(p.key)
         if (isStatus(s) && (!old || old.ts < ts)) await db.shelfStatus.put({ key: p.key, s, ts })
+        break
+      }
+      case 'bookmeta': {
+        await applyRemoteDetails(p.key, p.v, ts)
+        break
+      }
+      case 'booksgroup': {
+        await applyRemoteGroup(p.key, p.v, ts)
         break
       }
       case 'shelf': {

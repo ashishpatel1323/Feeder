@@ -1,0 +1,93 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Books: group by</title>
+<style>
+:root{--bg:#fbfdf9;--surface:#fff;--s2:#eef4ee;--s3:#e1ebe2;--text:#191c1a;--t2:#4f5a52;--t3:#5c6760;--border:#d6ddd7;--accent:#1f7a4d;--soft:#cdeedb}
+*{box-sizing:border-box}body{margin:0;background:#e9ece9;font:14px/1.35 system-ui,-apple-system,Roboto,sans-serif;color:var(--text);padding:28px}
+h1{font-size:20px;margin:0 0 4px}p.lead{margin:0 0 22px;color:var(--t2)}
+.row{display:flex;gap:28px;align-items:flex-start}
+.col{width:340px}.col h2{font-size:16px;margin:0 0 2px}.col .sub{color:var(--t2);font-size:13px;margin:0 0 10px;min-height:36px}
+.phone{background:var(--bg);border-radius:28px;border:8px solid #1b1f1c;height:690px;overflow:hidden;position:relative}
+.top{display:flex;align-items:center;gap:8px;padding:12px 14px 6px}
+.search{flex:1;background:var(--s2);border-radius:24px;padding:10px 14px;color:var(--t3)}
+.dots{width:28px;text-align:center;color:var(--t2);font-size:18px}
+.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 6px}
+.tabs div{flex:1;white-space:nowrap;text-align:center;padding:10px 0 9px;font-size:12px;color:var(--t2)}
+.tabs .on{color:var(--accent);font-weight:600;border-bottom:3px solid var(--accent)}
+.chips{display:flex;gap:6px;padding:10px 12px;flex-wrap:nowrap;overflow:hidden}
+.chip{border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12.5px;white-space:nowrap;color:var(--t2)}
+.chip.on{background:var(--soft);border-color:var(--soft);color:#0b3b22;font-weight:600}
+.chip.drop::after{content:" ▾"}
+.sec{display:flex;justify-content:space-between;padding:10px 14px 4px;font-size:12.5px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+.sec span{color:var(--t3);font-weight:500}
+.item{display:flex;gap:12px;padding:7px 14px;align-items:center}
+.cov{width:44px;height:44px;border-radius:8px;flex:none}
+.it b{display:block;font-weight:500;font-size:14px}.it i{font-style:normal;color:var(--t2);font-size:12.5px}
+.bar{height:3px;background:var(--s3);border-radius:2px;margin-top:4px;width:150px}.bar div{height:3px;background:var(--accent);border-radius:2px}
+.menu{position:absolute;left:12px;top:150px;width:220px;background:var(--surface);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px 0;z-index:3}
+.menu div{padding:10px 16px;display:flex;justify-content:space-between}.menu .on{background:var(--s2);font-weight:600}.menu .on::after{content:"✓";color:var(--accent)}
+.menu small{color:var(--t3);display:block;padding:6px 16px 2px;font-size:11.5px}
+.lane{padding:2px 0 8px}.lane .sec{padding-top:8px}
+.strip{display:flex;gap:10px;padding:2px 14px;overflow:hidden}
+.card{width:92px;flex:none}.card .cov{width:92px;height:130px;border-radius:10px}.card b{font-size:12px;font-weight:500;display:block;margin-top:4px;line-height:1.25}
+.split{display:flex;height:100%}
+.rail{width:118px;border-right:1px solid var(--border);padding:8px 0;background:var(--surface)}
+.rail div{padding:9px 12px;font-size:12.5px;color:var(--t2);display:flex;justify-content:space-between}
+.rail .on{background:var(--soft);color:#0b3b22;font-weight:600;border-radius:0 18px 18px 0;margin-right:8px}
+.rec{outline:3px solid var(--accent);outline-offset:6px;border-radius:30px}
+.badge{display:inline-block;background:var(--accent);color:#fff;border-radius:10px;font-size:11px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+.c1{background:#c9a66b}.c2{background:#3d5a80}.c3{background:#9c6644}.c4{background:#6b9080}.c5{background:#b56576}.c6{background:#4a4e69}.c7{background:#e0a458}.c8{background:#5f0f40}
+.note{font-size:12.5px;color:var(--t2);margin-top:10px}
+</style></head><body>
+<h1>Books: other ways to group</h1>
+<p class="lead">Ebooks tab shown. Same control on Audiobooks, ZIM and Player; each tab offers only the groupings that fit it. The choice is per tab and syncs.</p>
+<div class="row">
+
+<div class="col"><h2>A. "Group by" chip <span class="badge">Recommended</span></h2><p class="sub">The first chip becomes a menu. Sections look exactly like today's status groups, just with other headers.</p>
+<div class="phone rec">
+ <div class="top"><div class="search">Search books</div><div class="dots">⋮</div></div>
+ <div class="tabs"><div class="on">Ebooks 12</div><div>Audiobooks 5</div><div>ZIM 9</div><div>Player 3</div></div>
+ <div class="chips"><div class="chip on drop">Genre</div><div class="chip">All</div><div class="chip">On this device</div><div class="chip">In Dropbox</div></div>
+ <div class="menu"><small>Group by</small><div>Status</div><div class="on">Genre</div><div>Author</div><div>Series</div><div>Recently added</div><div>None (A–Z)</div></div>
+ <div class="sec">Self-help <span>4</span></div>
+ <div class="item"><div class="cov c1"></div><div class="it"><b>Never Finished</b><i>David Goggins · 76%</i><div class="bar"><div style="width:76%"></div></div></div></div>
+ <div class="item"><div class="cov c5"></div><div class="it"><b>Nonviolent Communication</b><i>Marshall B. Rosenberg</i></div></div>
+ <div class="sec">Health &amp; fitness <span>2</span></div>
+ <div class="item"><div class="cov c3"></div><div class="it"><b>Starting Strength</b><i>Mark Rippetoe</i></div></div>
+ <div class="sec">Technology <span>3</span></div>
+ <div class="item"><div class="cov c2"></div><div class="it"><b>Integrating Artificial and Human Intelligence</b><i>Systems Innovation · 6%</i><div class="bar"><div style="width:6%"></div></div></div></div>
+ <div class="sec">No genre yet <span>3</span></div>
+ <div class="item"><div class="cov c6"></div><div class="it"><b>Untitled scan</b><i>Tap ⋮ › Set genre</i></div></div>
+</div>
+<p class="note">Least new UI, works in List and Cards view, fits phone and web.</p></div>
+
+<div class="col"><h2>B. Genre shelves</h2><p class="sub">Each group is a swipeable row of covers (like Feeds swimlanes). Status moves into the chips as a filter.</p>
+<div class="phone">
+ <div class="top"><div class="search">Search books</div><div class="dots">⋮</div></div>
+ <div class="tabs"><div class="on">Ebooks 12</div><div>Audiobooks 5</div><div>ZIM 9</div><div>Player 3</div></div>
+ <div class="chips"><div class="chip on drop">Shelves: Genre</div><div class="chip on">Current</div><div class="chip">Not started</div><div class="chip">Done</div></div>
+ <div class="lane"><div class="sec">Self-help <span>See all 4 ›</span></div><div class="strip"><div class="card"><div class="cov c1"></div><b>Never Finished</b></div><div class="card"><div class="cov c5"></div><b>Nonviolent Communication</b></div><div class="card"><div class="cov c7"></div><b>Atomic Habits</b></div></div></div>
+ <div class="lane"><div class="sec">Health &amp; fitness <span>See all 2 ›</span></div><div class="strip"><div class="card"><div class="cov c3"></div><b>Starting Strength</b></div><div class="card"><div class="cov c4"></div><b>Outlive</b></div></div></div>
+ <div class="lane"><div class="sec">Technology <span>See all 3 ›</span></div><div class="strip"><div class="card"><div class="cov c2"></div><b>Integrating Artificial and Human…</b></div><div class="card"><div class="cov c8"></div><b>Designing Data-Intensive Apps</b></div></div></div>
+</div>
+<p class="note">Browsy and visual, but each group needs a second tap to see more, and status becomes a filter instead of groups.</p></div>
+
+<div class="col"><h2>C. Side rail of groups</h2><p class="sub">A narrow list of genres (or authors) on the left filters the list on the right, like a file browser.</p>
+<div class="phone">
+ <div class="top"><div class="search">Search books</div><div class="dots">⋮</div></div>
+ <div class="tabs"><div class="on">Ebooks 12</div><div>Audiobooks 5</div><div>ZIM 9</div><div>Player 3</div></div>
+ <div class="split">
+  <div class="rail"><div class="on">All <span>12</span></div><div>Self-help <span>4</span></div><div>Health <span>2</span></div><div>Tech <span>3</span></div><div>No genre <span>3</span></div><div style="color:var(--accent)">By author ▾</div></div>
+  <div style="flex:1">
+   <div class="sec">Current <span>2</span></div>
+   <div class="item"><div class="cov c1"></div><div class="it"><b>Never Finished</b><i>76%</i></div></div>
+   <div class="item"><div class="cov c2"></div><div class="it"><b>Integrating AI…</b><i>6%</i></div></div>
+   <div class="sec">Not started <span>10</span></div>
+   <div class="item"><div class="cov c5"></div><div class="it"><b>Nonviolent Comm.</b></div></div>
+   <div class="item"><div class="cov c3"></div><div class="it"><b>Starting Strength</b></div></div>
+  </div>
+ </div>
+</div>
+<p class="note">Keeps status groups and adds genre on top, but the rail eats a third of a phone screen. Great on web and tablet, cramped on phone.</p></div>
+
+</div>
+</body></html>
