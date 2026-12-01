@@ -594,7 +594,8 @@ private fun GroupHead(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        // The title gets nearly all the room; the button sits at the end
+        Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(100f, fill = false))
         Spacer(Modifier.width(10.dp))
         Text(
             count.toString(),
@@ -602,7 +603,7 @@ private fun GroupHead(
             color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 2.dp),
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.weight(1f).width(8.dp))
         trailing()
     }
 }
