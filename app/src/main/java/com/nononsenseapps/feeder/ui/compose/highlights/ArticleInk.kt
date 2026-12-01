@@ -290,7 +290,7 @@ fun Modifier.articleInkCapture(ink: ArticleInk?): Modifier =
                         h = (maxY - minY) / density,
                         strokes = strokes.map { st -> st.copy(w = st.w / density, p = FloatArray(st.p.size) { i -> (if (i % 2 == 0) st.p[i] - minX else st.p[i] - minY) / density }) },
                         // Same page on every device: the text size, so other screens draw it scaled
-                        em = if (para.sig.startsWith("same1|")) layout.layoutInput.style.fontSize.value * layout.layoutInput.density.fontScale else null,
+                        em = if (para.sig.startsWith("same1|")) layout.textSizeDp() else null,
                     )
                 // Tie the strokes to the words, so the note follows them on other screens and settings
                 val (letters, before, words) = letterBoxes(layout, s, e, density)
@@ -505,7 +505,7 @@ internal fun DrawScope.drawParagraphInks(
         val end = k.range.last + 1
         if (sameLayout(k.data.sig, sig, k.data.strokes.all { it.a != null })) {
             // A same-page note: the same place, scaled with the text size now
-            val sc = k.data.em?.let { em -> layout?.let { it.layoutInput.style.fontSize.value * it.layoutInput.density.fontScale / em } } ?: 1f
+            val sc = k.data.em?.let { em -> layout?.let { it.textSizeDp() / em } } ?: 1f
             translate(k.data.ox * sc * density, k.data.oy * sc * density) { drawInkStrokes(k.data.strokes, dark, density * sc) }
             shown(k, k.data.strokes.map { st -> FloatArray(st.p.size) { i -> (st.p[i] + if (i % 2 == 0) k.data.ox else k.data.oy) * sc } })
             if (layout != null && k.data.strokes.any { it.a == null }) {
@@ -556,3 +556,7 @@ internal fun markerRect(
     val h = 14f * density
     return Rect(box.left - 2 * density, box.top - h * 0.15f, box.left - 2 * density + h * 1.3f, box.top - h * 0.15f + h)
 }
+
+/** The laid out text size in dp (Android 14+ scales big text sizes less, so not sp × fontScale). */
+private fun androidx.compose.ui.text.TextLayoutResult.textSizeDp(): Float =
+    with(layoutInput.density) { layoutInput.style.fontSize.toPx() / density }

@@ -285,7 +285,7 @@ fun ColumnArticleContent(
     ) {
         // Same page on every device: 30 text sizes wide, the text size set by the width (SamePage)
         val samePage = LocalTypographySettings.current.samePage
-        val systemFontScale = LocalDensity.current.fontScale
+        val density = LocalDensity.current
         val assets = LocalContext.current.assets
         // Writing is caught across the whole width, margins too (the column can be narrower)
         BoxWithConstraints(Modifier.fillMaxWidth().articleInkCapture(articleInk), contentAlignment = Alignment.TopCenter) {
@@ -295,14 +295,14 @@ fun ColumnArticleContent(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (samePage) samePageSize.dp else 16.dp),
-                modifier = if (samePage) Modifier.width((samePageSize * SamePage.MEASURE).dp) else Modifier.fillMaxWidth(),
+                modifier = if (samePage) Modifier.width(minOf((samePageSize * SamePage.MEASURE).dp, maxWidth)) else Modifier.fillMaxWidth(),
             ) {
                 articleContent.elements.forEachIndexed { index, element ->
                     ProvideTextStyle(
                         MaterialTheme.typography.bodyLarge
                             .merge(
                                 TextStyle(color = MaterialTheme.colorScheme.onBackground),
-                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, systemFontScale, assets)) else it },
+                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, density, assets)) else it },
                     ) {
                         BoxWithConstraints(
                             modifier =
@@ -817,7 +817,14 @@ fun LinearTextContent(
     /** A plain paragraph of the article: on a same-page layout its lines break by SamePage.breaks. */
     samePageLines: Boolean = false,
 ) {
-    ProvideScaledText {
+    // Same page on every device: lines break at the same words as on the other devices. The text
+    // size is set by the column (SamePage), so the reader's text size must not scale it: a bigger
+    // size would push every line past the column and cut it off on the right (like the web).
+    val samePageText =
+        LocalTypographySettings.current.samePage &&
+            samePageLines &&
+            linearText.annotations.none { it.data in SAME_PAGE_HEADINGS }
+    ProvideScaledText(enabled = !samePageText) {
         WithBidiDeterminedLayoutDirection(linearText.text) {
             val interactionSource = remember { MutableInteractionSource() }
             val original = linearText.toAnnotatedString(idToIndex = idToIndex, onLinkClick = onLinkClick)
@@ -972,11 +979,6 @@ fun LinearTextContent(
                 modifier = modifier,
                 propagateMinConstraints = true,
             ) {
-                // Same page on every device: lines break at the same words as on the other devices
-                val samePageText =
-                    typographySettings.samePage &&
-                        samePageLines &&
-                        linearText.annotations.none { it.data in SAME_PAGE_HEADINGS }
                 val shownText = remember(annotatedString, samePageText) { if (samePageText) SamePage.withLines(annotatedString) else annotatedString }
                 Text(
                     text = shownText,
@@ -1011,7 +1013,9 @@ fun LinearTextContent(
                                 layout.getLineEnd(line) to Rect(0f, layout.getLineTop(line), layout.size.width.toFloat(), layout.getLineBottom(line))
                             }
                     },
-                    softWrap = softWrap && !samePageText,
+                    // Same-page lines end at their newlines; wrapping stays on so a line that is
+                    // still too wide (a fallback font, a narrow screen) wraps instead of being cut off
+                    softWrap = softWrap,
                     textAlign =
                         if (typographySettings.justifyText && !typographySettings.samePage) {
                             TextAlign.Justify
