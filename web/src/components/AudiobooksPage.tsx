@@ -14,7 +14,8 @@ import { Icon, IconButton } from './Icon'
 import { formatSpeed } from './Player'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
-import { GeneratedCover, LibraryListing, useShelfPrefs, type ShelfItem } from './Shelf'
+import { GeneratedCover, LibraryListing, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { withDetails } from '../lib/bookMeta'
 import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
@@ -67,6 +68,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const pickedCovers = useLiveQuery(() => db.bookCovers.where('key').startsWith('audiobook:').toArray(), []) ?? []
   const statusOf = useMemo(() => new Map(picked.map((x) => [x.key, x])), [picked])
   const coverOf = useMemo(() => new Map(pickedCovers.flatMap((x) => (x.data ? [[x.key, x.data] as const] : []))), [pickedCovers])
+  const detailsOf = useDetailsOf('audiobook')
   const [coverFor, setCoverFor] = useState<Audiobook | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -218,8 +220,10 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       },
       onOpen: () => onOpen(b.id),
       actions,
-    }
-  })
+      addedAt: b.addedAt,
+      details: { kind: 'audiobook', key: mk, fileTitle: b.title, fileAuthor: b.author || undefined, onCover: () => setCoverFor(b) },
+    } satisfies ShelfItem
+  }).map((i) => withDetails(i, detailsOf.get(i.details.key)))
 
   const catalog = useMemo(
     () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: onDevice(b) })),
@@ -236,7 +240,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       const pos = posOf.get(id)
       return effectiveStatus(autoStatus(pos?.f, false), statusOf.get(markKey('audiobook', id)), pos?.ts ?? 0)
     },
-  }).map((i) => ({ ...i, cover: coverOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length))) ?? null }))
+  }).map((i) => withDetails({ ...i, cover: coverOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length))) ?? null }, detailsOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length)))))
 
   return (
     <LibraryListing
