@@ -51,9 +51,9 @@ import java.util.Locale
 
 val archModelModule =
     DI.Module(name = "arch models") {
-        bind<Repository>() with singleton { Repository(di) }
+        bind<Repository>() with singleton { Repository(rootDI) }
         bind<SessionStore>() with singleton { SessionStore() }
-        bind<SettingsStore>() with singleton { SettingsStore(di) }
+        bind<SettingsStore>() with singleton { SettingsStore(rootDI) }
         bind<FeedStore>() with singleton { FeedStore(di) }
         bind<FontStore>() with singleton { FontStore(di) }
         bind<FeedItemStore>() with singleton { FeedItemStore(di) }
