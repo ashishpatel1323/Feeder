@@ -7,17 +7,16 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
 import com.nononsenseapps.feeder.FeederApplication
-import com.nononsenseapps.feeder.db.room.FeedItemDao
 import com.nononsenseapps.feeder.model.audiobooks.AudiobookPlayer
 import com.nononsenseapps.feeder.model.history.CentralHistoryRecorder
 import com.nononsenseapps.feeder.model.offline.OfflineFiles
 import com.nononsenseapps.feeder.model.offline.OfflineVideos
+import com.nononsenseapps.feeder.model.playlists.PlaylistCandidates
 import com.nononsenseapps.feeder.model.playlists.PlaylistContext
 import com.nononsenseapps.feeder.model.playlists.PlaylistPlayer
 import com.nononsenseapps.feeder.model.playlists.PlaylistStore
 import com.nononsenseapps.feeder.model.playlists.items
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.kodein.di.instance
 
@@ -103,7 +102,7 @@ private suspend fun resumePlaylist(
     itemKey: String,
 ) {
     val store: PlaylistStore by app.di.instance()
-    val dao: FeedItemDao by app.di.instance()
+    val playlistCandidates: PlaylistCandidates by app.di.instance()
     val offlineFiles: OfflineFiles by app.di.instance()
     val offlineVideos: OfflineVideos by app.di.instance()
     val recorder: CentralHistoryRecorder by app.di.instance()
@@ -111,7 +110,7 @@ private suspend fun resumePlaylist(
     val playlist = store.get(playlistId) ?: return
     val (ids, itemId) =
         withContext(Dispatchers.IO) {
-            val candidates = dao.loadPlaylistCandidates().first()
+            val candidates = playlistCandidates.current()
             val downloaded = (offlineFiles.savedAudioIds() + offlineVideos.savedIds()).toSet()
             val ctx = PlaylistContext(positions = store.positions.value, downloaded = downloaded, speed = player.articleSpeed())
             playlist.items(candidates, ctx).map { it.id } to itemKey.takeIf { it.isNotEmpty() }?.let { recorder.itemIdOf(it) }

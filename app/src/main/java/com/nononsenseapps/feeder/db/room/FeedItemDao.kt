@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RawQuery
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.nononsenseapps.feeder.archmodel.FeedListGroup
@@ -25,7 +26,12 @@ import java.time.Instant
 
 @Dao
 interface FeedItemDao {
+    // The queries that read every row (marked @Transaction) span several cursor windows. Read in one
+    // transaction, a write between windows (refresh, sync) can't leave the next window short, which
+    // closed the app with "Couldn't read row N, col 0 from CursorWindow"
+
     /** Every article, episode and video, for playlists (smart rules and hand-made lists). */
+    @Transaction
     @Query(
         """
         SELECT i.id AS id, i.plain_title AS title, i.link AS link, i.enclosure_link AS enclosure_link,
@@ -43,6 +49,7 @@ interface FeedItemDao {
     fun loadPlaylistCandidates(): Flow<List<PlaylistCandidate>>
 
     /** Snippet and author of every article, for global search (titles come with the candidates). */
+    @Transaction
     @Query("SELECT id, plain_snippet, author FROM feed_items WHERE block_time IS NULL")
     fun loadSearchTexts(): Flow<List<SearchText>>
 
@@ -195,6 +202,7 @@ interface FeedItemDao {
     suspend fun loadItemsForStats(feedId: Long): List<FeedItemForStats>
 
     /** For Manage feeds: the stats columns of every stored, not blocked article, with its feed. */
+    @Transaction
     @Query(
         """
         SELECT feed_id, primary_sort_time, first_synced_time, read_time, bookmarked, word_count, word_count_full

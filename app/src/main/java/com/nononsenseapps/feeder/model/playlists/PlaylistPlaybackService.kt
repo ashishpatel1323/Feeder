@@ -25,7 +25,6 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nononsenseapps.feeder.FeederApplication
 import com.nononsenseapps.feeder.R
-import com.nononsenseapps.feeder.db.room.FeedItemDao
 import com.nononsenseapps.feeder.db.room.PlaylistCandidate
 import com.nononsenseapps.feeder.model.audiobooks.AudiobookPlayer
 import com.nononsenseapps.feeder.model.offline.OfflineFiles
@@ -57,7 +56,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
     private val di by lazy { (application as FeederApplication).di }
     private val playlistPlayer: PlaylistPlayer by lazy { di.direct.instance() }
     private val store: PlaylistStore by lazy { di.direct.instance() }
-    private val dao: FeedItemDao by lazy { di.direct.instance() }
+    private val playlistCandidates: PlaylistCandidates by lazy { di.direct.instance() }
     private val offlineFiles: OfflineFiles by lazy { di.direct.instance() }
     private val offlineVideos: OfflineVideos by lazy { di.direct.instance() }
     private val audiobookPlayer: com.nononsenseapps.feeder.model.audiobooks.AudiobookPlayer by lazy { di.direct.instance() }
@@ -130,7 +129,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
         }
         scope.launch {
             combine(
-                dao.loadPlaylistCandidates(),
+                playlistCandidates.all,
                 offlineVideos.changes.map { withContext(Dispatchers.IO) { (offlineFiles.savedAudioIds() + offlineVideos.savedIds()).toSet() } },
             ) { list, down -> list to down }.collect { (list, down) ->
                 candidates = list
