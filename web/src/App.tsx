@@ -8,7 +8,7 @@ import { getSettings, offlineNow, updateSettings, useSettings } from './lib/sett
 import { addFeed, refreshFeeds } from './lib/refresh'
 import { addSharedLink, findLink, SHARED_FEED, SHARED_FEED_URL, undoSharedLink } from './lib/share'
 import { getSyncState, syncNow } from './lib/sync2'
-import { PLAYLISTS_KEY } from './lib/playlists'
+import { PLAYLISTS_KEY, PLAYLIST_ORDER_KEY } from './lib/playlists'
 import { fetchOgImages } from './lib/extras'
 import { readAloud } from './lib/readaloud'
 import { cleanupOffline, isOnline, setForcedOffline } from './lib/offline'
@@ -921,6 +921,7 @@ export default function App() {
   // so another device can carry on from here
   const playbackSig = useLiveQuery(async () => {
     const lists = await db.kv.get(PLAYLISTS_KEY)
+    const order = ((await db.kv.get(PLAYLIST_ORDER_KEY))?.value as { ts?: number } | undefined)?.ts ?? 0
     let last = 0
     await db.videoPos.each((p) => void (last = Math.max(last, p.ts)))
     // Highlights too: new, recolored, noted or deleted
@@ -934,7 +935,7 @@ export default function App() {
     let audio = 0
     await db.audioPos.each((p) => void (audio = Math.max(audio, p.ts)))
     const history = await db.history.where('synced').equals(0).count()
-    return `${last}|${hl}|${await db.highlights.count()}|${JSON.stringify(lists?.value ?? null)}|${book}|${dropboxTs}|${audio}|${history}`
+    return `${last}|${hl}|${await db.highlights.count()}|${JSON.stringify(lists?.value ?? null)}|${order}|${book}|${dropboxTs}|${audio}|${history}`
   }, [])
   const firstUnsent = useRef(0)
   useEffect(() => {

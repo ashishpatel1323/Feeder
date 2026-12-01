@@ -1,5 +1,5 @@
 /** Playlists as synced, with smart rules evaluated the way web/src/lib/playlists.ts does. */
-import type { Db } from './db.js'
+import { getKv, type Db } from './db.js'
 import { itemKind, readAloudSeconds, articleVideoId, type ItemKind } from './kinds.js'
 
 export type PlayStatus = 'unread' | 'inprogress' | 'read'
@@ -91,7 +91,11 @@ export function listPlaylists(db: Db): Playlist[] {
   const starters = Object.entries(STARTERS)
     .filter(([id]) => !synced.has(id))
     .map(([id, v]) => playlistFromValue(id, v))
-  return [...starters, ...rows.filter((r) => !r.deleted).map((r) => playlistFromValue(r.id, JSON.parse(r.value)))].sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name))
+  const all = [...starters, ...rows.filter((r) => !r.deleted).map((r) => playlistFromValue(r.id, JSON.parse(r.value)))].sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name))
+  // In the order picked in the app; ones it doesn't name go after
+  const order = getKv<string[]>(db, 'playlistOrder', [])
+  const at = new Map(order.map((id, n) => [id, n]))
+  return all.map((p, n) => ({ p, rank: at.get(p.id) ?? order.length + n })).sort((a, b) => a.rank - b.rank).map((x) => x.p)
 }
 
 const ITEM_SQL = `

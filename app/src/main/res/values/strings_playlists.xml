@@ -3,9 +3,8 @@
   <string name="playlists">Playlists</string>
   <string name="playlist_playback_channel">Playlists playing in the background</string>
   <string name="playlists_intro">Listen while you drive: podcasts play as audio, articles are read aloud</string>
-  <string name="playlists_smart_section">Smart playlists · fill themselves from rules</string>
-  <string name="playlists_manual_section">My playlists · you add and order</string>
-  <string name="playlists_manual_empty">None yet. Use the Playlist button on any article, episode or video to start one.</string>
+  <string name="playlists_intro_reorder">Drag the handle to put your playlists in any order. Home, Add to playlist and the car follow it on every device.</string>
+  <string name="playlists_empty">None yet. Make a smart playlist, or use the Playlist button on any article, episode or video.</string>
   <string name="playlist_new">New playlist</string>
   <string name="playlist_new_smart">New smart playlist</string>
   <string name="playlist_smart">Smart playlist</string>

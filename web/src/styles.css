@@ -5124,6 +5124,33 @@ label.check.inline {
   gap: 10px;
   border-bottom: 1px solid var(--border);
 }
+.pl-row.dragging {
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2, 0 2px 8px rgb(0 0 0 / 0.18));
+  position: relative;
+  z-index: 1;
+}
+.pl-order-hint {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.pl-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 48px;
+  margin-right: -6px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+}
+.pl-row.dragging .pl-grip {
+  cursor: grabbing;
+}
 .pl-row-main {
   flex: 1;
   min-width: 0;

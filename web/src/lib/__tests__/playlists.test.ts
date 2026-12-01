@@ -9,8 +9,10 @@ import {
   itemSeconds,
   makeContext,
   matchesRules,
+  moveId,
   moveItem,
   newPlaylist,
+  orderPlaylists,
   playlistItems,
   playStatus,
   readAloudSeconds,
@@ -180,5 +182,19 @@ describe('reading from an Unread smart playlist', () => {
     expect(playlistItems(pl, [a, b, c], ctx()).map((i) => i.id)).toEqual([a.id, b.id, c.id])
     const readB = { ...b, read: 1, readTime: NOW }
     expect(playlistItems(pl, [a, readB, c], ctx()).map((i) => i.id)).toEqual([a.id, c.id])
+  })
+})
+
+describe('playlist order', () => {
+  const ls = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+  it('puts named playlists first in that order, the rest after as stored', () => {
+    expect(orderPlaylists(ls, []).map((p) => p.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(orderPlaylists(ls, ['c', 'a']).map((p) => p.id)).toEqual(['c', 'a', 'b', 'd'])
+    expect(orderPlaylists(ls, ['gone', 'd', 'b', 'c', 'a']).map((p) => p.id)).toEqual(['d', 'b', 'c', 'a'])
+  })
+  it('moves one id', () => {
+    expect(moveId(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a'])
+    expect(moveId(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b'])
+    expect(moveId(['a', 'b', 'c'], 'b', 9)).toEqual(['a', 'c', 'b'])
   })
 })

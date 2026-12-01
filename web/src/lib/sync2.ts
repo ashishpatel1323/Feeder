@@ -12,6 +12,8 @@
  *   layout   "main"               { feedOrder, folderOrder, emptyFolders } (web only so far)
  *   video    feedUrl \n guid      { t, d }: where a video or podcast episode was left, in seconds
  *   playlist playlist id          PlaylistValue, or { deleted: true } after deleting it
+ *   plorder  "main"               { ids }: the order playlists were dragged into (playlist ids;
+ *                                 ones not named go after, as each device has them). Newest wins
  *   highlight highlight id        HighlightValue, or { deleted: true } after deleting it
  *   bookpos  ebook id             { cfi, f }: where an ebook was left (f = 0–1 through the book)
  *   audiopos audiobook id         { i, h, ms, f }: where an audiobook was left (file index and
@@ -48,7 +50,7 @@ import { briefFromValue, BRIEFS_KEY, loadBriefs, type StoredBrief } from './brie
 import { fillCoverData, isStatus } from './shelfMarks'
 import { applyRemoteShelf, recordValue } from './libraryCatalog'
 import { deviceId } from './device'
-import { DELETED_PLAYLISTS_KEY, PLAYLISTS_KEY, STARTER_IDS, loadPlaylists, type Playlist } from './playlists'
+import { DELETED_PLAYLISTS_KEY, PLAYLISTS_KEY, PLAYLIST_ORDER_KEY, STARTER_IDS, loadPlaylists, type Playlist, type PlaylistOrder } from './playlists'
 import {
   db,
   EMPTY_FOLDERS_KEY,
@@ -77,7 +79,7 @@ export interface SyncState {
   lastError?: string | null
 }
 
-export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'brief'
+export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'brief'
 
 /** The plaintext inside a record. */
 export interface Payload {
@@ -329,6 +331,7 @@ const STATE_KEY = 'sync2'
 const OLD_CHAIN_KEY = 'sync'
 const OLD_CHAIN_DONE_KEY = 'syncChainMovedToV2'
 export const LAYOUT_KEY = 'main'
+export const PLAYLIST_ORDER_SYNC_KEY = 'main'
 
 export const knownKey = (kind: string, key: string) => `${kind}\n${key}`
 
@@ -557,6 +560,14 @@ export async function collectChanges(now = Date.now()): Promise<Pending[]> {
     })
   }
 
+  // The order playlists were dragged into (newest wins)
+  const order = await getKv<PlaylistOrder>(PLAYLIST_ORDER_KEY, { ids: [], ts: 0 })
+  const ko = await db.syncKnown.get(knownKey('plorder', PLAYLIST_ORDER_SYNC_KEY))
+  const orderValue = { ids: order.ids ?? [] }
+  if (order.ts > 0 && (!ko || !same(ko.v, orderValue))) {
+    out.push({ k: 'plorder', key: PLAYLIST_ORDER_SYNC_KEY, v: orderValue, ts: Math.max(order.ts, (ko?.ts ?? 0) + 1) })
+  }
+
   // Highlights: new, recolored or noted (newest edit wins) and deleted ones
   const knownHl = new Map((await db.syncKnown.where('k').startsWith('highlight\n').toArray()).map((r) => [r.k.slice('highlight\n'.length), r]))
   const highlights = await db.highlights.toArray()
@@ -763,6 +774,12 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
           // Remember it as stored here, so fields another device wrote differently don't look like edits
           await db.syncKnown.put({ k, v: playlistValue(pl), ts })
         }
+        break
+      }
+      case 'plorder': {
+        const v = p.v as { ids?: unknown } | null
+        const local = await getKv<PlaylistOrder>(PLAYLIST_ORDER_KEY, { ids: [], ts: 0 })
+        if (p.key === PLAYLIST_ORDER_SYNC_KEY && (local.ts ?? 0) <= ts) await setKv(PLAYLIST_ORDER_KEY, { ids: strings(v?.ids), ts })
         break
       }
       case 'highlight': {

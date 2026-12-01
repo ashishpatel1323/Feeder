@@ -69,6 +69,15 @@ const SEEDED_KEY = 'playlistsSeeded'
  * go out as deletes: a playlist that is only missing here is never deleted on the other devices.
  */
 export const DELETED_PLAYLISTS_KEY = 'playlistsDeletedHere'
+/**
+ * The order picked by dragging playlists, synced as one "plorder" record. `ts` is when it was
+ * last changed (here or on another device); 0 = never reordered, so it isn't sent.
+ */
+export const PLAYLIST_ORDER_KEY = 'playlistOrder'
+export interface PlaylistOrder {
+  ids: string[]
+  ts: number
+}
 /** At most this many items in a smart playlist, so a broad rule still plays sensibly. */
 export const SMART_LIMIT = 200
 
@@ -304,7 +313,40 @@ function starterPlaylistsRandomIds(): Playlist[] {
 
 export async function loadPlaylists(): Promise<Playlist[]> {
   const list = await getKv<Playlist[]>(PLAYLISTS_KEY, [])
-  return list.map((p) => ({ ...p, rules: { ...EMPTY_RULES, ...p.rules }, itemIds: p.itemIds ?? [] }))
+  const order = await getKv<PlaylistOrder>(PLAYLIST_ORDER_KEY, { ids: [], ts: 0 })
+  return orderPlaylists(
+    list.map((p) => ({ ...p, rules: { ...EMPTY_RULES, ...p.rules }, itemIds: p.itemIds ?? [] })),
+    order.ids ?? [],
+  )
+}
+
+/**
+ * [list] in the picked order: playlists named in [ids] first, in that order, then the rest (new
+ * ones, or ones made before any reordering) oldest first, so every device lists them the same.
+ */
+export function orderPlaylists<T extends { id: string; createdAt?: number }>(list: T[], ids: string[]): T[] {
+  const at = new Map(ids.map((id, n) => [id, n]))
+  return list
+    .map((p, n) => ({ p, n, rank: at.get(p.id) ?? Infinity }))
+    .sort((a, b) =>
+      a.rank !== b.rank ? (a.rank < b.rank ? -1 : 1) : a.rank !== Infinity ? 0 : (a.p.createdAt ?? 0) - (b.p.createdAt ?? 0) || a.n - b.n,
+    )
+    .map((x) => x.p)
+}
+
+/** [ids] with [id] moved to index [to]. */
+export function moveId(ids: string[], id: string, to: number): string[] {
+  const out = ids.filter((x) => x !== id)
+  out.splice(Math.max(0, Math.min(to, out.length)), 0, id)
+  return out
+}
+
+/** Saves the order the person dragged the playlists into; sync sends it to the other devices. */
+export async function setPlaylistOrder(ids: string[], now = Date.now()): Promise<void> {
+  await db.transaction('rw', db.kv, async () => {
+    const old = await getKv<PlaylistOrder>(PLAYLIST_ORDER_KEY, { ids: [], ts: 0 })
+    await setKv(PLAYLIST_ORDER_KEY, { ids, ts: Math.max(now, (old.ts ?? 0) + 1) })
+  })
 }
 
 /** Creates the starter playlists the first time Playlists are used in this browser. */
