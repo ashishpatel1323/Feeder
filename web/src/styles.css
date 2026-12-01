@@ -12495,3 +12495,96 @@ span.pl-brief-title {
     color: #f7dca3;
   }
 }
+
+/* Books: Group by chip (the first chip on every Books tab) and Edit details */
+.group-by-wrap {
+  position: relative;
+}
+.shelf-controls .group-by-wrap + .feeds-switch {
+  margin-right: auto;
+}
+.group-by-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--chip-h);
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.group-by-menu {
+  left: 0;
+  right: auto;
+  top: calc(100% + 4px);
+}
+.group-by-menu button {
+  display: flex;
+  align-items: center;
+}
+.status-head .status-head-action {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.details-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.details-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.details-field input {
+  height: var(--control-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+.details-row {
+  display: flex;
+  gap: var(--sp-2);
+}
+.details-row input:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.details-no {
+  width: 64px;
+}
+.details-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.details-genres .chip {
+  cursor: pointer;
+}
+.details-lookup,
+.details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.details-found .lib-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

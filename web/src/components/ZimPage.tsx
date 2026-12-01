@@ -37,7 +37,8 @@ import {
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, zimCatalogId, type CatalogBook } from '../lib/libraryCatalog'
-import { LibraryListing, ListingUnavailable, useShelfPrefs, type ShelfItem } from './Shelf'
+import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightBar } from './Highlights'
 import { SketchEditor } from './SketchEditor'
@@ -90,6 +91,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   // When each site was last opened, on any device (History syncs)
   const opens = useLiveQuery(() => db.recent.filter((e) => e.t === 'zim' && !e.del).toArray(), []) ?? []
   const statusOf = useMemo(() => new Map(picked.map((x) => [x.key, x])), [picked])
+  const detailsOf = useDetailsOf('zim')
   const openedAt = useMemo(() => {
     const m = new Map<string, number>()
     for (const e of opens) {
@@ -268,12 +270,16 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
         quick: { icon: 'book', label: `Open ${b.title}`, run: () => onOpen(b.id) },
         onOpen: () => onOpen(b.id),
         actions,
+        source: zimSource(b.file),
+        addedAt: Date.parse(b.date) || undefined,
+        details: { kind: 'zim', key: mk, fileTitle: b.title },
       }
-    }),
+    }).map((i) => withDetails(i, detailsOf.get(i.details!.key))),
     ...onlyInDropbox.map(
       (f): ShelfItem => ({
         key: `dbx:${f.id}`,
         status: 'new',
+        source: zimSource(f.name),
         title: f.name.replace(/\.zim$/i, '').replace(/_/g, ' '),
         detail: formatBytes(f.size),
         cover: icons[f.name] || null,

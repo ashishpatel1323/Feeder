@@ -28,7 +28,8 @@ import { confirmDelete } from '../lib/confirmDelete'
 import { confirmDropboxDelete, DropboxButton, needsDropbox, useDropbox } from './DropboxPanel'
 import { Icon, IconButton } from './Icon'
 import { MoreMenu } from './MoreMenu'
-import { BooksTabs, GeneratedCover, PictureOr, Shelf, ShelfControls, useShelfPrefs, type ShelfAction, type ShelfItem, type Where } from './Shelf'
+import { BooksTabs, GeneratedCover, PictureOr, Shelf, ShelfControls, useDetailsOf, useShelfDetails, useShelfPrefs, type ShelfAction, type ShelfItem, type Where } from './Shelf'
+import { withDetails } from '../lib/bookMeta'
 import { SleepMenu, SpeedMenu } from './AudiobooksPage'
 import { rememberBookCount, rememberBookTab } from './Tabs'
 
@@ -174,6 +175,10 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
   const prefs = useShelfPrefs('player')
   const s = useAudiobookPlayer()
   const { jobs, actionsFor, dbx } = useFileActions(toast)
+  const detailsOf = useDetailsOf('media')
+  const shelfDetails = useShelfDetails(toast)
+  // Grouped some other way than by folder: every file under this folder, in groups
+  const grouped = prefs.groupBy !== 'folder'
 
   const refresh = useCallback(() => {
     setBusy(true)
@@ -194,8 +199,12 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
   const view = useMemo(() => folderView(items, folder), [items, folder])
   const q = query.trim().toLowerCase()
   // A search looks through every folder
-  const files = q ? items.filter((m) => m.name.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name)) : view.files
-  const folders = q ? view.folders.filter((f) => f.name.toLowerCase().includes(q)) : view.folders
+  const files = q
+    ? items.filter((m) => m.name.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q) || !!Object.values(detailsOf.get(`media:${m.id}`) ?? {}).some((v) => v?.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name))
+    : grouped
+      ? filesUnder(items, folder)
+      : view.files
+  const folders = grouped ? [] : q ? view.folders.filter((f) => f.name.toLowerCase().includes(q)) : view.folders
   const playable = (list: MediaFile[]) => list.filter((m) => playsHere(m.name))
   const thumbs = useMediaThumbs(files)
 
@@ -241,7 +250,7 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
     return {
       key: m.id,
       title: titleOf(m.name),
-      subtitle: q && m.folder ? m.folder.replace(/\//g, ' › ') : undefined,
+      subtitle: (q || grouped) && m.folder ? m.folder.replace(/\//g, ' › ') : undefined,
       detail: [can ? progressText(m, pos) : 'Plays on Android only', len, m.local ? formatBytes(m.size) : ''].filter(Boolean).join(' · '),
       cover: pic,
       coverIcon: m.kind === 'video' ? 'movie' : 'musicNote',
@@ -258,7 +267,14 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
         : undefined,
       onOpen: () => onPage(`p:${m.id}`),
       actions: actionsFor(m),
-    }
+      kindLabel: m.kind === 'video' ? 'Video' : 'Audio',
+      addedAt: m.addedAt,
+      details: { kind: 'media', key: `media:${m.id}`, fileTitle: titleOf(m.name) },
+    } satisfies ShelfItem
+  }).map((i) => {
+    const d = detailsOf.get(i.details.key)
+    // A file has no author of its own: the folder line stays unless an artist is set
+    return withDetails(i, d)
   })
 
   const jobRows = [...(adding ? [{ key: 'adding', ...adding }] : []), ...Object.entries(jobs).map(([key, j]) => ({ key, ...j }))]
@@ -402,6 +418,9 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
                 </span>
               </div>
             ) : null}
+            {folders.length || shelfItems.length ? (
+              <ShelfControls {...prefs} items={shelfItems} hideView group={{ tab: 'player', value: prefs.groupBy, onChange: prefs.setGroupBy }} />
+            ) : null}
             {folders.length ? (
               <div className="lib-list mp-folders">
                 {folders.map((f) => (
@@ -422,14 +441,24 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
             ) : null}
             {shelfItems.length ? (
               <>
-                <ShelfControls {...prefs} items={shelfItems} hideView />
-                <Shelf items={shelfItems} show={prefs.show} view={prefs.view} streams emptyDevice="Nothing in this folder is on this device yet. Download one from the In Dropbox list." />
+                <Shelf
+                  items={shelfItems}
+                  show={prefs.show}
+                  view={prefs.view}
+                  streams
+                  emptyDevice="Nothing in this folder is on this device yet. Download one from the In Dropbox list."
+                  groupBy={prefs.groupBy}
+                  onEdit={shelfDetails.onEdit}
+                  onFindGenres={shelfDetails.onFindGenres}
+                  findingGenres={shelfDetails.findingGenres}
+                />
               </>
             ) : q && !folders.length ? (
               <p className="muted shelf-none">Nothing matches “{query.trim()}”</p>
             ) : null}
           </>
         )}
+        {shelfDetails.sheet}
       </div>
     </section>
   )

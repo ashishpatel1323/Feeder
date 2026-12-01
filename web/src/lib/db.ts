@@ -194,6 +194,21 @@ export interface CatalogRow {
 }
 
 /** A cover picked from the Internet (shelfMarks.ts): [url] syncs, [data] is this device's small copy. */
+/** Book details set by hand (bookMeta.ts), or a tab's group-by when [key] is "group:<tab>" */
+export interface BookMetaRow {
+  key: string
+  t?: string
+  a?: string
+  g?: string
+  se?: string
+  sn?: string
+  nr?: string
+  src?: string
+  /** group:<tab> rows: what the tab groups by */
+  gb?: string
+  ts: number
+}
+
 export interface BookCoverMark {
   key: string
   url: string
@@ -396,6 +411,7 @@ class FeederDb extends Dexie {
   ytMeta!: EntityTable<YouTubeMeta, 'id'>
   shelfStatus!: EntityTable<ShelfStatusMark, 'key'>
   bookCovers!: EntityTable<BookCoverMark, 'key'>
+  bookMeta!: EntityTable<BookMetaRow, 'key'>
   catalog!: EntityTable<CatalogRow, 'key'>
 
   constructor() {
@@ -448,6 +464,8 @@ class FeederDb extends Dexie {
     this.version(13).stores({ mediaThumbs: '&id' })
     // Books: what every device has on its shelves (libraryCatalog.ts; synced as "shelf")
     this.version(14).stores({ catalog: '&key, kind' })
+    // Books: details set by hand and each tab's group-by (bookMeta.ts; synced as "bookmeta" / "booksgroup")
+    this.version(15).stores({ bookMeta: '&key' })
   }
 }
 
