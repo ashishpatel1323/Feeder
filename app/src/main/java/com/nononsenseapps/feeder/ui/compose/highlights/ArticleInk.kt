@@ -558,5 +558,4 @@ internal fun markerRect(
 }
 
 /** The laid out text size in dp (Android 14+ scales big text sizes less, so not sp × fontScale). */
-private fun androidx.compose.ui.text.TextLayoutResult.textSizeDp(): Float =
-    with(layoutInput.density) { layoutInput.style.fontSize.toPx() / density }
+private fun androidx.compose.ui.text.TextLayoutResult.textSizeDp(): Float = with(layoutInput.density) { layoutInput.style.fontSize.toPx() / density }
