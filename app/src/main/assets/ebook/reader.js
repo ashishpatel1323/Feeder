@@ -4,13 +4,13 @@ import{o as e,s as t}from"./view.js";(function(){let e=document.createElement(`l
     @font-face { font-family: 'Literata'; src: url('${t}Literata.ttf') format('truetype'); font-weight: 200 900; font-style: normal; font-display: block; }
     @font-face { font-family: 'Literata'; src: url('${t}Literata-Italic.ttf') format('truetype'); font-weight: 200 900; font-style: italic; font-display: block; }
     html { font-size: ${e}px !important; }
-    body { width: ${d}em !important; max-width: none !important; margin: 0 auto !important; padding: 0 !important; }
+    body { width: ${d}em !important; max-width: 100% !important; margin: 0 auto !important; padding: 0 !important; }
     body, p, li, blockquote, dd, div, span, h1, h2, h3, h4, h5, h6 {
       font-family: 'Literata', serif !important; font-optical-sizing: none !important; font-variation-settings: 'opsz' 12 !important;
       letter-spacing: 0 !important; word-spacing: 0 !important; hyphens: manual !important;
     }
     p { line-height: ${f} !important; font-size: 1rem !important; text-indent: 0 !important; margin: 0 0 1em !important; text-align: start !important; }
-    p.${l} { white-space: pre-line !important; text-wrap-mode: nowrap !important; }
+    p.${l} { white-space: pre-line !important; text-wrap-mode: wrap !important; overflow-wrap: anywhere !important; }
   `}function v(e){e.documentElement.classList.add(`same-page`);let t=e.body;if(!t)return;let n=(t.getClientRects()[0]??t.getBoundingClientRect()).width;for(let e of t.querySelectorAll(`p`))e.closest(`li, blockquote, td, th, aside, figure`)||Math.abs((e.getClientRects()[0]??e.getBoundingClientRect()).width-n)>1||u(e)}var y={light:{bg:`#ffffff`,fg:`#1b1c1a`,link:`#1f7a4d`},sepia:{bg:`#f4ecd8`,fg:`#3b2f1e`,link:`#7a4e1d`},dark:{bg:`#0d110f`,fg:`#e2e3df`,link:`#5bd08f`}};function b(e,t){return e===`auto`?t?`dark`:`light`:e}var x=()=>{if(typeof document>`u`)return!1;let e=document.documentElement.dataset.theme;return e===`dark`||e!==`light`&&typeof matchMedia<`u`&&matchMedia(`(prefers-color-scheme: dark)`).matches};function S(e,t=x()){let n=y[b(e.theme,t)],r=b(e.theme,t)===`dark`;return`
     @namespace epub "http://www.idpf.org/2007/ops";
     html {

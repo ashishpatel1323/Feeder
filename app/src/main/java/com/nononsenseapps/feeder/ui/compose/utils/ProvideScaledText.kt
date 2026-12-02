@@ -9,9 +9,15 @@ import com.nononsenseapps.feeder.ui.compose.theme.LocalTypographySettings
 @Composable
 fun ProvideScaledText(
     style: TextStyle = LocalTextStyle.current,
+    /** false keeps the style as it is (a same-page paragraph: its size is set by the column). */
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val typographySettings = LocalTypographySettings.current
+    if (!enabled) {
+        ProvideTextStyle(style, content)
+        return
+    }
 
     ProvideTextStyle(
         style.merge(

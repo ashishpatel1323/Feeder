@@ -45,13 +45,13 @@ export function samePageBookCss(fontSize: number, fontBase: string): string {
     @font-face { font-family: 'Literata'; src: url('${fontBase}Literata.ttf') format('truetype'); font-weight: 200 900; font-style: normal; font-display: block; }
     @font-face { font-family: 'Literata'; src: url('${fontBase}Literata-Italic.ttf') format('truetype'); font-weight: 200 900; font-style: italic; font-display: block; }
     html { font-size: ${fontSize}px !important; }
-    body { width: ${MEASURE}em !important; max-width: none !important; margin: 0 auto !important; padding: 0 !important; }
+    body { width: ${MEASURE}em !important; max-width: 100% !important; margin: 0 auto !important; padding: 0 !important; }
     body, p, li, blockquote, dd, div, span, h1, h2, h3, h4, h5, h6 {
       font-family: 'Literata', serif !important; font-optical-sizing: none !important; font-variation-settings: 'opsz' 12 !important;
       letter-spacing: 0 !important; word-spacing: 0 !important; hyphens: manual !important;
     }
     p { line-height: ${LINE_HEIGHT} !important; font-size: 1rem !important; text-indent: 0 !important; margin: 0 0 1em !important; text-align: start !important; }
-    p.${SAME_PAGE_LINES} { white-space: pre-line !important; text-wrap-mode: nowrap !important; }
+    p.${SAME_PAGE_LINES} { white-space: pre-line !important; text-wrap-mode: wrap !important; overflow-wrap: anywhere !important; }
   `
 }
 

@@ -6711,10 +6711,11 @@ input:focus-visible {
 .article.same-page .article-body p {
   margin: 0 0 1em;
 }
-/* Lines broken by lib/samepage.ts: only at its newlines, never by the browser */
+/* Lines broken by lib/samepage.ts at its newlines. The browser may still wrap a line that is too
+   wide (a fallback font, a very narrow screen) rather than cut it off on the right. */
 .article.same-page .article-body p.sp-lines {
   white-space: pre-line;
-  text-wrap-mode: nowrap;
+  overflow-wrap: anywhere;
 }
 .row-title,
 .article-title {

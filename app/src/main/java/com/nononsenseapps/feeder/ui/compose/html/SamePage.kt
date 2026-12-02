@@ -16,6 +16,8 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -57,16 +59,19 @@ object SamePage {
             literata(assets, "fonts/Literata-Italic.ttf", FontWeight.Bold, FontStyle.Italic),
         ).also { family = it }
 
-    /** The paragraph style at text size [sizeDp]; [fontScale] undoes the system's text scale. */
+    /**
+     * The paragraph style at text size [sizeDp]. [density] undoes the system's text scale, the
+     * non-linear one of Android 14+ too (dividing by fontScale is only right below about 1.1x).
+     */
     fun textStyle(
         sizeDp: Float,
-        fontScale: Float,
+        density: Density,
         assets: AssetManager,
     ): TextStyle =
         TextStyle(
             fontFamily = literata(assets),
-            fontSize = (sizeDp / fontScale).sp,
-            lineHeight = (sizeDp * LINE_HEIGHT / fontScale).sp,
+            fontSize = with(density) { sizeDp.dp.toSp() },
+            lineHeight = with(density) { (sizeDp * LINE_HEIGHT).dp.toSp() },
             letterSpacing = 0.sp,
             lineBreak = LineBreak.Simple,
             hyphens = Hyphens.None,
