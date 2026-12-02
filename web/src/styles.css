@@ -6715,6 +6715,7 @@ input:focus-visible {
    wide (a fallback font, a very narrow screen) rather than cut it off on the right. */
 .article.same-page .article-body p.sp-lines {
   white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .row-title,
 .article-title {

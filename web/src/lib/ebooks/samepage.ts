@@ -51,7 +51,7 @@ export function samePageBookCss(fontSize: number, fontBase: string): string {
       letter-spacing: 0 !important; word-spacing: 0 !important; hyphens: manual !important;
     }
     p { line-height: ${LINE_HEIGHT} !important; font-size: 1rem !important; text-indent: 0 !important; margin: 0 0 1em !important; text-align: start !important; }
-    p.${SAME_PAGE_LINES} { white-space: pre-line !important; text-wrap-mode: wrap !important; }
+    p.${SAME_PAGE_LINES} { white-space: pre-line !important; text-wrap-mode: wrap !important; overflow-wrap: anywhere !important; }
   `
 }
 
