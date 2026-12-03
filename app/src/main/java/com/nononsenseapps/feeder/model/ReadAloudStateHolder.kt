@@ -54,6 +54,9 @@ data class ReadAloudProgress(
     val focusRequestId: Long = 0,
     val followSpokenText: Boolean = false,
     val speed: Float = 1f,
+    // Why reading paused when it wasn't the pause button in the app (another app's sound,
+    // headphones unplugged, a media button); null while playing or after the app's own pause
+    val pauseReason: String? = null,
 )
 
 /** Speeds offered by the read-aloud player. Playback speed changes keep the highlight in sync. */
@@ -93,6 +96,81 @@ class TTSStateHolder(
     private var focusSequence = 0L
     private val preferences by lazy { context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE) }
     private var playbackSpeed = 1f
+
+    // The app itself is pausing (its pause button, a hand-off): no reason is shown for that
+    private var appPausing = false
+
+    // A media control (notification, lock screen, headset, watch) is pausing, and which app it is
+    private var controllerPausing: String? = null
+
+    // Recent read-aloud events, newest last, for the diagnostics dialog (long-press play)
+    private val events = ArrayDeque<String>()
+    private val eventClock = java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    /** Notes what happened, for the diagnostics dialog and the crash log. Any thread. */
+    internal fun logEvent(message: String) {
+        val line = "${eventClock.format(java.util.Date())} $message"
+        synchronized(events) {
+            events.addLast(line)
+            while (events.size > MAX_EVENTS) events.removeFirst()
+        }
+        Log.i(LOG_TAG, message)
+        com.nononsenseapps.feeder.crashlog.CrashLog.breadcrumb("Read aloud", message)
+    }
+
+    /** A media control pauses the player in [pause]; [packageName] is the app that sent it, if known. */
+    internal fun pauseFromController(
+        packageName: String?,
+        pause: () -> Unit,
+    ) {
+        controllerPausing = packageName ?: "unknown"
+        try {
+            pause()
+        } finally {
+            controllerPausing = null
+        }
+    }
+
+    private fun pauseReasonText(reason: Int): String? {
+        val controller = controllerPausing
+        return when {
+            appPausing -> null
+            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> context.getString(R.string.read_aloud_paused_audio_focus)
+            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> context.getString(R.string.read_aloud_paused_noisy)
+            controller != null -> context.getString(R.string.read_aloud_paused_media_control, appLabel(controller))
+            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> null
+            else -> context.getString(R.string.read_aloud_paused_other, reason)
+        }
+    }
+
+    private fun appLabel(packageName: String): String =
+        when (packageName) {
+            context.packageName -> context.getString(R.string.read_aloud_paused_by_notification)
+            else ->
+                runCatching {
+                    val pm = context.packageManager
+                    pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+                }.getOrDefault(packageName)
+        }
+
+    private fun reasonName(reason: Int): String =
+        when (reason) {
+            Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "user request"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "audio focus lost"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "audio becoming noisy"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "remote"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "end of media item"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> "suppressed too long"
+            else -> "reason $reason"
+        }
+
+    private fun positionText(): String {
+        val p = _progress.value
+        val made = if (p.isDurationEstimated) " (made ${formatMillis(p.generatedMillis)}, ${(p.synthesisProgress * 100).toInt()}%)" else ""
+        return "at ${formatMillis(p.positionMillis)}$made"
+    }
+
+    private fun formatMillis(millis: Long): String = "%d:%02d".format(Locale.ROOT, millis / 60_000, millis / 1000 % 60)
 
     /** Moves read aloud between articles in the list; set by [ReadAloudQueue]. */
     interface ArticleNavigator {
@@ -236,6 +314,7 @@ class TTSStateHolder(
         val text = next.text
         val articleId = next.articleId
         coroutineScope.launch(Dispatchers.Main.immediate) {
+            logEvent("Start article ${next.articleId}${if (next.prepared != null) " (prepared audio)" else ""}, ${next.text.length} characters, ${playbackSpeed}x")
             request = next
             playWhenReady = true
             _ttsState.value = PlaybackStatus.PLAYING
@@ -264,6 +343,17 @@ class TTSStateHolder(
                     playWhenReady: Boolean,
                     reason: Int,
                 ) {
+                    if (request != null) {
+                        val source =
+                            when {
+                                appPausing -> "app"
+                                controllerPausing != null -> "media control $controllerPausing"
+                                else -> reasonName(reason)
+                            }
+                        logEvent("${if (playWhenReady) "Play" else "Pause"} ($source) ${positionText()}")
+                        _progress.value = _progress.value.copy(pauseReason = if (playWhenReady) null else pauseReasonText(reason))
+                    }
+                    controllerPausing = null
                     if (_progress.value.preparationProgress != null && request != null) {
                         this@TTSStateHolder.playWhenReady = playWhenReady
                         _ttsState.value = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
@@ -274,6 +364,16 @@ class TTSStateHolder(
                     player: Player,
                     events: Player.Events,
                 ) {
+                    if (request != null && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                        val state =
+                            when (player.playbackState) {
+                                Player.STATE_BUFFERING -> "Waiting for audio"
+                                Player.STATE_READY -> "Ready"
+                                Player.STATE_ENDED -> "Ended"
+                                else -> "Idle"
+                            }
+                        logEvent("$state ${positionText()}")
+                    }
                     if (_progress.value.preparationProgress == null && _progress.value.error == null && request != null) {
                         _ttsState.value =
                             if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
@@ -352,6 +452,7 @@ class TTSStateHolder(
                     if (request !== current) return@launch
                     onSpoken?.invoke(current.articleId, current.text, audio, timeline, spokenWords)
                     segments = timeline
+                    logEvent("All audio made: ${timeline.size} sentences")
                     val duration = timeline.lastOrNull()?.endMillis ?: error("No speech audio")
                     _progress.value = _progress.value.copy(durationMillis = duration, generatedMillis = duration, isDurationEstimated = false)
                 } catch (e: TimeoutCancellationException) {
@@ -438,7 +539,7 @@ class TTSStateHolder(
         directory: File,
         audio: File,
     ): Pair<List<SpeechSegment>, List<SpeechSegment>> {
-        val speech = openSpeechEngine(context, current.text, _language.value, current.detectLanguage)
+        var speech = openSpeechEngine(context, current.text, _language.value, current.detectLanguage)
         try {
             _availableLanguages.value = speech.available
             val parts = speechParts(current.text, speech.locale, current.startOffset).ifEmpty { error("No text to read") }
@@ -447,7 +548,19 @@ class TTSStateHolder(
             var finished = false
             try {
                 val made =
-                    synthesizeSpeech(speech.engine, current.text, parts, directory, audio) { made ->
+                    synthesizeSpeech(
+                        speech.engine,
+                        current.text,
+                        parts,
+                        directory,
+                        audio,
+                        reopenEngine = {
+                            // A hung engine rarely answers again: start a fresh one
+                            speech.shutdown()
+                            openSpeechEngine(context, current.text, _language.value, current.detectLanguage).also { speech = it }.engine
+                        },
+                        onEvent = ::logEvent,
+                    ) { made ->
                         val streaming = buffer ?: SpeechAudioBuffer(audio, made.wave.audioFormat()).also { buffer = it }
                         streaming.publish(made.wave.sizeBytes(), finished = made.isLast)
                         val end = made.timeline.last().endMillis
@@ -502,7 +615,12 @@ class TTSStateHolder(
     fun pause() {
         coroutineScope.launch(Dispatchers.Main.immediate) {
             playWhenReady = false
-            player?.pause()
+            appPausing = true
+            try {
+                player?.pause()
+            } finally {
+                appPausing = false
+            }
             if (request != null) _ttsState.value = PlaybackStatus.PAUSED
         }
     }
@@ -590,6 +708,7 @@ class TTSStateHolder(
         preparation?.cancel()
         audioBuffer?.abort()
         Log.e(LOG_TAG, "Read-aloud failed", error)
+        logEvent("Failed ${positionText()}: ${error.message ?: error.javaClass.simpleName}")
         player?.pause()
         _ttsState.value = PlaybackStatus.PAUSED
         _progress.value =
@@ -625,7 +744,10 @@ class TTSStateHolder(
     fun shutdown() = stop()
 
     /** Read-aloud state as Android sees it, for the diagnostics dialog. */
-    fun diagnostics(): String = "App state: ${_ttsState.value}\n" + (service?.diagnostics() ?: "Read-aloud service: not running")
+    fun diagnostics(): String =
+        "App state: ${_ttsState.value}\n" +
+            "Recent events, newest first:\n" + synchronized(events) { events.reversed().joinToString("\n") } + "\n\n" +
+            (service?.diagnostics() ?: "Read-aloud service: not running")
 
     private data class SpeechRequest(
         val articleId: Long,
@@ -647,6 +769,7 @@ class TTSStateHolder(
         private const val MIN_SPEED = 0.5f
         private const val MAX_SPEED = 4f
         private const val HANDOFF_MAX_AGE_MS = 15_000L
+        private const val MAX_EVENTS = 40
     }
 }
 

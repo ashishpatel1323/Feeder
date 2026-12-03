@@ -21,6 +21,11 @@
   <string name="read_aloud_speed">Reading speed</string>
   <string name="read_aloud_from_here">Read aloud from here</string>
   <string name="read_aloud_failed_reason">Read aloud failed: %1$s</string>
+  <string name="read_aloud_paused_audio_focus">Paused because another app started playing sound</string>
+  <string name="read_aloud_paused_noisy">Paused because headphones or a speaker disconnected</string>
+  <string name="read_aloud_paused_media_control">Paused from %1$s</string>
+  <string name="read_aloud_paused_by_notification">a media button (notification, lock screen, headset or watch)</string>
+  <string name="read_aloud_paused_other">Paused by Android (reason %1$d)</string>
   <string name="go_to_spoken_text">Go to spoken text</string>
   <string name="read_aloud_estimated_time">%1$d%% \u00b7 ~%2$s</string>
 

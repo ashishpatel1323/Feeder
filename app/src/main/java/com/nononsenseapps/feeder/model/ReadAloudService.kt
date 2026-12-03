@@ -96,6 +96,18 @@ class ReadAloudService : MediaSessionService() {
 
                 override fun seekBack() = seekTo(player.currentPosition - 10_000)
 
+                // Only media controls (notification, lock screen, headset, watch) come through the
+                // session; note which app paused, so the player can say so
+                override fun pause() = holder.pauseFromController(session?.controllerForCurrentRequest?.packageName) { super.pause() }
+
+                override fun setPlayWhenReady(playWhenReady: Boolean) {
+                    if (playWhenReady) {
+                        super.setPlayWhenReady(true)
+                    } else {
+                        holder.pauseFromController(session?.controllerForCurrentRequest?.packageName) { super.setPlayWhenReady(false) }
+                    }
+                }
+
                 override fun seekForward() = seekTo(player.currentPosition + 10_000)
 
                 // Previous / next move to the neighbouring article in the list, or through a playlist

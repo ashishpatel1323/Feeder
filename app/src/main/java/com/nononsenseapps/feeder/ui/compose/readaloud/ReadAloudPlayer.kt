@@ -194,6 +194,9 @@ fun TTSPlayer(
                     }
                 }
                 progress.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium) }
+                progress.pauseReason?.takeIf { progress.error == null }?.let {
+                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
         PaddedBottomAppBar(

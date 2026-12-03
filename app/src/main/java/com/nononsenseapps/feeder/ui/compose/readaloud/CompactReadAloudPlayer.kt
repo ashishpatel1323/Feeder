@@ -517,6 +517,14 @@ fun CompactTTSPlayer(
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
+                        progress.pauseReason?.takeIf { !playing && !muted && progress.error == null }?.let {
+                            Text(
+                                it,
+                                color = colors.muted,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
                     }
                     val controls: @Composable () -> Unit = {
                         ArticleSkipButton(next = false, enabled = neighbors.previousId != null, colors = colors, onClick = { onSkipArticle(false) })

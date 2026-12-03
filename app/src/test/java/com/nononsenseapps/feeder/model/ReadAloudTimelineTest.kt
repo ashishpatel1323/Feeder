@@ -98,6 +98,24 @@ class ReadAloudTimelineTest {
         assertEquals(48044, bytes.size)
     }
 
+    @Test fun droppedAFailedSentenceAndKeptWritingAfterIt() {
+        val file = folder.newFile()
+        SpeechWaveFile(file).use {
+            it.setFormat(8000, 1, 8, false)
+            it.append(byteArrayOf(1, 2, 3, 4))
+            // A sentence that timed out halfway
+            it.append(byteArrayOf(9, 9, 9))
+            it.truncate(4)
+            assertEquals(4L, it.sizeBytes())
+            it.append(byteArrayOf(5, 6))
+            it.finish()
+        }
+        val bytes = file.readBytes()
+        assertEquals(6, ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(40))
+        assertEquals(listOf<Byte>(1, 2, 3, 4, 5, 6), bytes.copyOfRange(44, 50).toList())
+        assertEquals(50, bytes.size)
+    }
+
     @Test fun paddedOddSizedEightBitPcm() {
         val file = folder.newFile()
         SpeechWaveFile(file).use {
