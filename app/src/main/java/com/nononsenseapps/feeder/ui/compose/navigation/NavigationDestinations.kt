@@ -964,6 +964,7 @@ data object SettingsDestination : NavigationDestination(
                 com.nononsenseapps.feeder.ui.compose.navigation.CrashLogDestination
                     .navigate(navController)
             },
+            onNavigateToWhatsNew = { WhatsNewDestination.navigate(navController) },
             settingsViewModel = backStackEntry.diAwareViewModel(),
         )
     }

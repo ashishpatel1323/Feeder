@@ -1,4 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 plugins {
     alias(libs.plugins.android.application)
@@ -19,6 +22,100 @@ project.extra.set(
         .trim()
         .toInt(),
 )
+
+// Fork versions (Settings > Version): the India date of the master commit an APK is built from,
+// yy.mm.dd, with .2, .3… for later merges the same day. The same first-parent history becomes the
+// release notes (Settings > What's new), so every APK carries its own notes.
+data class ForkRelease(
+    val sha: String,
+    val time: Long,
+    val version: String,
+    val title: String,
+)
+
+fun forkReleases(log: String): List<ForkRelease> {
+    val zone = ZoneId.of("Asia/Kolkata")
+    val fmt = DateTimeFormatter.ofPattern("yy.MM.dd")
+    val commits =
+        log
+            .lines()
+            .mapNotNull { line ->
+                val parts = line.split('\u001f')
+                if (parts.size < 3) return@mapNotNull null
+                Triple(parts[0], parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2])
+            }.reversed() // oldest first, to count each day's merges
+    val perDay = mutableMapOf<String, Int>()
+    return commits
+        .map { (sha, time, title) ->
+            val day =
+                Instant
+                    .ofEpochSecond(time)
+                    .atZone(zone)
+                    .format(fmt)
+            val n = (perDay[day] ?: 0) + 1
+            perDay[day] = n
+            ForkRelease(sha, time, if (n == 1) day else "$day.$n", title)
+        }.reversed()
+}
+
+val forkHistory: List<ForkRelease> =
+    forkReleases(
+        providers
+            .exec {
+                commandLine("git", "log", "--first-parent", "-n", "400", "--format=%H%x1f%ct%x1f%s")
+                isIgnoreExitValue = true
+            }.standardOutput.asText
+            .get(),
+    )
+val forkHead: ForkRelease = forkHistory.firstOrNull() ?: ForkRelease("unknown", 0L, "0.0.0", "")
+
+fun jsonString(s: String): String =
+    buildString {
+        append('"')
+        for (c in s) {
+            when {
+                c == '"' -> append("\\\"")
+                c == '\\' -> append("\\\\")
+                c < ' ' -> append(String.format("\\u%04x", c.code))
+                else -> append(c)
+            }
+        }
+        append('"')
+    }
+
+// Newest first; the app groups them by version day
+val forkReleaseNotesJson: String =
+    forkHistory.take(200).joinToString(",\n", "[\n", "\n]\n") {
+        """{"sha":${jsonString(it.sha)},"time":${it.time},"version":${jsonString(it.version)},"title":${jsonString(it.title)}}"""
+    }
+
+abstract class ForkReleaseNotesTask : DefaultTask() {
+    @get:Input
+    abstract val json: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        outputDir
+            .get()
+            .file("release_notes.json")
+            .asFile
+            .writeText(json.get())
+    }
+}
+
+val forkReleaseNotes =
+    tasks.register<ForkReleaseNotesTask>("forkReleaseNotes") {
+        json.set(forkReleaseNotesJson)
+    }
+
+// scripts/give-me-apk.sh names its GitHub release after this
+tasks.register("printForkVersion") {
+    val version = forkHead.version
+    doLast { println(version) }
+}
 
 val kotlinToolchainVersion =
     JavaVersion
@@ -42,7 +139,11 @@ android {
         // In Play variant, they are overridden and taken from git to support alpha/beta testing.
         // For actual releases they match.
         versionCode = 4191
-        versionName = "2.25.0"
+        // Fork: date version (see forkReleases above); upstream's base stays in UPSTREAM_VERSION
+        versionName = forkHead.version
+        buildConfigField("String", "UPSTREAM_VERSION", "\"2.25.0\"")
+        buildConfigField("String", "GIT_SHA", "\"${forkHead.sha}\"")
+        buildConfigField("long", "GIT_TIME", "${forkHead.time}L")
         // TLS1.3 is enabled in Android 10 (29) and above
         minSdk = 29
         targetSdk =
@@ -253,6 +354,9 @@ android {
 }
 
 androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(forkReleaseNotes, ForkReleaseNotesTask::outputDir)
+    }
     beforeVariants { variantBuilder ->
         if (variantBuilder.buildType == "debug") {
             // Only allow debug build of fdroid flavor

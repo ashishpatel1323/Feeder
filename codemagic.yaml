@@ -85,9 +85,11 @@ workflows:
             exit 0
           fi
           export GH_TOKEN="$GITHUB_TOKEN"
+          # Date version (yy.mm.dd, .2 for a later merge that day); the app reads it from the title
+          VERSION=$(./gradlew -q :app:printForkVersion 2>/dev/null | tail -1)
           gh release create "build-$CI_BUILD_NUMBER" "$APK_PATH" \
             -R ashishpatel1323/Feeder --target "$CM_COMMIT" --latest \
-            --title "Android build · #$CI_BUILD_NUMBER · $SHORT_SHA" \
+            --title "Feeder $VERSION · #$CI_BUILD_NUMBER · $SHORT_SHA" \
             --notes "Automatic Codemagic build of $CM_COMMIT on master. Install the attached APK; it updates over the previous fork build."
     artifacts:
       - dist/*.apk

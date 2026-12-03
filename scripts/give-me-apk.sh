@@ -65,6 +65,8 @@ fi
   -PFAST_R8=true \
   -PABI_FILTERS=arm64-v8a >&2
 
+# Date version (yy.mm.dd, .2 for a later merge that day); the app reads it from the release title
+VERSION=$(./gradlew -q :app:printForkVersion 2>/dev/null | tail -1)
 NAME="feeder-fork-local-$SHORT.apk"
 mkdir -p dist
 cp app/build/outputs/apk/fdroid/release/app-fdroid-release.apk "dist/$NAME"
@@ -74,7 +76,7 @@ if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
   gh release upload "$TAG" "dist/$NAME" -R "$REPO" --clobber >&2
 else
   gh release create "$TAG" "dist/$NAME" -R "$REPO" --target "$SHA" --latest \
-    --title "Android build · local · $SHORT" \
+    --title "Feeder $VERSION · $SHORT" \
     --notes "Built by scripts/give-me-apk.sh from $SHA on master. Installs over the previous fork build." >&2
 fi
 echo "https://github.com/$REPO/releases/download/$TAG/$NAME"

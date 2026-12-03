@@ -12625,3 +12625,55 @@ span.pl-brief-title {
   text-align: left;
   cursor: pointer;
 }
+
+/* Settings > Version and What's new (components/VersionSection.tsx) */
+.version-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.version-name {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.version-sub {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+  margin: var(--sp-4) 0 var(--sp-1);
+}
+.release-notes {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+}
+.release-notes > li {
+  border-bottom: 1px solid var(--border);
+  padding: var(--sp-2) 0;
+}
+.release-day {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--accent);
+}
+.release-badge {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px var(--sp-2);
+}
+.release-notes ul {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-sm);
+}
+.release-notes ul li {
+  margin: 2px 0;
+}
