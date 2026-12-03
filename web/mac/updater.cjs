@@ -202,14 +202,21 @@ function createUpdater() {
         ].join('\n'),
         { mode: 0o755 },
       )
-      spawn('/bin/sh', [script, String(process.pid), readyApp, target, relaunch ? '1' : '0'], { detached: true, stdio: 'ignore' }).unref()
+      const child = spawn('/bin/sh', [script, String(process.pid), readyApp, target, relaunch ? '1' : '0'], { detached: true, stdio: 'ignore' })
+      // A shell that can't start reports it here (an unhandled error event would crash the app)
+      child.on('error', (e) => {
+        installing = false
+        state.status = 'error'
+        state.error = `Couldn't start the update: ${(e && e.message) || e}`
+      })
+      child.unref()
+      installing = true
+      return child
     } catch (e) {
       state.status = 'error'
       state.error = `Couldn't start the update: ${(e && e.message) || e}`
       return false
     }
-    installing = true
-    return true
   }
 
   function start() {
@@ -226,8 +233,10 @@ function createUpdater() {
     status: () => ({ mac: true, ...state, latest: state.latest && { version: state.latest.version, sha: state.latest.sha } }),
     /** "Restart to update": quit now and open the new version. */
     install() {
-      if (!swap(true)) return false
-      setTimeout(() => app.quit(), 100)
+      const child = swap(true)
+      if (!child) return false
+      // Quit only once the helper is running, so a failed start leaves this copy open and retryable
+      child.once('spawn', () => app.quit())
       return true
     },
   }
