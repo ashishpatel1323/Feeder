@@ -5,6 +5,24 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { handle } from './server/handler'
 import { ytdlMiddleware } from './server/ytdl'
+import { readForkHistory } from './server/forkVersion'
+
+// Settings > Version: the date version and release notes of this build (same rules as the APK)
+const fork = readForkHistory()
+
+// Writes /version.json so an open tab can tell a newer deploy exists (Settings > Version)
+function versionFile(): Plugin {
+  return {
+    name: 'feeder-version-file',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({ version: fork.head.version, sha: fork.head.sha, time: fork.head.time }),
+      })
+    },
+  }
+}
 
 // Serves /api/* during `npm run dev` and `npm run preview` with the same code the Pages Function runs.
 function devApi(): Plugin {
@@ -59,7 +77,10 @@ const apiMiddleware: Connect.NextHandleFunction = async (req, res, next) => {
 }
 
 export default defineConfig({
-  plugins: [react(), devApi()],
+  plugins: [react(), devApi(), versionFile()],
+  define: {
+    __FEEDER_BUILD__: JSON.stringify({ version: fork.head.version, sha: fork.head.sha, time: fork.head.time, notes: fork.notes }),
+  },
   // The natural-voice worker uses import.meta.url to find its WebAssembly files
   worker: { format: 'es' },
   test: {

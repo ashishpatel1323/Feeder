@@ -4,4 +4,6 @@
   <cache-path name="shared_images" path="shared_images/" />
   <!-- Settings > Crash log > Share all, as a text file -->
   <cache-path name="crash_log" path="crash_log/" />
+  <!-- Settings > Update: the downloaded APK, handed to the system installer -->
+  <cache-path name="updates" path="updates/" />
 </paths>

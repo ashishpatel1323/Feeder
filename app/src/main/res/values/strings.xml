@@ -91,6 +91,24 @@
   <string name="new_based_on_this">New based on this</string>
   <string name="indicator_for_mark_as_read">Indicator for mark as read</string>
   <string name="share">Share</string>
+  <!-- Settings > Version, Update and What's new (fork APK updates from GitHub Releases) -->
+  <string name="app_version">Version</string>
+  <string name="app_version_summary">%1$s · %2$s</string>
+  <string name="whats_new">What\'s new</string>
+  <string name="update_available">Update available</string>
+  <string name="update_to">Update to %1$s</string>
+  <string name="update_tap_to_install">%1$s · tap to download and install</string>
+  <string name="update_downloading">Downloading %1$d%%</string>
+  <string name="update_install">Install</string>
+  <string name="update_ready">Downloaded · tap to install</string>
+  <string name="update_checking">Checking for updates…</string>
+  <string name="update_up_to_date">Up to date</string>
+  <string name="update_check">Check for updates</string>
+  <string name="update_failed">%1$s · tap to try again</string>
+  <string name="update_in_this_update">In this update</string>
+  <string name="update_installed">Installed</string>
+  <string name="update_based_on">Based on Feeder %1$s</string>
+  <string name="whats_new_empty">No release notes in this build.</string>
   <string name="crash_log">Crash log</string>
   <string name="crash_log_none">No crashes</string>
   <string name="crash_log_empty">No crashes on this phone. When Feeder crashes, stops responding or is closed by Android while playing, the details show here.</string>

@@ -139,6 +139,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onNavigateToBottomBarTabs: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
+    onNavigateToWhatsNew: () -> Unit = {},
 ) {
     val viewState by settingsViewModel.viewState.collectAsStateWithLifecycle()
 
@@ -254,6 +255,7 @@ fun SettingsScreen(
             onTextSettings = onNavigateToTextSettingsScreen,
             onBottomBarTabs = onNavigateToBottomBarTabs,
             onCrashLog = onNavigateToCrashLog,
+            onWhatsNew = onNavigateToWhatsNew,
             currentFontSelection = viewState.font,
             isPagingMode = viewState.isPagingMode,
             onIsPagingModeChange = settingsViewModel::setIsPagingMode,
@@ -464,6 +466,7 @@ fun SettingsList(
     onTextSettings: () -> Unit,
     onBottomBarTabs: () -> Unit = {},
     onCrashLog: () -> Unit = {},
+    onWhatsNew: () -> Unit = {},
     onSendFeedback: () -> Unit,
     downloadedLanguagePairs: List<LanguagePairInfo>,
     onDeleteLanguagePair: (source: String, target: String) -> Unit,
@@ -953,6 +956,8 @@ fun SettingsList(
         }
 
         HorizontalDivider(modifier = Modifier.width(dimens.maxContentWidth))
+
+        VersionSettings(onWhatsNew = onWhatsNew)
 
         val crashes by com.nononsenseapps.feeder.crashlog.CrashLog.entries
             .collectAsState()

@@ -51,6 +51,11 @@ workflows:
           git submodule update --init --recursive
           # versionCode-related tasks count commits
           git fetch --unshallow 2>/dev/null || true
+          # The version name (yy.mm.dd.N) and release notes come from git history
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            echo "History is still shallow; the app version would be wrong" >&2
+            exit 1
+          fi
       - name: Point Gradle at the Android SDK
         script: echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/local.properties"
       - name: Build release APK
@@ -85,9 +90,11 @@ workflows:
             exit 0
           fi
           export GH_TOKEN="$GITHUB_TOKEN"
+          # Date version (yy.mm.dd, .2 for a later merge that day); the app reads it from the title
+          VERSION=$(./gradlew -q :app:printForkVersion 2>/dev/null | tail -1)
           gh release create "build-$CI_BUILD_NUMBER" "$APK_PATH" \
             -R ashishpatel1323/Feeder --target "$CM_COMMIT" --latest \
-            --title "Android build · #$CI_BUILD_NUMBER · $SHORT_SHA" \
+            --title "Feeder $VERSION · #$CI_BUILD_NUMBER · $SHORT_SHA" \
             --notes "Automatic Codemagic build of $CM_COMMIT on master. Install the attached APK; it updates over the previous fork build."
     artifacts:
       - dist/*.apk
