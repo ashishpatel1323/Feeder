@@ -92,8 +92,9 @@ export function VersionSection() {
     const poll = (u: MacUpdate | null) => {
       if (!live || !u) return
       setMac(u)
-      if (u.status === 'idle' || u.status === 'checking' || u.status === 'downloading')
-        timer = setTimeout(() => void macUpdate('status').then(poll).catch(() => undefined), 1500)
+      // Fast while busy, then slowly, so a background download that finishes shows Restart to update
+      const busy = u.status === 'idle' || u.status === 'checking' || u.status === 'downloading'
+      if (u.status !== 'dev') timer = setTimeout(() => void macUpdate('status').then(poll).catch(() => undefined), busy ? 1500 : 30_000)
     }
     // Opening Settings checks GitHub again (the app also checks on its own every 6 hours)
     macUpdate('check', 'POST')

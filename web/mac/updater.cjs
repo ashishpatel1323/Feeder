@@ -184,25 +184,31 @@ function createUpdater() {
       state.error = `Can't replace ${target}: the folder isn't writable`
       return false
     }
+    try {
+      const script = path.join(dir, 'install.sh')
+      fs.writeFileSync(
+        script,
+        [
+          '#!/bin/sh',
+          'pid="$1"; new="$2"; old="$3"; relaunch="$4"',
+          'while kill -0 "$pid" 2>/dev/null; do sleep 0.3; done',
+          'rm -rf "$old.previous"',
+          'if mv "$old" "$old.previous"; then',
+          '  if mv "$new" "$old"; then rm -rf "$old.previous"; else rm -rf "$old"; mv "$old.previous" "$old"; fi',
+          'fi',
+          'xattr -dr com.apple.quarantine "$old" 2>/dev/null',
+          '[ "$relaunch" = 1 ] && open "$old"',
+          'exit 0',
+        ].join('\n'),
+        { mode: 0o755 },
+      )
+      spawn('/bin/sh', [script, String(process.pid), readyApp, target, relaunch ? '1' : '0'], { detached: true, stdio: 'ignore' }).unref()
+    } catch (e) {
+      state.status = 'error'
+      state.error = `Couldn't start the update: ${(e && e.message) || e}`
+      return false
+    }
     installing = true
-    const script = path.join(dir, 'install.sh')
-    fs.writeFileSync(
-      script,
-      [
-        '#!/bin/sh',
-        'pid="$1"; new="$2"; old="$3"; relaunch="$4"',
-        'while kill -0 "$pid" 2>/dev/null; do sleep 0.3; done',
-        'rm -rf "$old.previous"',
-        'if mv "$old" "$old.previous"; then',
-        '  if mv "$new" "$old"; then rm -rf "$old.previous"; else mv "$old.previous" "$old"; fi',
-        'fi',
-        'xattr -dr com.apple.quarantine "$old" 2>/dev/null',
-        '[ "$relaunch" = 1 ] && open "$old"',
-        'exit 0',
-      ].join('\n'),
-      { mode: 0o755 },
-    )
-    spawn('/bin/sh', [script, String(process.pid), readyApp, target, relaunch ? '1' : '0'], { detached: true, stdio: 'ignore' }).unref()
     return true
   }
 
