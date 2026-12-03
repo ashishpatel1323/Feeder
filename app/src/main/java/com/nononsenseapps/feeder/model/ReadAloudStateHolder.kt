@@ -20,6 +20,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.crashlog.CrashLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,7 +116,7 @@ class TTSStateHolder(
             while (events.size > MAX_EVENTS) events.removeFirst()
         }
         Log.i(LOG_TAG, message)
-        com.nononsenseapps.feeder.crashlog.CrashLog.breadcrumb("Read aloud", message)
+        CrashLog.breadcrumb("Read aloud", message)
     }
 
     /** A media control pauses the player in [pause]; [packageName] is the app that sent it, if known. */

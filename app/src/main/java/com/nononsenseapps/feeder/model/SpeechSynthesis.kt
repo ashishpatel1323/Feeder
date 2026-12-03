@@ -2,6 +2,7 @@ package com.nononsenseapps.feeder.model
 
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -12,9 +13,11 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /** A started speech engine with the language picked for one text. Call [shutdown] when done. */
 internal class SpeechEngine(
@@ -144,7 +147,7 @@ internal suspend fun synthesizeSpeech(
                 for (attempt in 1..PART_ATTEMPTS) {
                     try {
                         // The first sentence may wait for the engine to load its voice
-                        val limit = partTimeoutMillis(part, first = index == 0 && attempt == 1)
+                        val limit = partTimeoutMillis(part, first = (index == 0 && attempt == 1) || (attempt > 1 && reopenEngine != null))
                         made = synthesizePart(current, text, part, directory, audio, wave, limit)
                         if (wave.durationMillis() > start) break
                         made = null
@@ -231,9 +234,14 @@ private suspend fun synthesizePart(
     var receivedAudio = false
     var sampleRate = 0
     val engineWords = mutableListOf<EngineWord>()
+    // When the engine last showed signs of life; slow on-device voices (HayaiTTS) stream a long
+    // sentence for a while, so the limit counts from the last sign, not from the start
+    val lastProgress = AtomicLong(SystemClock.elapsedRealtime())
     engine.setOnUtteranceProgressListener(
         object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId == id) lastProgress.set(SystemClock.elapsedRealtime())
+            }
 
             override fun onDone(utteranceId: String?) {
                 if (utteranceId == id) done.complete(Unit)
@@ -258,6 +266,7 @@ private suspend fun synthesizePart(
                 channelCount: Int,
             ) {
                 if (utteranceId != id || !done.isActive) return
+                lastProgress.set(SystemClock.elapsedRealtime())
                 try {
                     val engineFormat = EnginePcm.forAudioFormat(audioFormat)
                     wave.setFormat(sampleRateInHz, channelCount, engineFormat.bits, engineFormat.floatingPoint)
@@ -283,6 +292,7 @@ private suspend fun synthesizePart(
                 bytes: ByteArray?,
             ) {
                 if (utteranceId != id || bytes == null) return
+                lastProgress.set(SystemClock.elapsedRealtime())
                 try {
                     val engineFormat = pcm ?: error("Speech engine sent audio before its format")
                     val converted = engineFormat.convert(bytes)
@@ -304,7 +314,12 @@ private suspend fun synthesizePart(
         check(engine.synthesizeToFile(text.substring(part.start, part.end), Bundle(), temporary, id) == TextToSpeech.SUCCESS) {
             "Speech engine refused the sentence"
         }
-        withTimeout(timeoutMillis) { done.await() }
+        val started = SystemClock.elapsedRealtime()
+        while (withTimeoutOrNull(minOf(1_000L, timeoutMillis)) { done.await() } == null) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastProgress.get() >= timeoutMillis) throw SpeechStuckException("No answer from the voice for ${timeoutMillis / 1000} s")
+            if (now - started >= MAX_PART_MILLIS) throw SpeechStuckException("The voice took over ${MAX_PART_MILLIS / 60_000} minutes on one sentence")
+        }
         synchronized(wave) {
             if (!receivedAudio) appendWaveFile(wave, temporary)
         }
@@ -316,7 +331,13 @@ private suspend fun synthesizePart(
     return MadePart(receivedAudio, sampleRate, synchronized(engineWords) { engineWords.toList() })
 }
 
+/** The engine stopped answering on a sentence. */
+internal class SpeechStuckException(
+    message: String,
+) : Exception(message)
+
 private const val PART_ATTEMPTS = 2
+private const val MAX_PART_MILLIS = 10 * 60_000L
 private const val MAX_SKIPPED_IN_A_ROW = 3
 
 /** Appends the samples of the WAV [file] to [wave]. */
