@@ -1,3 +1,4 @@
+import { useScreenWakeLock } from './wakeLock'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 /** Scroll speed per level in CSS pixels per second; level 4 is roughly an unhurried reading pace. */
@@ -92,22 +93,7 @@ export function useAutoScroll(ref: RefObject<HTMLElement | null>): AutoScroll {
   }, [active, playing, level, ref])
 
   // Keep the screen awake while reading hands-free, where the browser allows it
-  useEffect(() => {
-    if (!active || !('wakeLock' in navigator)) return
-    let lock: WakeLockSentinel | null = null
-    let cancelled = false
-    navigator.wakeLock
-      .request('screen')
-      .then((l) => {
-        if (cancelled) void l.release()
-        else lock = l
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-      lock?.release().catch(() => undefined)
-    }
-  }, [active])
+  useScreenWakeLock(active)
 
   const start = useCallback(() => {
     setActive(true)

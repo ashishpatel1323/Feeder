@@ -3,6 +3,7 @@
  * chapter headings with Search and time stamps, as YouTube transcripts show them, and the controls
  * in a dock at the bottom. "Transcribe this book" starts Whisper working ahead of where it plays.
  */
+import { useScreenWakeLock } from '../lib/wakeLock'
 import { useEffect, useMemo } from 'react'
 import type { Audiobook } from '../lib/db'
 import { audiobookPlayer, useAudiobookPlayer } from '../lib/audiobooks/player'
@@ -30,12 +31,7 @@ export function AudiobookReadAlong({ book, onClose, extras }: { book: Audiobook;
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   // Reading along: the screen stays on while it plays
-  useEffect(() => {
-    let lock: { release: () => Promise<void> } | null = null
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }
-    nav.wakeLock?.request('screen').then((l) => (lock = l), () => undefined)
-    return () => void lock?.release()
-  }, [])
+  useScreenWakeLock()
 
   const chapters = mine ? s.chapters : chaptersOf(book)
   const positionMs = mine ? s.bookMs : 0

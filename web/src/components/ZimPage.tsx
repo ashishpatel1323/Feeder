@@ -1,3 +1,4 @@
+import { useScreenWakeLock } from '../lib/wakeLock'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { db, type Highlight, type HighlightColor } from '../lib/db'
@@ -430,6 +431,8 @@ function Catalog({ onDownload }: { onDownload: (e: CatalogEntry) => void }) {
 }
 
 function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: ZimJump | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
+  // Reading: the screen stays on until the archive is closed
+  useScreenWakeLock()
   // Same page on every device: pages show their main text in the article layout, unless this book
   // is set to its original pages (lib/zim/readingview.ts); remembered per book
   const originalKey = `feeder.zimOriginal.${id}`

@@ -102,7 +102,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -137,6 +136,7 @@ import com.nononsenseapps.feeder.ui.compose.rsvp.RsvpWordDisplay
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.ui.compose.theme.PreviewTheme
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
+import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import com.nononsenseapps.feeder.ui.compose.utils.onKeyEventLikeEscape
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -360,11 +360,7 @@ fun CompactTTSPlayer(
     val seekable = if (muted) wordMode.wordCount > 1 else !preparing && progress.durationMillis > 0 && progress.error == null
     if (muted && playing) {
         // Keep the screen on while words flow, and pause when the app goes to the background
-        val view = LocalView.current
-        DisposableEffect(view) {
-            view.keepScreenOn = true
-            onDispose { view.keepScreenOn = false }
-        }
+        KeepScreenOn()
         val lifecycleOwner = LocalLifecycleOwner.current
         val currentOnPause by rememberUpdatedState(onPause)
         DisposableEffect(lifecycleOwner) {

@@ -119,6 +119,7 @@ import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
+import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -210,6 +211,8 @@ fun EbookReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     HideMainBar()
+    // Reading: the screen stays on until the book is closed
+    KeepScreenOn()
     val context = LocalContext.current
     val deleteConfirmer = rememberDeleteConfirmer()
     val di = LocalDI.current

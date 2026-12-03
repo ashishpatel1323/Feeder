@@ -104,6 +104,7 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.LocalDimens
 import com.nononsenseapps.feeder.ui.compose.theme.SensibleTopAppBar
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
+import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import com.nononsenseapps.feeder.ui.compose.utils.ScreenType
 import com.nononsenseapps.feeder.util.ActivityLauncher
 import com.nononsenseapps.feeder.util.stripTrackingParameters
@@ -133,6 +134,8 @@ fun ArticleScreen(
     onSwipeToArticle: (Long, ArticleSwipeDirection) -> Unit = { _, _ -> },
 ) {
     BackHandler(onBack = onNavigateUp)
+    // Reading: the screen stays on until the article is closed
+    KeepScreenOn()
     val di = LocalDI.current
     val activityLauncher: ActivityLauncher by di.instance()
 
