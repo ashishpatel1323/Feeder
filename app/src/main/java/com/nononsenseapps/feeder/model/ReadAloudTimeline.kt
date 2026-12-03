@@ -144,6 +144,15 @@ internal class SpeechWaveFile(
         dataSize += bytes.size
     }
 
+    /** Drops audio after the first [size] bytes, e.g. a sentence that failed halfway and is made again. */
+    @Synchronized
+    fun truncate(size: Long) {
+        require(size in 0..dataSize)
+        output.setLength(44 + size)
+        output.seek(44 + size)
+        dataSize = size
+    }
+
     @Synchronized
     fun durationMillis(): Long = if (sampleRate == 0) 0 else dataSize * 1000 / (sampleRate * channels * (bits / 8))
 

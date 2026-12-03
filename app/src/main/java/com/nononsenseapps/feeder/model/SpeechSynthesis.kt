@@ -2,17 +2,22 @@ package com.nononsenseapps.feeder.model
 
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /** A started speech engine with the language picked for one text. Call [shutdown] when done. */
 internal class SpeechEngine(
@@ -112,6 +117,11 @@ internal class SynthesizedPart(
  * Speaks [parts] of [text] into the WAV file [audio], one sentence at a time, with when each
  * sentence and word starts. [onPart] runs after every sentence (for streaming or progress).
  * Returns the sentence and word timelines.
+ *
+ * A sentence the engine gets stuck on (no answer within its time limit, or an error) is made
+ * again, with a fresh engine from [reopenEngine] when given, and skipped if that fails too, so one
+ * bad sentence or a hung engine doesn't stop reading. Several sentences in a row failing is an
+ * error. [onEvent] hears about retries and skips, for diagnostics.
  */
 internal suspend fun synthesizeSpeech(
     engine: TextToSpeech,
@@ -119,100 +129,216 @@ internal suspend fun synthesizeSpeech(
     parts: List<SpeechSegment>,
     directory: File,
     audio: File,
+    reopenEngine: (suspend () -> TextToSpeech)? = null,
+    onEvent: (String) -> Unit = {},
     onPart: suspend (SynthesizedPart) -> Unit = {},
 ): Pair<List<SpeechSegment>, List<SpeechSegment>> =
     withContext(Dispatchers.IO) {
+        var current = engine
         SpeechWaveFile(audio).use { wave ->
             val timeline = mutableListOf<SpeechSegment>()
             val wordTimeline = mutableListOf<SpeechSegment>()
+            var skippedInARow = 0
             for ((index, part) in parts.withIndex()) {
-                val done = CompletableDeferred<Unit>()
-                val id = UUID.randomUUID().toString()
-                var pcm: EnginePcm? = null
-                var receivedAudio = false
-                var sampleRate = 0
-                val engineWords = mutableListOf<EngineWord>()
-                engine.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
-
-                        override fun onDone(utteranceId: String?) {
-                            if (utteranceId == id) done.complete(Unit)
-                        }
-
-                        @Deprecated("Platform compatibility")
-                        override fun onError(utteranceId: String?) {
-                            if (utteranceId == id) done.completeExceptionally(IllegalStateException("Speech synthesis failed"))
-                        }
-
-                        override fun onBeginSynthesis(
-                            utteranceId: String?,
-                            sampleRateInHz: Int,
-                            audioFormat: Int,
-                            channelCount: Int,
-                        ) {
-                            if (utteranceId != id || !done.isActive) return
-                            try {
-                                val engineFormat = EnginePcm.forAudioFormat(audioFormat)
-                                wave.setFormat(sampleRateInHz, channelCount, engineFormat.bits, engineFormat.floatingPoint)
-                                pcm = engineFormat
-                                sampleRate = sampleRateInHz
-                            } catch (e: Exception) {
-                                done.completeExceptionally(e)
-                            }
-                        }
-
-                        override fun onRangeStart(
-                            utteranceId: String?,
-                            start: Int,
-                            end: Int,
-                            frame: Int,
-                        ) {
-                            if (utteranceId != id || !done.isActive) return
-                            synchronized(engineWords) { engineWords += EngineWord(part.start + start, part.start + end, frame.toLong()) }
-                        }
-
-                        override fun onAudioAvailable(
-                            utteranceId: String?,
-                            bytes: ByteArray?,
-                        ) {
-                            if (utteranceId != id || !done.isActive || bytes == null) return
-                            try {
-                                val engineFormat = pcm ?: error("Speech engine sent audio before its format")
-                                val converted = engineFormat.convert(bytes)
-                                if (converted.isNotEmpty()) {
-                                    wave.append(converted)
-                                    receivedAudio = true
-                                }
-                            } catch (e: Exception) {
-                                done.completeExceptionally(e)
-                            }
-                        }
-                    },
-                )
                 val start = wave.durationMillis()
-                val temporary = File(directory, "segment-${audio.nameWithoutExtension}.wav")
-                try {
-                    check(engine.synthesizeToFile(text.substring(part.start, part.end), Bundle(), temporary, id) == TextToSpeech.SUCCESS)
-                    withTimeout(120_000) { done.await() }
-                    if (!receivedAudio) appendWaveFile(wave, temporary)
-                } finally {
-                    done.cancel()
-                    temporary.delete()
+                val startBytes = wave.sizeBytes()
+                var made: MadePart? = null
+                var failure: Exception? = null
+                for (attempt in 1..PART_ATTEMPTS) {
+                    try {
+                        // The first sentence may wait for the engine to load its voice
+                        val limit = partTimeoutMillis(part, first = (index == 0 && attempt == 1) || (attempt > 1 && reopenEngine != null))
+                        made = synthesizePart(current, text, part, directory, audio, wave, limit)
+                        if (wave.durationMillis() > start) break
+                        made = null
+                        failure = IllegalStateException("Speech engine produced no audio")
+                    } catch (e: TimeoutCancellationException) {
+                        failure = e
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure = e
+                    }
+                    ensureActive()
+                    // Drop whatever the failed try made of this sentence
+                    wave.truncate(startBytes)
+                    if (attempt < PART_ATTEMPTS) {
+                        onEvent("Voice stuck on sentence ${index + 1}/${parts.size} (${failure?.message ?: failure?.javaClass?.simpleName}), trying again")
+                        Log.w(SPEECH_LOG_TAG, "Speech part ${index + 1} failed, trying again", failure)
+                        current =
+                            reopenEngine?.let { reopen ->
+                                try {
+                                    reopen()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    onEvent("Could not restart the voice: ${e.message ?: e.javaClass.simpleName}")
+                                    current
+                                }
+                            } ?: current.also { runCatching { it.stop() } }
+                    }
                 }
+                val result = made
+                if (result == null) {
+                    skippedInARow++
+                    onEvent("Skipped sentence ${index + 1}/${parts.size}: ${failure?.message ?: failure?.javaClass?.simpleName}")
+                    Log.w(SPEECH_LOG_TAG, "Speech part ${index + 1} skipped", failure)
+                    if (skippedInARow >= MAX_SKIPPED_IN_A_ROW || timeline.isEmpty() && index == parts.lastIndex) {
+                        throw failure ?: IllegalStateException("Speech synthesis failed")
+                    }
+                    // The end must still be announced, so streaming playback can finish
+                    if (index == parts.lastIndex && timeline.isNotEmpty()) {
+                        onPart(SynthesizedPart(index, true, part, timeline.toList(), wordTimeline.toList(), wave))
+                    }
+                    continue
+                }
+                skippedInARow = 0
                 val end = wave.durationMillis()
-                check(end > start) { "Speech engine produced no audio" }
                 val timed = part.copy(startMillis = start, endMillis = end)
                 timeline += timed
                 // Audio from a written file has no streamed format, so its word reports cannot be timed
-                val reported = if (receivedAudio) synchronized(engineWords) { engineWords.toList() } else emptyList()
-                wordTimeline += speechWords(text, timed, reported, sampleRate)
+                val reported = if (result.receivedAudio) result.words else emptyList()
+                wordTimeline += speechWords(text, timed, reported, result.sampleRate)
                 onPart(SynthesizedPart(index, index == parts.lastIndex, part, timeline.toList(), wordTimeline.toList(), wave))
             }
             wave.finish()
             timeline.toList() to wordTimeline.toList()
         }
     }
+
+private class MadePart(
+    val receivedAudio: Boolean,
+    val sampleRate: Int,
+    val words: List<EngineWord>,
+)
+
+/** Time allowed for one sentence: generous, as slow on-device voices run near real time. */
+internal fun partTimeoutMillis(
+    part: SpeechSegment,
+    first: Boolean,
+): Long = (if (first) 60_000L else 20_000L) + (part.end - part.start) * 100L
+
+/** Speaks one [part] into [wave]; throws when the engine fails or doesn't finish within [timeoutMillis]. */
+private suspend fun synthesizePart(
+    engine: TextToSpeech,
+    text: String,
+    part: SpeechSegment,
+    directory: File,
+    audio: File,
+    wave: SpeechWaveFile,
+    timeoutMillis: Long,
+): MadePart {
+    val done = CompletableDeferred<Unit>()
+    val id = UUID.randomUUID().toString()
+    var pcm: EnginePcm? = null
+    var receivedAudio = false
+    var sampleRate = 0
+    val engineWords = mutableListOf<EngineWord>()
+    // When the engine last showed signs of life; slow on-device voices (HayaiTTS) stream a long
+    // sentence for a while, so the limit counts from the last sign, not from the start
+    val lastProgress = AtomicLong(SystemClock.elapsedRealtime())
+    engine.setOnUtteranceProgressListener(
+        object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId == id) lastProgress.set(SystemClock.elapsedRealtime())
+            }
+
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == id) done.complete(Unit)
+            }
+
+            @Deprecated("Platform compatibility")
+            override fun onError(utteranceId: String?) {
+                if (utteranceId == id) done.completeExceptionally(IllegalStateException("Speech synthesis failed"))
+            }
+
+            override fun onError(
+                utteranceId: String?,
+                errorCode: Int,
+            ) {
+                if (utteranceId == id) done.completeExceptionally(IllegalStateException("Speech synthesis failed (error $errorCode)"))
+            }
+
+            override fun onBeginSynthesis(
+                utteranceId: String?,
+                sampleRateInHz: Int,
+                audioFormat: Int,
+                channelCount: Int,
+            ) {
+                if (utteranceId != id || !done.isActive) return
+                lastProgress.set(SystemClock.elapsedRealtime())
+                try {
+                    val engineFormat = EnginePcm.forAudioFormat(audioFormat)
+                    wave.setFormat(sampleRateInHz, channelCount, engineFormat.bits, engineFormat.floatingPoint)
+                    pcm = engineFormat
+                    sampleRate = sampleRateInHz
+                } catch (e: Exception) {
+                    done.completeExceptionally(e)
+                }
+            }
+
+            override fun onRangeStart(
+                utteranceId: String?,
+                start: Int,
+                end: Int,
+                frame: Int,
+            ) {
+                if (utteranceId != id || !done.isActive) return
+                synchronized(engineWords) { engineWords += EngineWord(part.start + start, part.start + end, frame.toLong()) }
+            }
+
+            override fun onAudioAvailable(
+                utteranceId: String?,
+                bytes: ByteArray?,
+            ) {
+                if (utteranceId != id || bytes == null) return
+                lastProgress.set(SystemClock.elapsedRealtime())
+                try {
+                    val engineFormat = pcm ?: error("Speech engine sent audio before its format")
+                    val converted = engineFormat.convert(bytes)
+                    // Checked under the file's lock, so a late callback from a try that timed out
+                    // can't write after its audio was dropped
+                    synchronized(wave) {
+                        if (!done.isActive || converted.isEmpty()) return
+                        wave.append(converted)
+                        receivedAudio = true
+                    }
+                } catch (e: Exception) {
+                    done.completeExceptionally(e)
+                }
+            }
+        },
+    )
+    val temporary = File(directory, "segment-${audio.nameWithoutExtension}.wav")
+    try {
+        check(engine.synthesizeToFile(text.substring(part.start, part.end), Bundle(), temporary, id) == TextToSpeech.SUCCESS) {
+            "Speech engine refused the sentence"
+        }
+        val started = SystemClock.elapsedRealtime()
+        while (withTimeoutOrNull(minOf(1_000L, timeoutMillis)) { done.await() } == null) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastProgress.get() >= timeoutMillis) throw SpeechStuckException("No answer from the voice for ${timeoutMillis / 1000} s")
+            if (now - started >= MAX_PART_MILLIS) throw SpeechStuckException("The voice took over ${MAX_PART_MILLIS / 60_000} minutes on one sentence")
+        }
+        synchronized(wave) {
+            if (!receivedAudio) appendWaveFile(wave, temporary)
+        }
+    } finally {
+        // Under the file's lock: once this returns, no callback of this try appends any more
+        synchronized(wave) { done.cancel() }
+        temporary.delete()
+    }
+    return MadePart(receivedAudio, sampleRate, synchronized(engineWords) { engineWords.toList() })
+}
+
+/** The engine stopped answering on a sentence. */
+internal class SpeechStuckException(
+    message: String,
+) : Exception(message)
+
+private const val PART_ATTEMPTS = 2
+private const val MAX_PART_MILLIS = 10 * 60_000L
+private const val MAX_SKIPPED_IN_A_ROW = 3
 
 /** Appends the samples of the WAV [file] to [wave]. */
 internal fun appendWaveFile(
