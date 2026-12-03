@@ -91,12 +91,14 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   const { startServer, stopMcp } = require('./dist/server.cjs')
+  // Settings > Version: newer Mac builds from GitHub Releases, installed in the background
+  const updater = require('./updater.cjs').createUpdater()
   const root = path.join(__dirname, 'web')
   // The MCP server (Settings › AI agents) ships in Resources/mcp; in development it's web/mcp
   const mcpDir = app.isPackaged ? path.join(process.resourcesPath, 'mcp') : path.join(__dirname, '..', 'mcp')
   app.on('before-quit', () => stopMcp())
   try {
-    await startServer(root, PORT, { mcpDir, nodeBin: process.execPath })
+    await startServer(root, PORT, { mcpDir, nodeBin: process.execPath, updater })
   } catch (e) {
     const { dialog } = require('electron')
     dialog.showErrorBox('Feeder could not start', `Port ${PORT} is in use (${e && e.message}). Quit the other copy of Feeder and try again.`)
@@ -115,6 +117,7 @@ app.whenReady().then(async () => {
     ]),
   )
   createWindow()
+  updater.start()
   app.on('activate', () => {
     if (!win) createWindow()
   })

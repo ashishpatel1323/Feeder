@@ -31,7 +31,7 @@ echo "master APK commit: $SHORT $(git log -1 --format=%s "$SHA")" >&2
 
 if ! $FORCE_BUILD; then
   url=$(gh api "repos/$REPO/releases?per_page=15" \
-    --jq "[.[].assets[] | select(.name | test(\"$SHORT\")) | .browser_download_url][0] // empty")
+    --jq "[.[].assets[] | select((.name | test(\"$SHORT\")) and (.name | endswith(\".apk\"))) | .browser_download_url][0] // empty")
   if [ -n "$url" ]; then
     echo "$url"
     exit 0
