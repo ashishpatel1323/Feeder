@@ -9,7 +9,8 @@
 #                                          (quit Feeder first)
 #
 # Release: tag mac-<sha>, asset Feeder-mac-arm64-<sha>.zip, title "Feeder <yy.mm.dd[.N]> · <sha> · Mac".
-# Never marked Latest: the phone app takes its APK from /releases/latest.
+# Never marked Latest: the phone app takes its APK from /releases/latest. Also uploads latest-mac.json
+# to the fixed mac-latest release, which the app reads first (no GitHub API rate limit).
 # Builds in its own worktree (MAC_BUILD_DIR, default ../Feeder-mac-build), so the checkout you run
 # it from is untouched. Needs: gh with write access to ashishpatel1323/Feeder, Node 22+.
 set -euo pipefail
@@ -76,7 +77,7 @@ APP=release/mac-arm64/Feeder.app
 codesign --force --deep -s - "$APP" >&2
 VERSION=$(node -p "require('./web/version.json').version")
 mkdir -p dist
-rm -f dist/*.zip
+rm -f dist/*.zip dist/latest-mac.json
 ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$NAME"
 ls -lh "dist/$NAME" >&2
 
@@ -89,6 +90,17 @@ else
   gh release create "$TAG" "dist/$NAME" -R "$REPO" --target "$SHA" --latest=false \
     --title "Feeder $VERSION · $SHORT · Mac" --notes "$NOTES" >&2
 fi
+
+# A pointer the app reads without GitHub's API (and its 60-an-hour limit): latest-mac.json on mac-latest
+cat > dist/latest-mac.json <<JSON
+{"version":"$VERSION","sha":"$SHORT","url":"https://github.com/$REPO/releases/download/$TAG/$NAME","size":$(stat -f%z "dist/$NAME"),"sha256":"$(shasum -a 256 "dist/$NAME" | cut -d' ' -f1)"}
+JSON
+if ! gh release view mac-latest -R "$REPO" >/dev/null 2>&1; then
+  gh release create mac-latest -R "$REPO" --target "$SHA" --latest=false \
+    --title "Feeder for Mac · update pointer" \
+    --notes "latest-mac.json points the Mac app at its newest build (the mac-<sha> releases). Kept up to date by scripts/give-me-mac-app.sh." >&2
+fi
+gh release upload mac-latest dist/latest-mac.json -R "$REPO" --clobber >&2
 
 if $INSTALL; then
   mkdir -p "$HOME/Applications"

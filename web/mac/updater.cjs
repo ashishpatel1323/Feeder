@@ -2,7 +2,8 @@
 //
 // scripts/give-me-mac-app.sh publishes each build as a release tagged mac-<sha> with the asset
 // Feeder-mac-arm64-<sha>.zip, titled "Feeder <yy.mm.dd[.N]> · <sha> · Mac" and never marked Latest
-// (the phone app reads /releases/latest for its APK). This file finds the newest of those, downloads
+// (the phone app reads /releases/latest for its APK), and points latest-mac.json on the fixed
+// mac-latest release at it. This file finds the newest of those, downloads
 // it in the background and swaps it in when Feeder quits, or right away with "Restart to update".
 //
 // The app is only ad-hoc signed, so Squirrel.Mac (electron autoUpdater) can't be used: it insists
@@ -74,21 +75,38 @@ function createUpdater() {
 
   if (!app.isPackaged || !current || !bundlePath()) state.status = 'dev'
 
-  /** The newest Mac build on GitHub Releases, or null. */
+  /**
+   * The newest Mac build, or null. First the pointer file give-me-mac-app.sh keeps on the fixed
+   * mac-latest release: a plain download, so it isn't counted against GitHub's API limit (60 an
+   * hour per IP, often used up by other tools on the same network). Without it, the releases API,
+   * paged, since APKs and PR test builds share the repository and push Mac builds off page one.
+   */
   async function latestRelease() {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Feeder-Mac' },
-    })
-    if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+    const headers = { 'user-agent': 'Feeder-Mac' }
+    const pointer = await fetch(`https://github.com/${REPO}/releases/download/mac-latest/latest-mac.json`, { headers }).catch(() => null)
+    if (pointer && pointer.ok) {
+      const p = await pointer.json()
+      if (p && VERSION.test(String(p.version)) && ASSET.test(String(p.url).split('/').pop()))
+        return { version: String(p.version), sha: String(p.sha), url: String(p.url), size: Number(p.size) || 0, digest: p.sha256 ? `sha256:${p.sha256}` : null }
+    }
     let best = null
-    for (const r of await res.json()) {
-      if (r.draft || r.prerelease) continue
-      const asset = (r.assets || []).find((a) => ASSET.test(a.name))
-      const version = VERSION.exec(r.name || '')?.[1]
-      if (!asset || !version) continue
-      const sha = (asset.name.match(/([0-9a-f]{7,40})\.zip$/) || [])[1]
-      if (!best || isNewer(version, best.version))
-        best = { version, sha, url: asset.browser_download_url, size: asset.size, digest: asset.digest || null, tag: r.tag_name }
+    for (let page = 1; page <= 5 && !best; page++) {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
+        headers: { ...headers, accept: 'application/vnd.github+json' },
+      })
+      if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting checks from this network right now; trying again later')
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+      const list = await res.json()
+      for (const r of list) {
+        if (r.draft || r.prerelease) continue
+        const asset = (r.assets || []).find((a) => ASSET.test(a.name))
+        const version = VERSION.exec(r.name || '')?.[1]
+        if (!asset || !version) continue
+        const sha = (asset.name.match(/([0-9a-f]{7,40})\.zip$/) || [])[1]
+        if (!best || isNewer(version, best.version))
+          best = { version, sha, url: asset.browser_download_url, size: asset.size, digest: asset.digest || null }
+      }
+      if (list.length < 100) break
     }
     return best
   }

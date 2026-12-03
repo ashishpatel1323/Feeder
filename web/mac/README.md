@@ -20,7 +20,9 @@ The app has its own storage: join your sync once in Settings to get your feeds.
 `scripts/give-me-mac-app.sh` (run on the Mac) builds the app from the latest master commit that
 touches `web/` and publishes it on GitHub Releases: tag `mac-<sha>`, asset
 `Feeder-mac-arm64-<sha>.zip`, title `Feeder <yy.mm.dd[.N]> · <sha> · Mac`. It is never marked
-Latest, because the phone app takes its APK from `/releases/latest`. `--install` also copies the
+Latest, because the phone app takes its APK from `/releases/latest`. It also uploads
+`latest-mac.json` to the fixed `mac-latest` release, which the app reads first: a plain download, so
+GitHub's API limit (60 an hour per IP) doesn't apply. The paged releases API is the fallback. `--install` also copies the
 build to `~/Applications` (quit Feeder first).
 
 The installed app (`updater.cjs`) checks those releases 30 s after it opens, every 6 hours and when
