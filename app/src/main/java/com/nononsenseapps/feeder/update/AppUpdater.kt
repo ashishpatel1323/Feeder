@@ -91,7 +91,7 @@ sealed interface UpdateState {
  * the system installer updates in place.
  */
 object AppUpdater {
-    private const val TAG = "FeederUpdater"
+    private const val LOG_TAG = "FEEDER_UPDATER"
     private const val REPO = "ashishpatel1323/Feeder"
     private val zone: ZoneId = ZoneId.of("Asia/Kolkata")
     private val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yy.MM.dd")
@@ -136,7 +136,7 @@ object AppUpdater {
                     try {
                         findUpdate()?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
                     } catch (e: Exception) {
-                        Log.w(TAG, "Update check failed", e)
+                        Log.w(LOG_TAG, "Update check failed", e)
                         UpdateState.Failed("Couldn't reach GitHub")
                     }
             }
@@ -284,7 +284,7 @@ object AppUpdater {
                     _state.value = UpdateState.ReadyToInstall(update, file)
                     withContext(Dispatchers.Main) { install(app, file) }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Update download failed", e)
+                    Log.w(LOG_TAG, "Update download failed", e)
                     _state.value = UpdateState.Failed("Download failed", update)
                 }
             }
@@ -306,7 +306,7 @@ object AppUpdater {
             try {
                 context.startActivity(settings)
             } catch (e: ActivityNotFoundException) {
-                Log.w(TAG, "No unknown-sources settings screen", e)
+                Log.w(LOG_TAG, "No unknown-sources settings screen", e)
             }
             return
         }
@@ -318,7 +318,7 @@ object AppUpdater {
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            Log.w(TAG, "No package installer", e)
+            Log.w(LOG_TAG, "No package installer", e)
             _state.update { UpdateState.Failed("No installer found on this device") }
         }
     }
@@ -334,7 +334,7 @@ object AppUpdater {
                     json.decodeFromString<List<ReleaseNote>>(it.readText())
                 }
             }.getOrElse {
-                Log.w(TAG, "No release notes in this APK", it)
+                Log.w(LOG_TAG, "No release notes in this APK", it)
                 emptyList()
             }
         notesCache = notes

@@ -33,16 +33,27 @@ data class ForkRelease(
     val title: String,
 )
 
+// A merge commit ("Merge pull request #205 from …") names its PR in the body, so use that
+fun releaseTitle(
+    subject: String,
+    body: String,
+): String {
+    val pr = Regex("""^Merge pull request #(\d+)""").find(subject) ?: return subject
+    val title = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return subject
+    return "$title (#${pr.groupValues[1]})"
+}
+
 fun forkReleases(log: String): List<ForkRelease> {
     val zone = ZoneId.of("Asia/Kolkata")
     val fmt = DateTimeFormatter.ofPattern("yy.MM.dd")
     val commits =
         log
-            .lines()
-            .mapNotNull { line ->
-                val parts = line.split('\u001f')
+            .split('\u001e')
+            .mapNotNull { record ->
+                val parts = record.trim().split('\u001f')
                 if (parts.size < 3) return@mapNotNull null
-                Triple(parts[0], parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2])
+                val time = parts[1].toLongOrNull() ?: return@mapNotNull null
+                Triple(parts[0], time, releaseTitle(parts[2], parts.getOrNull(3).orEmpty()))
             }.reversed() // oldest first, to count each day's merges
     val perDay = mutableMapOf<String, Int>()
     return commits
@@ -62,7 +73,7 @@ val forkHistory: List<ForkRelease> =
     forkReleases(
         providers
             .exec {
-                commandLine("git", "log", "--first-parent", "-n", "400", "--format=%H%x1f%ct%x1f%s")
+                commandLine("git", "log", "--first-parent", "-n", "400", "--format=%H%x1f%ct%x1f%s%x1f%b%x1e")
                 isIgnoreExitValue = true
             }.standardOutput.asText
             .get(),

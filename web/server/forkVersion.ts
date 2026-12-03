@@ -17,16 +17,26 @@ export function versionDay(time: number): string {
   return `${p(d.getUTCFullYear() % 100)}.${p(d.getUTCMonth() + 1)}.${p(d.getUTCDate())}`
 }
 
+/** A merge commit ("Merge pull request #205 from …") names its PR in the body, so use that. */
+export function releaseTitle(subject: string, body: string): string {
+  const pr = /^Merge pull request #(\d+)/.exec(subject)
+  const title = body
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean)
+  return pr && title ? `${title} (#${pr[1]})` : subject
+}
+
 /**
  * Fork versions: the India date of each first-parent commit, yy.mm.dd, then .2, .3… for later
- * merges the same day. `log` is `git log --first-parent --format=%H%x1f%ct%x1f%s`, newest first.
+ * merges the same day. `log` is `git log --first-parent --format=%H%x1f%ct%x1f%s%x1f%b%x1e`, newest first.
  */
 export function forkReleases(log: string): ReleaseNote[] {
   const commits = log
-    .split('\n')
-    .map((line) => line.split('\x1f'))
+    .split('\x1e')
+    .map((record) => record.trim().split('\x1f'))
     .filter((p) => p.length >= 3 && /^\d+$/.test(p[1]))
-    .map(([sha, time, title]) => ({ sha, time: Number(time), title }))
+    .map(([sha, time, subject, body = '']) => ({ sha, time: Number(time), title: releaseTitle(subject, body) }))
     .reverse()
   const perDay = new Map<string, number>()
   return commits
@@ -43,7 +53,7 @@ export function forkReleases(log: string): ReleaseNote[] {
 export function readForkHistory(cwd = process.cwd()): { head: ReleaseNote; notes: ReleaseNote[] } {
   let notes: ReleaseNote[] = []
   try {
-    const log = execFileSync('git', ['log', '--first-parent', '-n', '400', '--format=%H%x1f%ct%x1f%s'], {
+    const log = execFileSync('git', ['log', '--first-parent', '-n', '400', '--format=%H%x1f%ct%x1f%s%x1f%b%x1e'], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],

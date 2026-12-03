@@ -12666,7 +12666,7 @@ span.pl-brief-title {
   font-weight: 600;
   color: var(--text-2);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   padding: 1px var(--sp-2);
 }
 .release-notes ul {
