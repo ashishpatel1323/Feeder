@@ -58,6 +58,18 @@ describe('useScreenWakeLock', () => {
     expect(held()).toBe(1)
   })
 
+  it('asks only once when the page shows again while a request is still pending', async () => {
+    await show(true)
+    locks[0].released = true
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(locks.length).toBe(2)
+    await close()
+    expect(held()).toBe(0)
+  })
+
   it('does nothing while inactive', async () => {
     await show(false)
     expect(locks.length).toBe(0)

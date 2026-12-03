@@ -11,8 +11,11 @@ export function useScreenWakeLock(active = true) {
     if (!active || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return
     let lock: WakeLockSentinel | null = null
     let done = false
+    // One request at a time: a second one while the first is pending would leak a lock
+    let pending = false
     const request = () => {
-      if (done || document.visibilityState !== 'visible' || (lock && !lock.released)) return
+      if (done || pending || document.visibilityState !== 'visible' || (lock && !lock.released)) return
+      pending = true
       navigator.wakeLock
         .request('screen')
         .then((l) => {
@@ -20,6 +23,7 @@ export function useScreenWakeLock(active = true) {
           else lock = l
         })
         .catch(() => undefined)
+        .finally(() => (pending = false))
     }
     request()
     document.addEventListener('visibilitychange', request)
