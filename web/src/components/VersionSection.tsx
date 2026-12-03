@@ -39,6 +39,42 @@ function groupByDay(notes: Note[]): { day: string; notes: Note[] }[] {
 
 type Status = 'checking' | 'current' | { version: string } | 'offline'
 
+/** The Mac app's updater (web/mac/updater.cjs), served by its local server only. */
+type MacUpdate = {
+  mac: true
+  status: 'dev' | 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'error'
+  latest: { version: string; sha: string } | null
+  progress: number
+  error: string | null
+}
+
+const appHeaders = { 'x-feeder-app': '1' }
+
+async function macUpdate(path: string, method = 'GET'): Promise<MacUpdate | null> {
+  const r = await fetch(`/api/update/${path}`, { method, headers: appHeaders, cache: 'no-store' })
+  if (!r.ok && r.status !== 409) return null
+  const body = (await r.json().catch(() => null)) as MacUpdate | null
+  return body?.mac ? body : null
+}
+
+function macLine(u: MacUpdate): string {
+  switch (u.status) {
+    case 'dev':
+      return 'Development build: updates come from your own builds'
+    case 'idle':
+    case 'checking':
+      return 'Checking GitHub for a newer version…'
+    case 'current':
+      return 'Up to date'
+    case 'downloading':
+      return `Downloading ${u.latest?.version ?? 'the new version'} in the background… ${Math.round(u.progress * 100)}%`
+    case 'ready':
+      return `Version ${u.latest?.version ?? ''} is ready. It installs when you quit Feeder.`
+    case 'error':
+      return `Couldn't update: ${u.error ?? 'unknown error'}`
+  }
+}
+
 /**
  * Settings > Version: this build's date version (yy.mm.dd, .2 for a later merge that day), a
  * Reload when a newer deploy is live, and What's new for this and older versions. The phone app
@@ -47,6 +83,27 @@ type Status = 'checking' | 'current' | { version: string } | 'offline'
 export function VersionSection() {
   const [status, setStatus] = useState<Status>('checking')
   const [showAll, setShowAll] = useState(false)
+  // Set in the Mac app, which updates itself from GitHub Releases instead of reloading
+  const [mac, setMac] = useState<MacUpdate | null>(null)
+
+  useEffect(() => {
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = (u: MacUpdate | null) => {
+      if (!live || !u) return
+      setMac(u)
+      if (u.status === 'idle' || u.status === 'checking' || u.status === 'downloading')
+        timer = setTimeout(() => void macUpdate('status').then(poll).catch(() => undefined), 1500)
+    }
+    // Opening Settings checks GitHub again (the app also checks on its own every 6 hours)
+    macUpdate('check', 'POST')
+      .then(poll)
+      .catch(() => undefined)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -72,7 +129,9 @@ export function VersionSection() {
             {build.version} <span className="muted">· {build.sha.slice(0, 8)}</span>
           </div>
           <div className="muted small">
-            {status === 'checking'
+            {mac
+              ? macLine(mac)
+              : status === 'checking'
               ? 'Checking for a newer version…'
               : status === 'current'
                 ? 'Up to date'
@@ -81,7 +140,13 @@ export function VersionSection() {
                   : `Version ${status.version} is out`}
           </div>
         </div>
-        {typeof status === 'object' ? (
+        {mac ? (
+          mac.status === 'ready' ? (
+            <button className="mf-btn primary" onClick={() => void macUpdate('install', 'POST').then((u) => u && setMac(u))}>
+              Restart to update
+            </button>
+          ) : null
+        ) : typeof status === 'object' ? (
           <button className="mf-btn primary" onClick={() => location.reload()}>
             Reload to update
           </button>

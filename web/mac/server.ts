@@ -233,7 +233,37 @@ async function briefApi(req: IncomingMessage, res: ServerResponse, origin: strin
   }
 }
 
-export function startServer(root: string, port: number, opts: { mcpDir?: string; nodeBin?: string } = {}): Promise<number> {
+/** The Mac app's updater (updater.cjs), handed in by main.cjs. */
+export interface Updater {
+  status(): unknown
+  check(): Promise<void>
+  install(): boolean
+}
+
+/**
+ * /api/update/status|check|install: Settings > Version in the Mac app (newer builds from GitHub
+ * Releases, downloaded in the background). Only this app's own page may call it.
+ */
+async function updateApi(req: IncomingMessage, res: ServerResponse, origin: string, updater: Updater | undefined) {
+  const send = (status: number, body: unknown) => {
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(body))
+  }
+  const sameOrigin = req.headers.origin === origin || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin')
+  if (!sameOrigin || req.headers['x-feeder-app'] !== '1') return send(403, { error: 'Forbidden' })
+  if (!updater) return send(404, { error: 'Not found' })
+  const path = new URL(req.url ?? '/', 'http://x').pathname
+  if (path === '/api/update/status' && req.method === 'GET') return send(200, updater.status())
+  if (req.method !== 'POST') return send(405, { error: 'Use POST' })
+  if (path === '/api/update/check') {
+    void updater.check()
+    return send(200, updater.status())
+  }
+  if (path === '/api/update/install') return send(updater.install() ? 200 : 409, updater.status())
+  return send(404, { error: 'Not found' })
+}
+
+export function startServer(root: string, port: number, opts: { mcpDir?: string; nodeBin?: string; updater?: Updater } = {}): Promise<number> {
   const origin = `http://127.0.0.1:${port}`
   if (opts.mcpDir) {
     configureMcp(opts.mcpDir, opts.nodeBin)
@@ -244,6 +274,7 @@ export function startServer(root: string, port: number, opts: { mcpDir?: string;
       if (req.url?.startsWith('/api/mcp/')) return mcpApi(req, res, origin)
       if (req.url?.startsWith('/api/bookaudio/')) return bookAudioApi(req, res, origin)
       if (req.url?.startsWith('/api/brief/')) return briefApi(req, res, origin)
+      if (req.url?.startsWith('/api/update/')) return updateApi(req, res, origin, opts.updater)
       if (req.url?.startsWith('/api/ytdl/')) return ytdlMiddleware(req, res, () => undefined)
       if (req.url?.startsWith('/api/')) return api(req, res)
       return file(root, req, res)
