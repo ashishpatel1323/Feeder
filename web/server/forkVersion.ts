@@ -53,6 +53,13 @@ export function forkReleases(log: string): ReleaseNote[] {
 export function readForkHistory(cwd = process.cwd()): { head: ReleaseNote; notes: ReleaseNote[] } {
   let notes: ReleaseNote[] = []
   try {
+    // Vercel and CI clone shallowly; versions (.2, .3) and notes need the history
+    const shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (shallow === 'true') execFileSync('git', ['fetch', '--quiet', '--deepen=400'], { cwd, stdio: 'ignore', timeout: 30_000 })
+  } catch {
+    // Offline or no remote: use what's there
+  }
+  try {
     const log = execFileSync('git', ['log', '--first-parent', '-n', '400', '--format=%H%x1f%ct%x1f%s%x1f%b%x1e'], {
       cwd,
       encoding: 'utf8',

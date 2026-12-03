@@ -168,6 +168,8 @@ fun WhatsNewScreen(
                             when (state) {
                                 UpdateState.Checking -> stringResource(R.string.update_checking)
                                 UpdateState.UpToDate -> stringResource(R.string.update_up_to_date)
+                                // Failures with no update to retry (GitHub unreachable): refresh retries
+                                is UpdateState.Failed -> (state as UpdateState.Failed).takeIf { it.update == null }?.message
                                 else -> null
                             },
                         ).joinToString(" · "),

@@ -101,8 +101,11 @@ object AppUpdater {
     val shortSha: String get() = BuildConfig.GIT_SHA.take(8)
     val upstreamVersion: String get() = BuildConfig.UPSTREAM_VERSION
 
-    /** Debug builds use another signing key, so an update from GitHub would not install over them. */
-    val canSelfUpdate: Boolean get() = !BuildConfig.DEBUG
+    /**
+     * Debug builds use another signing key, so an update from GitHub would not install over them.
+     * A build without git history (GIT_SHA "unknown") can't tell whether a release is newer.
+     */
+    val canSelfUpdate: Boolean get() = !BuildConfig.DEBUG && BuildConfig.GIT_SHA.matches(Regex("[0-9a-f]{40}"))
 
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -251,10 +254,11 @@ object AppUpdater {
         _state.value = UpdateState.Downloading(update, 0f)
         job =
             scope.launch {
+                val dir = File(app.cacheDir, "updates")
+                val file = File(dir, "feeder-${update.sha.take(8)}.apk")
                 try {
-                    val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+                    dir.mkdirs()
                     dir.listFiles()?.forEach { it.delete() }
-                    val file = File(dir, "feeder-${update.sha.take(8)}.apk")
                     val part = File(dir, "${file.name}.part")
                     client.newCall(Request.Builder().url(update.apkUrl).build()).execute().use { response ->
                         if (!response.isSuccessful) error("HTTP ${response.code}")
@@ -282,11 +286,13 @@ object AppUpdater {
                     }
                     if (!part.renameTo(file)) error("Couldn't save the APK")
                     _state.value = UpdateState.ReadyToInstall(update, file)
-                    withContext(Dispatchers.Main) { install(app, file) }
                 } catch (e: Exception) {
                     Log.w(LOG_TAG, "Update download failed", e)
                     _state.value = UpdateState.Failed("Download failed", update)
+                    return@launch
                 }
+                // Outside the download's try: an installer problem is not a failed download
+                withContext(Dispatchers.Main) { install(app, file) }
             }
     }
 
@@ -310,16 +316,19 @@ object AppUpdater {
             }
             return
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.shareimages", file)
-        val intent =
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.shareimages", file)
+            val intent =
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            Log.w(LOG_TAG, "No package installer", e)
-            _state.update { UpdateState.Failed("No installer found on this device") }
+        } catch (e: Exception) {
+            // Keep the downloaded APK so tapping Install again retries without downloading
+            Log.w(LOG_TAG, "Couldn't open the installer", e)
+            _state.update { current ->
+                if (current is UpdateState.ReadyToInstall) current else UpdateState.Failed("Couldn't open the installer")
+            }
         }
     }
 

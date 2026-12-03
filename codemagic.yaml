@@ -51,6 +51,11 @@ workflows:
           git submodule update --init --recursive
           # versionCode-related tasks count commits
           git fetch --unshallow 2>/dev/null || true
+          # The version name (yy.mm.dd.N) and release notes come from git history
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            echo "History is still shallow; the app version would be wrong" >&2
+            exit 1
+          fi
       - name: Point Gradle at the Android SDK
         script: echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/local.properties"
       - name: Build release APK

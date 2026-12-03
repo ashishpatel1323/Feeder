@@ -38,6 +38,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Settings > Version and What's new come from git history
+          fetch-depth: 0
 
       - uses: actions/setup-node@v6
         with:
