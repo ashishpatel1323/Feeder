@@ -1,3 +1,4 @@
+import { useScreenWakeLock } from '../lib/wakeLock'
 import { applySamePageArticle } from '../lib/samepage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { hasEpisode, PodcastEpisode } from './Podcast'
@@ -64,6 +65,8 @@ const pendingHighlightsSupported = typeof CSS !== 'undefined' && 'highlights' in
 
 export function Reader(p: Props) {
   const { item, feed } = p
+  // Reading: the screen stays on while an article is open
+  useScreenWakeLock()
   const bodyRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const progressRef = useRef<HTMLElement>(null)

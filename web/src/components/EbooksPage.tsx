@@ -1,3 +1,4 @@
+import { useScreenWakeLock } from '../lib/wakeLock'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { db, type Book, type Highlight, type HighlightColor } from '../lib/db'
@@ -298,6 +299,8 @@ interface Pending {
 }
 
 function BookReader({ id, at, settings, onBack, toast }: { id: string; at: string | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
+  // Reading: the screen stays on until the book is closed
+  useScreenWakeLock()
   // Same page on every device (settings.samePage): one page box and font on every screen
   const samePageRef = useRef(settings.samePage)
   samePageRef.current = settings.samePage

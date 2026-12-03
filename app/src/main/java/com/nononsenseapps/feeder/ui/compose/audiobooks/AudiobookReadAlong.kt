@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +72,7 @@ import com.nononsenseapps.feeder.model.transcript.toPlainText
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.transcript.TranscriptView
+import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 
@@ -100,11 +100,7 @@ internal fun AudiobookReadAlong(
         onDispose { transcripts.viewing(null) }
     }
     // Reading along: the screen stays on
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
     BackHandler(onBack = onClose)
     val t by remember(book.id) { transcripts.state(book.id) }.collectAsState(transcripts.current(book.id))
     val chapters = if (mine) s.chapters else remember(book) { AudiobookRules.chaptersOf(book) }
