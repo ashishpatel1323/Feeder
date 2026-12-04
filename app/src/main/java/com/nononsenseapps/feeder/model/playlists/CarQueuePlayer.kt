@@ -12,6 +12,23 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
+/**
+ * The whole book's progress for the car's second line, such as "Book 31% · 7h 40m left" (time
+ * left at the speed playing). Empty while the length is unknown, and for Player files.
+ */
+fun carQueueBookProgress(a: com.nononsenseapps.feeder.model.audiobooks.AudiobookState): String {
+    if (!a.active || a.media || a.bookLength <= 0) return ""
+    val pct = (a.bookMs * 100 / a.bookLength).toInt().coerceIn(0, 100)
+    val leftMin = ((a.bookLength - a.bookMs).coerceAtLeast(0) / a.speed.coerceAtLeast(0.25f) / 60_000).toLong()
+    val left =
+        when {
+            leftMin >= 60 -> "${leftMin / 60}h ${leftMin % 60}m left"
+            leftMin >= 1 -> "${leftMin}m left"
+            else -> "under 1m left"
+        }
+    return "Book $pct% · $left"
+}
+
 /** What the car shows for one queued item. */
 data class CarItemInfo(
     val title: String,
@@ -155,7 +172,9 @@ class CarQueuePlayer(
                                 MediaMetadata
                                     .Builder()
                                     .setTitle(c.title)
-                                    .setArtist(a.author.ifBlank { a.title })
+                                    // The car's second line: the chapter has the progress bar, so
+                                    // the whole book's progress goes here
+                                    .setArtist(listOf(a.author.ifBlank { a.title }, carQueueBookProgress(a)).filter { it.isNotBlank() }.joinToString(" · "))
                                     .setAlbumTitle(a.title)
                                     .setSubtitle(a.title)
                                     // The cover on the chapter playing only: on every chapter it was sent

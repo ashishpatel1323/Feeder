@@ -111,18 +111,11 @@ class PlaylistPlaybackService : MediaLibraryService() {
                 // Read aloud, Downloads and YouTube have their own sessions: ids must differ
                 .setId(SESSION_ID)
                 .setSessionActivity(playlistsIntent())
-                .setMediaButtonPreferences(
-                    listOf(
-                        CommandButton
-                            .Builder(CommandButton.ICON_PLAYBACK_SPEED)
-                            .setSessionCommand(SessionCommand(ACTION_SPEED, Bundle.EMPTY))
-                            .setDisplayName(getString(R.string.queue_speed))
-                            .setSlots(CommandButton.SLOT_OVERFLOW)
-                            .build(),
-                    ),
-                ).build()
+                .setMediaButtonPreferences(carButtons(currentSpeed()))
+                .build()
         scope.launch {
             playlistPlayer.state.collect {
+                refreshButtons()
                 refreshCar()
                 session?.notifyChildrenChanged(UP_NEXT, it.ids.size, null)
             }
@@ -150,7 +143,10 @@ class PlaylistPlaybackService : MediaLibraryService() {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val key = s.copy(i = 0, ms = 0, bookMs = 0)
                 val expected = shownBookMs + if (shownPlaying) ((now - shownAt) * shownSpeed).toLong() else 0L
-                if (key != shownKey || kotlin.math.abs(s.bookMs - expected) > 2_000) refreshCar()
+                refreshButtons()
+                // The book's progress line ("Book 31% · 7h 40m left") changes about once a minute
+                val label = carQueueBookProgress(s)
+                if (key != shownKey || label != shownLabel || kotlin.math.abs(s.bookMs - expected) > 2_000) refreshCar()
             }
         }
         scope.launch {
@@ -172,6 +168,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
         shownAt = android.os.SystemClock.elapsedRealtime()
         shownPlaying = s.isPlaying
         shownSpeed = s.speed
+        shownLabel = carQueueBookProgress(s)
         carPlayer.refresh()
     }
 
@@ -181,6 +178,61 @@ class PlaylistPlaybackService : MediaLibraryService() {
     private var shownAt = 0L
     private var shownPlaying = false
     private var shownSpeed = 1f
+    private var shownLabel = ""
+
+    // ---- The car's buttons: Back 30 s and a speed button that shows the speed ----
+
+    private val onAudiobook: Boolean
+        get() = !playlistPlayer.state.value.active && audiobookPlayer.state.value.active
+
+    private fun currentSpeed(): Float =
+        when {
+            onAudiobook -> audiobookPlayer.state.value.speed
+            playlistPlayer.state.value.kind == ItemKind.ARTICLE -> playlistPlayer.articleSpeed()
+            else -> playlistPlayer.state.value.audioSpeed
+        }
+
+    private var buttonSpeed = Float.NaN
+
+    /** Swaps the speed button's icon when the speed changed. */
+    private fun refreshButtons() {
+        val speed = currentSpeed()
+        if (speed == buttonSpeed) return
+        buttonSpeed = speed
+        session?.setMediaButtonPreferences(carButtons(speed))
+    }
+
+    private fun carButtons(speed: Float): List<CommandButton> {
+        buttonSpeed = speed
+        // A custom icon rather than an ICON_ constant: on Android Auto the constant's icon would
+        // win, and that icon can't say which speed is on
+        val icon = speedIcon(speed)
+        return listOf(
+            CommandButton
+                .Builder(CommandButton.ICON_SKIP_BACK_30)
+                .setSessionCommand(SessionCommand(ACTION_BACK_30, Bundle.EMPTY))
+                .setDisplayName(getString(R.string.skip_back_30))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build(),
+            (if (icon != null) CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(icon) else CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED))
+                .setSessionCommand(SessionCommand(ACTION_SPEED, Bundle.EMPTY))
+                .setDisplayName(getString(R.string.car_speed_button, formatSpeed(speed)))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build(),
+        )
+    }
+
+    private fun speedIcon(speed: Float): Int? =
+        when (kotlin.math.round(speed * 100).toInt()) {
+            100 -> R.drawable.ic_car_speed_100
+            125 -> R.drawable.ic_car_speed_125
+            150 -> R.drawable.ic_car_speed_150
+            175 -> R.drawable.ic_car_speed_175
+            200 -> R.drawable.ic_car_speed_200
+            else -> null
+        }
+
+    private fun formatSpeed(speed: Float): String = "%.2f".format(java.util.Locale.ROOT, speed).trimEnd('0').trimEnd('.') + "×"
 
     /** Who sent the play or pause being handled now, for the audiobook's history. */
     private fun requestReason(): String {
@@ -295,6 +347,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
                     MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                         .buildUpon()
                         .add(SessionCommand(ACTION_SPEED, Bundle.EMPTY))
+                        .add(SessionCommand(ACTION_BACK_30, Bundle.EMPTY))
                         .build(),
                 ).build()
 
@@ -305,7 +358,9 @@ class PlaylistPlaybackService : MediaLibraryService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction == ACTION_SPEED) {
-                if (!playlistPlayer.state.value.active && audiobookPlayer.state.value.active) audiobookPlayer.cycleSpeed() else playlistPlayer.cycleSpeed()
+                if (onAudiobook) audiobookPlayer.cycleSpeed() else playlistPlayer.cycleSpeed()
+            } else if (customCommand.customAction == ACTION_BACK_30) {
+                if (onAudiobook) audiobookPlayer.seekBy(-30_000) else playlistPlayer.seekBy(-30_000)
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
@@ -361,12 +416,13 @@ class PlaylistPlaybackService : MediaLibraryService() {
         val c = ctx
         return when {
             parentId == ROOT ->
+                // Four at most: the car shows them as tabs, and puts any more under "More". No
+                // "Up next": the Queue button on the playing screen shows what comes next
                 listOf(
+                    folder(AUDIOBOOKS, getString(R.string.tab_audiobooks), null, grid = true),
                     folder(PLAYLISTS, getString(R.string.playlists), null),
                     folder(PODCASTS, "Podcasts", null, grid = true),
-                    folder(UP_NEXT, getString(R.string.queue_up_next), null),
                     folder(DOWNLOADS, getString(R.string.downloads), null),
-                    folder(AUDIOBOOKS, getString(R.string.tab_audiobooks), null, grid = true),
                 )
             parentId == PLAYLISTS ->
                 store.playlists.value.map { pl ->
@@ -595,6 +651,7 @@ class PlaylistPlaybackService : MediaLibraryService() {
         private const val CHANNEL_ID = "playlist-playback"
         private const val NOTIFICATION_ID = 2404
         private const val ACTION_SPEED = "com.nononsenseapps.feeder.playlist.SPEED"
+        private const val ACTION_BACK_30 = "com.nononsenseapps.feeder.playlist.BACK_30"
         private const val ROOT = "root"
         private const val PLAYLISTS = "playlists"
         private const val PODCASTS = "podcasts"

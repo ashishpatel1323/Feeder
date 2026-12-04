@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto speed button: shows 1× (monochrome, the car tints it) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="16.80" android:viewportHeight="16.80">
+  <group android:translateX="5.05" android:translateY="4.40">
+    <path android:pathData="M0.40,1.6 L2.00,0 L2.00,8" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.15"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    <path android:pathData="M3.50,4.2 L6.50,7.8 M6.50,4.2 L3.50,7.8" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.15"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+  </group>
+</vector>
