@@ -5,6 +5,7 @@ import './dom.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { DB_PATH, ensureDirs } from './config.js'
 import { openDb } from './db.js'
+import { startMemoryGuard } from './crashes.js'
 import { startBackground } from './indexer.js'
 import { buildServer } from './server.js'
 
@@ -18,4 +19,5 @@ const db = openDb(DB_PATH)
 const server = buildServer(db)
 await server.connect(new StdioServerTransport())
 if (process.env.FEEDER_MCP_NO_BACKGROUND !== '1') startBackground(db)
+startMemoryGuard(process.env.FEEDER_MCP_VIA || 'an AI app over stdio (Claude Desktop, Claude Code)')
 console.error('[feeder-mcp] ready')

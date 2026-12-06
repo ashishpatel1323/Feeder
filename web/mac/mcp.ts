@@ -60,27 +60,81 @@ const entry = (script: string) => join(mcpDir, 'dist', script)
 const installed = () => !!mcpDir && existsSync(entry('http.js'))
 
 function childEnv(): NodeJS.ProcessEnv {
-  return { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: String(MCP_PORT), FEEDER_MCP_DIR: DATA_DIR }
+  return { ...process.env, ELECTRON_RUN_AS_NODE: '1', HOST: '127.0.0.1', PORT: String(MCP_PORT), FEEDER_MCP_DIR: DATA_DIR, FEEDER_MCP_VIA: 'the Feeder Mac app' }
 }
+
+/**
+ * The server's crash records (web/mcp/src/crashes.ts writes the same file): Settings › Crash log
+ * shows them. A crash the server couldn't record itself (killed, out of memory) is added here.
+ */
+const CRASHES = join(DATA_DIR, 'crashes.json')
+interface ServerCrash {
+  at: number
+  reason: 'memory' | 'stopped'
+  title: string
+  text: string
+}
+
+export async function mcpCrashes(): Promise<ServerCrash[]> {
+  try {
+    const list = JSON.parse(await readFile(CRASHES, 'utf8')) as ServerCrash[]
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+async function addCrash(c: ServerCrash) {
+  const list = await mcpCrashes()
+  // The server already wrote its own record just before it stopped
+  if (list.some((e) => Math.abs(e.at - c.at) < 15_000)) return
+  await mkdir(DATA_DIR, { recursive: true })
+  await writeFile(CRASHES, JSON.stringify([c, ...list].slice(0, 20))).catch(() => undefined)
+}
+
+/** Restarts after a crash: 10 s, then longer, at most 5 times in 30 minutes. */
+let restarts: number[] = []
+let restartTimer: NodeJS.Timeout | null = null
 
 function startChild() {
   if (child || !installed()) return
   lastError = null
+  const started = Date.now()
   const c = spawn(nodeBin, [entry('http.js')], { env: childEnv(), stdio: ['ignore', 'ignore', 'pipe'] })
   let tail = ''
   c.stderr?.on('data', (d: Buffer) => {
-    tail = (tail + d.toString()).slice(-2000)
+    tail = (tail + d.toString()).slice(-4000)
   })
-  c.on('exit', (code) => {
+  c.on('exit', (code, signal) => {
+    const wanted = child !== c // stopMcp() let go of it first
     if (child === c) child = null
-    if (code && code !== 0) lastError = tail.trim().split('\n').slice(-3).join('\n') || `MCP server stopped (exit ${code})`
+    if (wanted || (!code && !signal)) return
+    const oom = /heap out of memory|Reached heap limit/i.test(tail)
+    lastError = oom ? 'The MCP server ran out of memory.' : tail.trim().split('\n').slice(-3).join('\n') || `MCP server stopped (${signal ?? `exit ${code}`})`
+    void addCrash({
+      at: Date.now(),
+      reason: oom || code === 70 ? 'memory' : 'stopped',
+      title: oom ? 'AI agents (MCP) server ran out of memory' : `AI agents (MCP) server stopped (${signal ?? `exit ${code}`})`,
+      text: [`Started by: the Feeder Mac app`, `Process ${c.pid}, ran ${Math.round((Date.now() - started) / 60_000)} min`, '', 'Last output:', tail.trim().slice(-2500)].join('\n'),
+    })
+    const now = Date.now()
+    restarts = restarts.filter((t) => now - t < 30 * 60_000)
+    if (restarts.length >= 5 || restartTimer) return
+    restarts.push(now)
+    restartTimer = setTimeout(() => {
+      restartTimer = null
+      void readState().then((s) => s.enabled && startChild())
+    }, 10_000 * restarts.length)
   })
   child = c
 }
 
 export function stopMcp() {
-  child?.kill()
+  const c = child
   child = null
+  if (restartTimer) clearTimeout(restartTimer)
+  restartTimer = null
+  c?.kill()
 }
 
 async function token(): Promise<string | null> {
@@ -114,7 +168,7 @@ async function addToClaudeDesktop(): Promise<boolean> {
   const cfg = await readClaude()
   if (!cfg) return false
   if (existsSync(CLAUDE_CONFIG)) await copyFile(CLAUDE_CONFIG, `${CLAUDE_CONFIG}.bak-feeder`).catch(() => undefined)
-  cfg.mcpServers = { ...(cfg.mcpServers ?? {}), [SERVER_NAME]: { command: nodeBin, args: [entry('index.js')], env: { ELECTRON_RUN_AS_NODE: '1' } } }
+  cfg.mcpServers = { ...(cfg.mcpServers ?? {}), [SERVER_NAME]: { command: nodeBin, args: [entry('index.js')], env: { ELECTRON_RUN_AS_NODE: '1', FEEDER_MCP_VIA: 'Claude Desktop' } } }
   await writeFile(CLAUDE_CONFIG, JSON.stringify(cfg, null, 2))
   return true
 }

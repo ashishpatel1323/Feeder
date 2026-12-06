@@ -13,7 +13,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { handle } from '../server/handler'
 import { ytdlMiddleware } from '../server/ytdl'
-import { configureMcp, disableMcp, enableMcp, mcpStatus, resumeMcp, stopMcp } from './mcp'
+import { configureMcp, disableMcp, enableMcp, mcpCrashes, mcpStatus, resumeMcp, stopMcp } from './mcp'
 
 export { stopMcp }
 
@@ -81,7 +81,7 @@ async function file(root: string, req: IncomingMessage, res: ServerResponse) {
 }
 
 /**
- * /api/mcp/status|enable|disable: the AI agents (MCP) switch in Settings. Only this app's own page
+ * /api/mcp/status|enable|disable|crashes: the AI agents (MCP) switch in Settings, and the server's crash records. Only this app's own page
  * may call it (it hands over the sync key and edits Claude Desktop's config), so other origins and
  * simple cross-site posts are refused.
  */
@@ -95,6 +95,7 @@ async function mcpApi(req: IncomingMessage, res: ServerResponse, origin: string)
   const path = new URL(req.url ?? '/', 'http://x').pathname
   try {
     if (path === '/api/mcp/status' && req.method === 'GET') return send(200, await mcpStatus())
+    if (path === '/api/mcp/crashes' && req.method === 'GET') return send(200, await mcpCrashes())
     if (req.method !== 'POST' || !String(req.headers['content-type']).startsWith('application/json')) return send(405, { error: 'Use POST with JSON' })
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(c as Buffer)
