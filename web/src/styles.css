@@ -1542,6 +1542,234 @@ a {
   }
 }
 
+/* ---------------------------------------------------------------- settings page
+   Full-screen Settings (Dec 2026), Material 3 list–detail. Beside the green rail on tablets and
+   desktops (the rail stays usable); over everything on phones. Wide windows: section list left,
+   section right. Narrow: the list, then one section at a time with a back arrow. */
+.settings-page {
+  accent-color: var(--accent);
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  background: var(--bg);
+  color: var(--text);
+}
+@media (min-width: 600px) {
+  .settings-page {
+    left: var(--rail-w);
+  }
+}
+.settings-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 64px;
+  padding: 0 var(--sp-3);
+  flex: none;
+}
+.settings-bar h1,
+.settings-bar h2 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 500;
+  outline: none;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--sp-2) var(--sp-4);
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--sp-2) var(--sp-4);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.settings-nav-item > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.settings-nav-item:hover {
+  background: var(--surface-2);
+}
+.settings-nav-item.selected {
+  background: var(--accent-soft);
+}
+.settings-nav-item.selected > svg {
+  color: var(--text);
+}
+.settings-nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.settings-nav-title {
+  font-size: var(--fs-base);
+  font-weight: 500;
+}
+.settings-nav-line {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--surface);
+}
+.settings-detail-body {
+  width: 100%;
+  max-width: 720px;
+  padding: 0 var(--sp-6) var(--sp-6);
+}
+/* Wide: the list is a fixed column; the section sits on a card-like surface beside it */
+.settings-page.two-pane .settings-nav {
+  width: 340px;
+  flex: none;
+  background: var(--bg);
+}
+.settings-page.two-pane .settings-detail {
+  margin: var(--sp-2) var(--sp-2) var(--sp-2) 0;
+  border-radius: var(--r-xl);
+}
+.settings-page.two-pane .settings-detail > .settings-bar {
+  padding: 0 var(--sp-6);
+}
+/* Narrow: one pane at a time, full width */
+.settings-page.show-list .settings-nav {
+  flex: 1;
+}
+.settings-page.show-detail .settings-detail {
+  background: var(--bg);
+}
+@media (max-width: 599px) {
+  .settings-detail-body {
+    padding: 0 var(--sp-4) var(--sp-6);
+  }
+}
+
+/* Groups inside a section: a small accent title instead of a heading, no rule after the last */
+.settings-detail-body .settings-section {
+  padding: var(--sp-4) 0;
+}
+.settings-detail-body .settings-section h3 {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.01em;
+}
+/* A group alone on its page repeats the page title: hide it */
+.settings-detail-body > .settings-section:only-child > h3 {
+  display: none;
+}
+.settings-detail-body .settings-section label.check .hint,
+.settings-link .hint {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.settings-detail-body label.row-label select {
+  max-width: 60%;
+}
+.settings-detail-body .range-value {
+  min-width: 7ch;
+  text-align: right;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+/* Switches: on/off settings read as Material switches, label first, switch at the end */
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check,
+.settings-detail-body .voice-model > label.check {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: 48px;
+}
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check > input[type='checkbox'],
+.settings-detail-body .voice-model > label.check > input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  border: 2px solid var(--text-3);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check > input[type='checkbox']::before,
+.settings-detail-body .voice-model > label.check > input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transform: translateY(-50%);
+  transition: left 0.15s, width 0.15s, height 0.15s, background 0.15s;
+}
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check > input[type='checkbox']:checked,
+.settings-detail-body .voice-model > label.check > input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check > input[type='checkbox']:checked::before,
+.settings-detail-body .voice-model > label.check > input[type='checkbox']:checked::before {
+  left: 22px;
+  width: 24px;
+  height: 24px;
+  background: var(--accent-ink);
+}
+.settings-detail-body .settings-section:not(.bar-tabs) > label.check > input[type='checkbox']:disabled,
+.settings-detail-body .voice-model > label.check > input[type='checkbox']:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* A row that opens another screen (Manage feeds and folders) */
+.settings-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--sp-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-align: left;
+}
+.settings-link > svg {
+  color: var(--text-2);
+}
+
 /* ---------------------------------------------------------------- dialogs */
 
 .modal-backdrop {

@@ -18,7 +18,8 @@ import { effectiveLayout, unreadOlderThan } from './lib/listLayout'
 import { Reader } from './components/Reader'
 import { FlipMode } from './components/FlipMode'
 import { DownloadsPage } from './components/Downloads'
-import { AddFeedDialog, EditFeedDialog, SettingsDialog } from './components/Dialogs'
+import { AddFeedDialog, EditFeedDialog } from './components/Dialogs'
+import { SettingsPage } from './components/SettingsPage'
 import { ManageFeeds } from './components/ManageFeeds'
 import { FeedPage } from './components/FeedPage'
 import { HighlightsPage } from './components/Highlights'
@@ -1808,7 +1809,7 @@ export default function App() {
           <p>Select an article. Keyboard: ⌘K or / search everything, G then F, Y, D, P, L, B, Z or H switch tabs, J / K next and previous, F flip mode, R read aloud, S save, M unread, O open original, [ hide or show feeds.</p>
         </section>
       )}
-      {dialog?.kind === 'settings' ? <SettingsDialog
+      {dialog?.kind === 'settings' ? <SettingsPage
           settings={settings}
           onClose={() => setDialog(null)}
           toast={toast}
