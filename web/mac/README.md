@@ -15,6 +15,23 @@ The app ends up in `release/mac-arm64/Feeder.app`. yt-dlp and ffmpeg are taken f
 `~/.local/bin`, `~/homebrew/bin`, `/opt/homebrew/bin` or `/usr/local/bin`.
 The app has its own storage: join your sync once in Settings to get your feeds.
 
+## Releases and updates
+
+`scripts/give-me-mac-app.sh` (run on the Mac) builds the app from the latest master commit that
+touches `web/` and publishes it on GitHub Releases: tag `mac-<sha>`, asset
+`Feeder-mac-arm64-<sha>.zip`, title `Feeder <yy.mm.dd[.N]> · <sha> · Mac`. It is never marked
+Latest, because the phone app takes its APK from `/releases/latest`. It also uploads
+`latest-mac.json` to the fixed `mac-latest` release, which the app reads first: a plain download, so
+GitHub's API limit (60 an hour per IP) doesn't apply. The paged releases API is the fallback. `--install` also copies the
+build to `~/Applications` (quit Feeder first).
+
+The installed app (`updater.cjs`) checks those releases 30 s after it opens, every 6 hours and when
+Settings › Version is opened. A newer version (by the date version) downloads in the background,
+is checked against GitHub's SHA-256 digest and `codesign --verify`, and replaces
+`Feeder.app` when you quit, or right away with **Restart to update**. The app is only ad-hoc signed,
+so Electron's own autoUpdater (Squirrel.Mac, which needs a Developer ID) isn't used; files the app
+downloads itself carry no quarantine flag, so Gatekeeper lets the new copy open.
+
 ## Open in IINA
 
 YouTube articles have an **Open in IINA** button (on any Mac, in the app or a browser). It
