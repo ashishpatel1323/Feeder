@@ -89,6 +89,40 @@ export async function fetchOgImages(items: Item[], limit = 12): Promise<void> {
   )
 }
 
+/**
+ * Picture layouts (Magazine, Card, Column): a row with no picture asks for its page's og:image when
+ * it scrolls into view, whatever the feed's "Enhance thumbnails" switch says. Feeds like TechCrunch
+ * put no pictures in their RSS at all. A few pages at a time, each article once (ogChecked).
+ */
+const ogQueue: Item[] = []
+const ogAsked = new Set<string>()
+let ogRunning = 0
+const OG_AT_ONCE = 4
+
+export function wantsOgImage(item: Pick<Item, 'imageUrl' | 'ogChecked' | 'link'>): boolean {
+  return !item.imageUrl && !item.ogChecked && !!item.link && /^https?:/i.test(item.link)
+}
+
+export function queueOgImage(item: Item): void {
+  if (!wantsOgImage(item) || ogAsked.has(item.id)) return
+  ogAsked.add(item.id)
+  ogQueue.push(item)
+  pumpOg()
+}
+
+function pumpOg() {
+  while (ogRunning < OG_AT_ONCE && ogQueue.length) {
+    const item = ogQueue.shift()!
+    ogRunning++
+    fetchOgImages([item], 1)
+      .catch(() => undefined)
+      .finally(() => {
+        ogRunning--
+        pumpOg()
+      })
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Summaries through any OpenAI-compatible API (OpenAI, Ollama's /v1, LM Studio, ...)
 

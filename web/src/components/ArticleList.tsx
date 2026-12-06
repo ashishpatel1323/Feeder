@@ -42,6 +42,10 @@ interface Props {
   onMarkOlderThan: (cutoff: number) => void
   /** Articles: open and read aloud. */
   onListen?: (item: Item) => void
+  /** ↻ in the header: refresh all feeds (the same as the rail's ↻). */
+  onRefresh?: () => void
+  /** Set while a refresh runs: "sync" or "3/40". */
+  refreshing?: string | null
   toast?: Toast
 }
 
@@ -435,6 +439,15 @@ export function ArticleList(p: Props) {
           <span className="only-narrow">
             <IconButton icon="search" label="Search everything" onClick={p.onSearch} />
           </span>
+        ) : null}
+        {p.onRefresh ? (
+          <IconButton
+            icon="refresh"
+            className={p.refreshing ? 'is-refreshing' : undefined}
+            label={p.refreshing ? (p.refreshing === 'sync' ? 'Syncing…' : `Refreshing ${p.refreshing}`) : 'Refresh all feeds'}
+            disabled={!!p.refreshing}
+            onClick={p.onRefresh}
+          />
         ) : null}
         <IconButton icon="flip" label="Flip mode (F)" text="Flip" kbd="F" onClick={p.onFlip} />
         {/* Mark all as read, and ▾ for "older than" (by publication date) */}
