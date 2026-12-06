@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.DynamicFeed
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
@@ -28,7 +29,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DynamicFeed
@@ -37,10 +41,14 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -72,8 +80,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The bottom bar's tabs. Search is not a tab: every tab's top bar is a "Search everything" bar
- * that opens global search.
+ * The app's places: each can sit in the bottom bar or in the More sheet (Customize tab bar). There
+ * is no Library: Saved, Highlights, Downloads and Settings are tabs of their own.
  */
 enum class MainTab {
     /** Home shelves (redesign): the first tab */
@@ -81,32 +89,39 @@ enum class MainTab {
     FEEDS,
     YOUTUBE,
     PLAYLISTS,
-    LIBRARY,
 
-    /** Ebooks, Audiobooks and ZIM, as subtabs of one destination */
+    /** Ebooks, Audiobooks, ZIM and Player, as subtabs of one destination */
     BOOKS,
+    SAVED,
+    HIGHLIGHTS,
+    DOWNLOADS,
     HISTORY,
 
-    /** Search everything (and browse), as a tab */
+    /** Search everything (and browse), as a tab; from More it opens full screen */
     SEARCH,
+
+    /** Settings, as a tab; from More it opens full screen */
+    SETTINGS,
 }
 
 /** Bar tab names saved before Books existed: each of them is Books now. */
 private val OLD_BOOK_TABS = setOf("EBOOKS", "AUDIOBOOKS", "ZIM")
 
+/** Library (gone) was mostly Saved. */
+private const val OLD_LIBRARY_TAB = "LIBRARY"
+
 /**
- * Which tabs the bottom bar shows, in order (Settings > Bottom bar tabs). Every tab is optional,
- * but at least one is picked. Without Library, the bar ends with a More tab (Library's screen),
- * which lists the tabs left out, Settings and Sync, so every screen stays reachable.
+ * Which tabs the bottom bar shows, in order (Customize tab bar). At most [MAX] tabs, at least one,
+ * then always More: More opens a sheet with every tab left out, then Customize.
  */
 object BottomBarTabs {
     private const val PREFS = "main_tabs"
-    // v2: the redesign starts everyone on Home, Feeds, Library, Search once (Settings > Bottom bar tabs changes it)
+    // v2: the redesign starts everyone on Home, Feeds, Library, Search once (Library is Saved now)
     private const val KEY = "bar_tabs_v2"
 
-    /** At most this many items in the bar, counting More. */
-    const val MAX = 5
-    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.LIBRARY, MainTab.SEARCH)
+    /** At most this many tabs in the bar, not counting More. */
+    const val MAX = 4
+    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.SAVED, MainTab.SEARCH)
 
     private val _tabs = MutableStateFlow<List<MainTab>?>(null)
 
@@ -127,7 +142,7 @@ object BottomBarTabs {
         _tabs.value = clean
     }
 
-    /** Saved order, without unknown names, at most [MAX] items in the bar. */
+    /** Saved order, without unknown names, at most [MAX] tabs (a fifth tab saved before More existed moves to More). */
     fun parse(saved: String?): List<MainTab> =
         if (saved.isNullOrBlank()) {
             DEFAULT
@@ -135,7 +150,11 @@ object BottomBarTabs {
             normalize(
                 saved.split(',').mapNotNull { raw ->
                     val name = raw.trim()
-                    if (name in OLD_BOOK_TABS) MainTab.BOOKS else MainTab.entries.firstOrNull { it.name == name }
+                    when (name) {
+                        in OLD_BOOK_TABS -> MainTab.BOOKS
+                        OLD_LIBRARY_TAB -> MainTab.SAVED
+                        else -> MainTab.entries.firstOrNull { it.name == name }
+                    }
                 },
             )
         }
@@ -143,14 +162,30 @@ object BottomBarTabs {
     fun normalize(tabs: List<MainTab>): List<MainTab> {
         val distinct = tabs.distinct()
         if (distinct.isEmpty()) return DEFAULT
-        return distinct.take(limit(distinct))
+        return distinct.take(MAX)
     }
 
-    /** How many tabs can be picked: one less without Library, to leave room for More. */
-    fun limit(picked: Collection<MainTab>): Int = if (MainTab.LIBRARY in picked) MAX else MAX - 1
+    /** The tabs in the More sheet: every tab not in [bar], in the usual order. */
+    fun more(bar: List<MainTab>): List<MainTab> = MainTab.entries.filter { it !in bar }
 
-    /** What the bar shows for [picked]: those tabs, then More (Library's screen) when Library isn't one of them. */
-    fun shown(picked: List<MainTab>): List<MainTab> = if (MainTab.LIBRARY in picked) picked else picked + MainTab.LIBRARY
+    /**
+     * Customize tab bar's plus: [tab] goes to the end of the bar. When the bar is full, its last tab
+     * makes room and moves to More.
+     */
+    fun add(
+        bar: List<MainTab>,
+        tab: MainTab,
+    ): List<MainTab> {
+        if (tab in bar) return bar
+        val room = if (bar.size >= MAX) bar.dropLast(1) else bar
+        return room + tab
+    }
+
+    /** Customize tab bar's minus: [tab] moves to More. The last tab can't be removed. */
+    fun remove(
+        bar: List<MainTab>,
+        tab: MainTab,
+    ): List<MainTab> = if (bar.size <= 1) bar else bar - tab
 }
 
 /** The Feeds tab's views: Latest, By feed (the tiles) and Discover. */
@@ -158,7 +193,7 @@ enum class FeedsView { LATEST, BY_FEED, DISCOVER }
 
 /**
  * Which tab a screen belongs to, or null for screens that show no bottom bar (reader, settings,
- * search...). A tab's screens belong to it when it is in [bar], else to Library (More).
+ * search...). A tab left out of [bar] lights up More (see [MainBottomBar]).
  */
 fun NavBackStackEntry.mainTab(bar: List<MainTab> = BottomBarTabs.DEFAULT): MainTab? = mainTabOf(destination.route, arguments?.getLong("id"), bar)
 
@@ -168,20 +203,21 @@ fun mainTabOf(
     feedId: Long?,
     bar: List<MainTab>,
 ): MainTab? {
-    fun own(tab: MainTab) = if (tab in bar) tab else MainTab.LIBRARY
     return when (route) {
-        HomeDestination.route -> own(MainTab.FEEDS)
+        HomeDestination.route -> MainTab.FEEDS
         FeedDestination.route ->
-            if (feedId == ID_SAVED_ARTICLES) MainTab.LIBRARY else own(MainTab.FEEDS)
-        DiscoverDestination.route -> own(MainTab.FEEDS)
-        PlaylistsDestination.route -> own(MainTab.PLAYLISTS)
-        LibraryDestination.route, DownloadsDestination.route, HighlightsDestination.route -> MainTab.LIBRARY
-        YouTubeDestination.route -> own(MainTab.YOUTUBE)
-        BooksDestination.route, MediaDestination.route -> own(MainTab.BOOKS)
-        HistoryDestination.route -> own(MainTab.HISTORY)
-        ShelvesDestination.route -> own(MainTab.HOME)
+            if (feedId == ID_SAVED_ARTICLES) MainTab.SAVED else MainTab.FEEDS
+        DiscoverDestination.route -> MainTab.FEEDS
+        PlaylistsDestination.route -> MainTab.PLAYLISTS
+        DownloadsDestination.route -> MainTab.DOWNLOADS
+        HighlightsDestination.route -> MainTab.HIGHLIGHTS
+        YouTubeDestination.route -> MainTab.YOUTUBE
+        BooksDestination.route, MediaDestination.route -> MainTab.BOOKS
+        HistoryDestination.route -> MainTab.HISTORY
+        ShelvesDestination.route -> MainTab.HOME
         // Search is a full screen of its own unless it's a tab
         GlobalSearchDestination.route -> if (MainTab.SEARCH in bar) MainTab.SEARCH else null
+        SettingsDestination.route -> if (MainTab.SETTINGS in bar) MainTab.SETTINGS else null
         else -> null
     }
 }
@@ -191,7 +227,6 @@ fun NavBackStackEntry.wantsSharedMiniPlayer(): Boolean =
     when (destination.route) {
         HomeDestination.route,
         DiscoverDestination.route,
-        LibraryDestination.route,
         DownloadsDestination.route,
         HighlightsDestination.route,
         MediaDestination.route,
@@ -217,6 +252,7 @@ object FeedsViewPreference {
 }
 
 private val latestRoute = "feed?id=$ID_ALL_FEEDS&tag="
+private val savedRoute = "feed?id=$ID_SAVED_ARTICLES&tag="
 
 /**
  * Switches the Feeds tab between Latest, By feed and Discover. Home stays under the other two, so
@@ -246,14 +282,14 @@ fun NavController.showFeedsView(
 }
 
 /**
- * Opens [tab]. Playlists and Library keep where they were (scroll, open playlist);
+ * Opens [tab]. Playlists and Books keep where they were (scroll, open playlist);
  * the Feeds tab and tapping the current tab go back to that tab's first screen.
  */
 fun NavController.openTab(
     context: Context,
     tab: MainTab,
     current: MainTab?,
-    bar: List<MainTab> = BottomBarTabs.shown(BottomBarTabs.DEFAULT),
+    bar: List<MainTab> = BottomBarTabs.DEFAULT,
 ) {
     val now = if (dropOtherTabsScreens(bar)) currentBackStackEntry?.mainTab(bar) else current
     if (tab == MainTab.FEEDS) {
@@ -264,7 +300,10 @@ fun NavController.openTab(
         when (tab) {
             MainTab.YOUTUBE -> YouTubeDestination.route
             MainTab.PLAYLISTS -> "playlists"
-            MainTab.LIBRARY -> LibraryDestination.route
+            MainTab.SAVED -> savedRoute
+            MainTab.HIGHLIGHTS -> HighlightsDestination.route
+            MainTab.DOWNLOADS -> DownloadsDestination.route
+            MainTab.SETTINGS -> SettingsDestination.route
             MainTab.BOOKS -> BooksDestination.ROOT
             MainTab.HISTORY -> HistoryDestination.route
             MainTab.FEEDS -> HomeDestination.route
@@ -278,7 +317,7 @@ fun NavController.openTab(
                 MainTab.BOOKS -> BooksDestination.route
                 else -> root
             }
-        // A left-out tab's screens belong to More: its root may have left the stack (Feeds pops to Home)
+        // The tab's root may have left the stack (Feeds pops to Home)
         if (popBackStack(rootRoute, inclusive = false)) return
     }
     navigate(root) {
@@ -312,37 +351,56 @@ private fun NavController.dropOtherTabsScreens(bar: List<MainTab>): Boolean {
     return true
 }
 
+/**
+ * The bottom bar: the picked tabs, then More. More opens the More sheet and reads Less while it is
+ * open; it is also lit while a tab from the sheet is on screen.
+ */
 @Composable
 fun MainBottomBar(
     current: MainTab?,
     onSelect: (MainTab) -> Unit,
+    moreOpen: Boolean,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
     tabs: List<MainTab> = BottomBarTabs.DEFAULT,
+    windowInsets: WindowInsets = NavigationBarDefaults.windowInsets,
 ) {
-    NavigationBar(modifier) {
-        BottomBarTabs.shown(tabs).forEach { tab ->
-            val selected = tab == current
-            val (filled, outlined, label) = if (tab == MainTab.LIBRARY && tab !in tabs) moreLook() else tab.look()
+    NavigationBar(modifier, windowInsets = windowInsets) {
+        tabs.forEach { tab ->
+            val selected = tab == current && !moreOpen
+            val (filled, outlined, label) = tab.look()
             NavigationBarItem(
                 selected = selected,
                 onClick = { onSelect(tab) },
                 icon = { Icon(if (selected) filled else outlined, contentDescription = null) },
-                // A long label shrinks a little instead of wrapping
-                label = {
-                    Text(
-                        stringResource(label),
-                        maxLines = 1,
-                        softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize),
-                    )
-                },
+                label = { BarLabel(stringResource(label)) },
             )
         }
+        val moreSelected = moreOpen || (current != null && current !in tabs)
+        NavigationBarItem(
+            selected = moreSelected,
+            onClick = onMore,
+            icon = {
+                Icon(
+                    if (moreOpen) Icons.Filled.ExpandMore else if (moreSelected) Icons.Filled.MoreHoriz else Icons.Outlined.MoreHoriz,
+                    contentDescription = null,
+                )
+            },
+            label = { BarLabel(stringResource(if (moreOpen) R.string.tab_less else R.string.tab_more)) },
+        )
     }
 }
 
-/** Library's screen, when Library itself isn't picked: it holds the tabs left out and Settings. */
-private fun moreLook(): Triple<ImageVector, ImageVector, Int> = Triple(Icons.Filled.MoreHoriz, Icons.Outlined.MoreHoriz, R.string.tab_more)
+/** A long label shrinks a little instead of wrapping. */
+@Composable
+internal fun BarLabel(text: String) {
+    Text(
+        text,
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize),
+    )
+}
 
 internal fun MainTab.look(): Triple<ImageVector, ImageVector, Int> =
     when (this) {
@@ -351,9 +409,12 @@ internal fun MainTab.look(): Triple<ImageVector, ImageVector, Int> =
         MainTab.FEEDS -> Triple(Icons.Filled.DynamicFeed, Icons.Outlined.DynamicFeed, R.string.tab_feeds)
         MainTab.PLAYLISTS -> Triple(Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic, R.string.playlists)
         MainTab.YOUTUBE -> Triple(Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions, R.string.tab_youtube)
-        MainTab.LIBRARY -> Triple(Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, R.string.tab_library)
         MainTab.BOOKS -> Triple(Icons.Filled.AutoStories, Icons.Outlined.AutoStories, R.string.tab_books)
+        MainTab.SAVED -> Triple(Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, R.string.tab_saved)
+        MainTab.HIGHLIGHTS -> Triple(Icons.Filled.BorderColor, Icons.Outlined.BorderColor, R.string.highlights)
+        MainTab.DOWNLOADS -> Triple(Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, R.string.downloads)
         MainTab.HISTORY -> Triple(Icons.Filled.History, Icons.Outlined.History, R.string.tab_history)
+        MainTab.SETTINGS -> Triple(Icons.Filled.Settings, Icons.Outlined.Settings, R.string.action_settings)
     }
 
 /** What the tab screens need from the app shell, so they don't each take these as parameters. */

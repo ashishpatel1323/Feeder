@@ -45,9 +45,8 @@ import { PlayerPage } from './components/PlayerPage'
 import { useAudiobookPlayer } from './lib/audiobooks/player'
 import { bookIdOfItem } from './lib/ebooks/library'
 import { DROPBOX_TS_KEY } from './lib/dropbox'
-import { feedsViewIsLatest, FeedsSwitch, type FeedsView, lastBookTab, LibraryPage, loadBarTabs, rememberFeedsView, TabBar, useTabShortcuts, type Tab } from './components/Tabs'
+import { feedsViewIsLatest, FeedsSwitch, type FeedsView, lastBookTab, loadBarTabs, rememberFeedsView, TabBar, useTabShortcuts, type Tab } from './components/Tabs'
 import { OPEN_SEARCH_EVENT } from './components/Shelf'
-import { useVideoJobs, useVideoSavingAvailable } from './lib/offline'
 import { createItemReuser } from './lib/itemreuse'
 import { useYouTubeData, YouTubeTab, type YouTubeView } from './components/YouTubeTab'
 import { YouTubeWatch, type WatchTarget } from './components/YouTubeWatch'
@@ -70,8 +69,8 @@ const HOME_HASH = '#/home'
 const isHomeHash = () => window.location.hash === HOME_HASH
 /** Discover: find new feeds, podcasts and YouTube channels. */
 const DISCOVER_HASH = '#/discover'
-const LIBRARY_HASH = '#/library'
-const isLibraryHash = () => window.location.hash === LIBRARY_HASH
+/** The old Library page; opens Saved now. */
+const isLibraryHash = () => window.location.hash === '#/library'
 /** History: everything opened, and highlights, notes and feeds changed (recent.ts). */
 const HISTORY_HASH = '#/history'
 /** Home's shelves (redesign). #/home is the By feed tiles, so Home lives at #/start. */
@@ -118,7 +117,7 @@ const audiobookFromHash = (): string | null => {
   }
 }
 /**
- * Library > Player: #/player for the top, #/player/f/<folder> inside a folder, #/player/p/<id>
+ * Books > Player: #/player for the top, #/player/f/<folder> inside a folder, #/player/p/<id>
  * for one file's page. The state is '' (top), 'f:<folder>' or 'p:<id>'.
  */
 const PLAYER_HASH = '#/player'
@@ -239,7 +238,6 @@ export default function App() {
   // A fresh start opens the Feeds tab on the view used last: the tiles (Home) or Latest
   const [homePage, setHomePage] = useState(() => isHomeHash() || (!window.location.hash && !feedsViewIsLatest()))
   const [discoverPage, setDiscoverPage] = useState(isDiscoverHash)
-  const [libraryPage, setLibraryPage] = useState(isLibraryHash)
   const [historyPage, setHistoryPage] = useState(isHistoryHash)
   const [startPage, setStartPage] = useState(isStartHash)
   /** null = not on the ZIM tab; '' = the ZIM library; else the book being read. */
@@ -249,7 +247,7 @@ export default function App() {
   const [bookPage, setBookPage] = useState<{ id: string; at: string | null } | null>(bookFromHash)
   /** null = not on the Audiobooks tab; '' = the library; else the book whose player is open. */
   const [audiobookPage, setAudiobookPage] = useState<string | null>(audiobookFromHash)
-  /** null = not on Library > Player; else what it shows (see playerFromHash). */
+  /** null = not on Books > Player; else what it shows (see playerFromHash). */
   const [playerPage, setPlayerPage] = useState<string | null>(playerFromHash)
   // Mac app: the phone's next ebook chapters spoken here into Dropbox (does nothing in a browser)
   useEffect(() => {
@@ -294,7 +292,6 @@ export default function App() {
       setFeedPage(feedFromHash())
       setHomePage(isHomeHash())
       setDiscoverPage(isDiscoverHash())
-      setLibraryPage(isLibraryHash())
       setHistoryPage(isHistoryHash())
       setStartPage(isStartHash())
       setZimPage(zimFromHash())
@@ -335,7 +332,6 @@ export default function App() {
     }
     if (on) setPlaylistPage(null)
     if (on) setDiscoverPage(false)
-    if (on) setLibraryPage(false)
     if (on) setHistoryPage(false)
     if (on) setStartPage(false)
     if (on) setZimPage(null)
@@ -358,7 +354,6 @@ export default function App() {
     }
     if (on) setPlaylistPage(null)
     if (on) setDiscoverPage(false)
-    if (on) setLibraryPage(false)
     if (on) setHistoryPage(false)
     if (on) setStartPage(false)
     if (on) setZimPage(null)
@@ -381,7 +376,6 @@ export default function App() {
     }
     if (on) setPlaylistPage(null)
     if (on) setDiscoverPage(false)
-    if (on) setLibraryPage(false)
     if (on) setHistoryPage(false)
     if (on) setStartPage(false)
     if (on) setZimPage(null)
@@ -404,7 +398,6 @@ export default function App() {
     }
     if (on) setPlaylistPage(null)
     if (on) setDiscoverPage(false)
-    if (on) setLibraryPage(false)
     if (on) setHistoryPage(false)
     if (on) setStartPage(false)
     if (on) setZimPage(null)
@@ -426,36 +419,12 @@ export default function App() {
       setFeedPage(null)
       feedPageFromApp.current = false
       setPlaylistPage(null)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setZimPage(null)
       setBookPage(null)
       setAudiobookPage(null)
       setPlayerPage(null)
-    }
-  }, [])
-  const showLibrary = useCallback((on: boolean) => {
-    if (on !== isLibraryHash()) {
-      if (on) window.location.hash = LIBRARY_HASH
-      else if (isLibraryHash()) history.pushState(null, '', window.location.pathname + window.location.search)
-    }
-    setLibraryPage(on)
-    if (on) {
-      setHistoryPage(false)
-      setStartPage(false)
-      setZimPage(null)
-      setBookPage(null)
-      setAudiobookPage(null)
-      setPlayerPage(null)
-      setHomePage(false)
-      setManaging(false)
-      setHighlightsPage(false)
-      setDownloadsPage(false)
-      setDiscoverPage(false)
-      setFeedPage(null)
-      feedPageFromApp.current = false
-      setPlaylistPage(null)
     }
   }, [])
   const showHistory = useCallback((on: boolean) => {
@@ -466,7 +435,6 @@ export default function App() {
     setHistoryPage(on)
     if (on) {
       setStartPage(false)
-      setLibraryPage(false)
       setZimPage(null)
       setBookPage(null)
       setAudiobookPage(null)
@@ -490,7 +458,6 @@ export default function App() {
     setStartPage(on)
     if (on) {
       setHistoryPage(false)
-      setLibraryPage(false)
       setZimPage(null)
       setBookPage(null)
       setAudiobookPage(null)
@@ -520,7 +487,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setPlaylistPage(null)
@@ -543,7 +509,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setPlaylistPage(null)
@@ -566,7 +531,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setPlaylistPage(null)
@@ -574,7 +538,7 @@ export default function App() {
       feedPageFromApp.current = false
     }
   }, [])
-  /** Opens Library > Player ('' = the top, 'f:<folder>' a folder, 'p:<id>' a file's page); null leaves it. */
+  /** Opens Books > Player ('' = the top, 'f:<folder>' a folder, 'p:<id>' a file's page); null leaves it. */
   const showPlayer = useCallback((page: string | null, replace = false) => {
     const want = page === null ? null : playerHash(page)
     if (want && window.location.hash !== want) {
@@ -591,7 +555,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setPlaylistPage(null)
@@ -611,7 +574,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setZimPage(null)
@@ -636,7 +598,6 @@ export default function App() {
       setManaging(false)
       setHighlightsPage(false)
       setDownloadsPage(false)
-      setLibraryPage(false)
       setHistoryPage(false)
       setStartPage(false)
       setZimPage(null)
@@ -689,7 +650,6 @@ export default function App() {
     setDiscoverPage(false)
     setHighlightsPage(false)
     setPlaylistPage(null)
-    setLibraryPage(false)
     setHistoryPage(false)
     setStartPage(false)
     setZimPage(null)
@@ -1222,7 +1182,6 @@ export default function App() {
     showDownloads(false)
     showHome(false)
     showDiscover(false)
-    showLibrary(false)
     showHistory(false)
     showStart(false)
     showZim(null)
@@ -1246,7 +1205,6 @@ export default function App() {
     showDownloads(false)
     showHome(false)
     showDiscover(false)
-    showLibrary(false)
     showHistory(false)
     showStart(false)
     showPlaylists(null)
@@ -1258,7 +1216,7 @@ export default function App() {
   const searchData = useSearchData(items, feeds, allHighlights, settings.readAloudRate, searchActive)
 
   // Opening another page closes the results view
-  const anyPage = managing || highlightsPage || !!feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || playlistPage !== null || youtubePage !== null
+  const anyPage = managing || highlightsPage || !!feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || playlistPage !== null || youtubePage !== null
   useEffect(() => {
     if (anyPage) setSearchView(null)
   }, [anyPage])
@@ -1421,10 +1379,10 @@ export default function App() {
     { id: 'zim', label: 'Go to Books: ZIM', icon: 'public', keywords: 'zim offline websites wikipedia kiwix g z', run: () => openTab('zim') },
     { id: 'history', label: 'Go to History', icon: 'history', keywords: 'recent opened watched read listened log g h', run: () => openTab('history') },
     { id: 'player', label: 'Go to Books: Player', icon: 'movie', keywords: 'player play audio video music movie mp4 mp3 dropbox media g m', run: () => showPlayer('') },
-    { id: 'library', label: 'Go to Library', icon: 'library', keywords: 'saved highlights downloads g l', run: () => openTab('library') },
-    { id: 'saved', label: 'Go to Saved', icon: 'bookmark', keywords: 'bookmarks read later', run: () => selectList({ kind: 'saved' }) },
+    { id: 'saved', label: 'Go to Saved', icon: 'bookmark', keywords: 'bookmarks read later library g v', run: () => openTab('saved') },
+    { id: 'downloads', label: 'Go to Downloads', icon: 'download', keywords: 'offline videos saved library g w', run: () => openTab('downloads') },
     { id: 'playlists', label: 'Go to Playlists', icon: 'queue', keywords: 'queue listen', run: () => showPlaylists('') },
-    { id: 'highlights', label: 'Go to Highlights', icon: 'highlight', keywords: 'notes quotes', run: () => showHighlights(true) },
+    { id: 'highlights', label: 'Go to Highlights', icon: 'highlight', keywords: 'notes quotes library g i', run: () => openTab('highlights') },
     { id: 'manage', label: 'Manage feeds', icon: 'tune', keywords: 'folders organize edit rename', run: () => showManage(true) },
     { id: 'settings', label: 'Settings', icon: 'settings', keywords: 'preferences options sync voice', run: () => setDialog({ kind: 'settings' }) },
   ]
@@ -1457,7 +1415,9 @@ export default function App() {
   const onPlaylists = playlistPage !== null
 
   // The tab the screen belongs to, for the sidebar and the bottom bar
-  const currentTab: Tab | null = startPage
+  const currentTab: Tab | null = dialog?.kind === 'settings'
+    ? 'settings'
+    : startPage
     ? 'home'
     : youtubePage !== null || watchOpen
     ? 'youtube'
@@ -1467,8 +1427,12 @@ export default function App() {
       ? 'books'
     : historyPage
       ? 'history'
-      : libraryPage || highlightsPage || downloadsPage || (selection.kind === 'saved' && !anyPage && !searchView)
-        ? 'library'
+      : highlightsPage
+        ? 'highlights'
+      : downloadsPage
+        ? 'downloads'
+      : selection.kind === 'saved' && !anyPage && !searchView
+        ? 'saved'
         : searchView && !anyPage
           ? null
           : 'feeds'
@@ -1514,21 +1478,26 @@ export default function App() {
     else if (t === 'audiobooks') showAudiobooks('')
     else if (t === 'player') showPlayer('')
     else if (t === 'history') showHistory(true)
-    else showLibrary(true)
+    else if (t === 'saved') selectList({ kind: 'saved' })
+    else if (t === 'highlights') showHighlights(true)
+    else if (t === 'downloads') showDownloads(true)
+    else if (t === 'settings') setDialog({ kind: 'settings' })
   }
   // Opens on the bar's first tab (Home by default) when no page is in the address
   useEffect(() => {
     const first = loadBarTabs()[0]
-    if (startedBare.current && first !== 'feeds' && first !== 'search') openTab(first)
+    // The old Library page's address opens Saved
+    if (isLibraryHash()) {
+      history.replaceState(null, '', window.location.pathname + window.location.search)
+      openTab('saved')
+    }
+    else if (startedBare.current && first !== 'feeds' && first !== 'search' && first !== 'settings') openTab(first)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   const onTabKey = useCallback((t: Tab) => openTabRef.current(t), [])
   useTabShortcuts(onTabKey, !!dialog || paletteOpen || !!flip)
-  const videoJobs = useVideoJobs()
-  const canSaveVideos = useVideoSavingAvailable()
-  const downloadCount = items.filter((i) => i.offlineVideo).length + Object.keys(videoJobs).length
   const savedCount = items.filter((i) => i.saved).length
   // Every subscription video, for the video page's related videos (only worked out while it's open)
   const ytAll = useYouTubeData(watch ? feedList : NO_FEEDS, watch ? items : NO_ITEMS, NO_GROUPS)
@@ -1544,7 +1513,7 @@ export default function App() {
     : 'Not syncing'
 
   return (
-    <div className={`app pane-${pane}${fullList && !anyPage && !searchView ? ` lay-full lay-${listLayout}` : ''}${currentTab === 'feeds' && !navCollapsed ? ' panel-on' : ''}${drawer ? ' drawer-open' : ''}${navCollapsed ? ' nav-collapsed' : ''}${managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null ? ' page-feeds' : ''}${queue.kind || (audiobook.bookId && audiobookPage !== audiobook.bookId && playerPage !== `p:${audiobook.bookId}`) ? ' has-queue' : ''}${watch && !watchOpen ? ' has-ytmini' : ''}${watch && watchOpen ? ' watching' : ''}`}>
+    <div className={`app pane-${pane}${fullList && !anyPage && !searchView ? ` lay-full lay-${listLayout}` : ''}${currentTab === 'feeds' && !navCollapsed ? ' panel-on' : ''}${drawer ? ' drawer-open' : ''}${navCollapsed ? ' nav-collapsed' : ''}${managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null ? ' page-feeds' : ''}${queue.kind || (audiobook.bookId && audiobookPage !== audiobook.bookId && playerPage !== `p:${audiobook.bookId}`) ? ' has-queue' : ''}${watch && !watchOpen ? ' has-ytmini' : ''}${watch && watchOpen ? ' watching' : ''}`}>
       <div className="drawer-scrim" onClick={() => setDrawer(false)} />
       <Sidebar
         feeds={feedList}
@@ -1564,7 +1533,7 @@ export default function App() {
         }}
         currentTab={currentTab}
         onTab={openTab}
-        showingList={(currentTab === 'feeds' || currentTab === 'library') && !homePage && !managing && !feedPage && !libraryPage}
+        showingList={(currentTab === 'feeds' || currentTab === 'saved') && !homePage && !managing && !feedPage}
         onEditFeed={(url) => setDialog({ kind: 'edit', url })}
         onMoveFeed={moveFeed}
         onAddFeed={() => setDialog({ kind: 'add' })}
@@ -1581,13 +1550,6 @@ export default function App() {
         onToggleCollapsed={toggleNav}
         panelShown={currentTab === 'feeds' && !navCollapsed}
         savedCount={savedCount}
-        savedActive={selection.kind === 'saved' && !anyPage && !searchView}
-        onSaved={() => {
-          setDrawer(false)
-          setSearchView(null)
-          leavePages()
-          selectList({ kind: 'saved' })
-        }}
         syncProblem={!!syncState?.lastError}
       />
       {searchView && !anyPage ? (
@@ -1719,21 +1681,6 @@ export default function App() {
         />
       ) : historyPage ? (
         <HistoryPage onOpen={openHistoryEntry} onResubscribe={resubscribe} onMenu={openFeedsPanel} toast={toast} />
-      ) : libraryPage ? (
-        <LibraryPage
-          savedCount={savedCount}
-          highlightCount={allHighlights.length}
-          downloadCount={downloadCount}
-          showDownloads={canSaveVideos || downloadCount > 0}
-          onSaved={() => selectList({ kind: 'saved' })}
-          onHighlights={() => showHighlights(true)}
-          onDownloads={() => showDownloads(true)}
-          onSettings={() => setDialog({ kind: 'settings' })}
-          onManageFeeds={() => showManage(true)}
-          onSearch={() => setPaletteOpen(true)}
-          onMenu={openFeedsPanel}
-          onTab={openTab}
-        />
       ) : discoverPage ? (
         <DiscoverPage feeds={feedList} onOpenFeed={openFeedPage} onMenu={openFeedsPanel} toast={toast} feedsSwitch={<FeedsSwitch view="discover" onChange={showFeedsView} />} />
       ) : homePage ? (
@@ -1784,7 +1731,7 @@ export default function App() {
         toast={toast}
         />
       )}
-      {managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null || flip ? null : openItem ? (
+      {managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null || flip ? null : openItem ? (
         <Reader
           item={openItem}
           feed={feeds.get(openItem.feedUrl)}
@@ -1852,7 +1799,6 @@ export default function App() {
           showDownloads(false)
           showHome(false)
           showDiscover(false)
-          showLibrary(false)
           showHistory(false)
           showStart(false)
           if (feedPage) leaveFeedPage()
