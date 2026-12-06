@@ -482,6 +482,41 @@ interface FeedItemDao {
         readTime: Instant = Instant.now(),
     )
 
+    @Query("UPDATE feed_items SET read_time = coalesce(read_time, :readTime), notified = 1 WHERE primary_sort_time < :cutoff")
+    suspend fun markAsReadOlderThan(
+        cutoff: Instant,
+        readTime: Instant = Instant.now(),
+    )
+
+    @Query(
+        """
+        UPDATE feed_items SET read_time = coalesce(read_time, :readTime), notified = 1
+        WHERE feed_id IS :feedId AND primary_sort_time < :cutoff
+        """,
+    )
+    suspend fun markAsReadOlderThan(
+        feedId: Long?,
+        cutoff: Instant,
+        readTime: Instant = Instant.now(),
+    )
+
+    @Query(
+        """
+        UPDATE feed_items
+        SET read_time = coalesce(read_time, :readTime), notified = 1
+        WHERE primary_sort_time < :cutoff AND id IN (
+          SELECT feed_items.id
+          FROM feed_items
+          LEFT JOIN feeds ON feed_items.feed_id = feeds.id
+          WHERE tag IS :tag
+        )""",
+    )
+    suspend fun markAsReadOlderThan(
+        tag: String,
+        cutoff: Instant,
+        readTime: Instant = Instant.now(),
+    )
+
     @Query("UPDATE feed_items SET read_time = null WHERE id IS :id")
     suspend fun markAsUnread(id: Long)
 

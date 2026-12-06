@@ -2,20 +2,23 @@ package com.nononsenseapps.feeder.ui.compose.feed
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -23,11 +26,12 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.ViewDay
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -35,6 +39,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,6 +52,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,12 +69,14 @@ import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.DateBucket
 import com.nononsenseapps.feeder.archmodel.DateBucketKey
 import com.nononsenseapps.feeder.archmodel.FeedListGrouping
+import com.nononsenseapps.feeder.archmodel.FeedListLayout
 import com.nononsenseapps.feeder.archmodel.SortingOptions
 import com.nononsenseapps.feeder.ui.compose.components.safeSemantics
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListFilter
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListFilterCallback
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListShow
 import com.nononsenseapps.feeder.ui.compose.feedarticle.show
+import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -286,8 +298,9 @@ private val GROUPING_ORDER =
     )
 
 /**
- * The one line of filters under the top bar: a Show chip (Unread, All, Saved, Downloaded in a
- * menu), the Today chip and a Sort and group chip that opens a bottom sheet.
+ * The one line of filters under the top bar: the "N Unread | All articles" switch, a removable
+ * Saved or Downloaded chip while one of those is shown (picked in ⋮), the Offline chip while
+ * offline, Today, and the View chip that opens the View sheet (layout, sort and group).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -303,80 +316,90 @@ fun FeedListFilterBar(
     unreadCount: Int = 0,
     downloadedCount: Int = 0,
     offlineMode: Boolean = false,
+    layout: FeedListLayout = FeedListLayout.COLUMN,
+    onSelectLayout: (FeedListLayout) -> Unit = {},
 ) {
     var showSheet by rememberSaveable { mutableStateOf(false) }
-    Column(
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        // Material 3 filter chips on one line: Show (a menu instead of four cut-off tabs), Today,
-        // Sort and group. Offline mode is turned on from the ⋮ menu and shows here only while on.
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-        ) {
-            if (showTabs) {
-                ShowMenuChip(
-                    current = filter.show,
-                    onSelect = filterCallback::setShow,
-                    countOf = { option ->
-                        when (option) {
-                            FeedListShow.UNREAD -> unreadCount
-                            FeedListShow.DOWNLOADED -> downloadedCount
-                            else -> 0
-                        }
-                    },
-                )
-            }
-            if (offlineMode) {
+        if (showTabs) {
+            UnreadAllSwitch(
+                current = filter.show,
+                unreadCount = unreadCount,
+                onSelect = filterCallback::setShow,
+            )
+            if (filter.show == FeedListShow.SAVED || filter.show == FeedListShow.DOWNLOADED) {
+                val label = stringResource(filter.show.stringId)
+                val clear = stringResource(R.string.clear_filter, label)
                 FilterChip(
                     selected = true,
-                    onClick = { filterCallback.setOfflineMode(false) },
-                    label = { Text(stringResource(R.string.offline_mode), maxLines = 1) },
-                    leadingIcon = {
-                        Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
+                    onClick = { filterCallback.setShow(FeedListShow.UNREAD) },
+                    label = {
+                        Text(
+                            if (filter.show == FeedListShow.DOWNLOADED && downloadedCount > 0) {
+                                stringResource(R.string.filter_show_with_count, label, downloadedCount)
+                            } else {
+                                label
+                            },
+                            maxLines = 1,
+                        )
                     },
                     trailingIcon = {
                         Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
                     },
+                    modifier = Modifier.safeSemantics { contentDescription = clear },
                 )
             }
+        }
+        if (offlineMode) {
             FilterChip(
-                selected = filter.today,
-                onClick = { filterCallback.setToday(!filter.today) },
-                label = { Text(stringResource(R.string.today)) },
-                leadingIcon =
-                    if (filter.today) {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else {
-                        null
-                    },
-            )
-            val sortLabel = stringResource(sorting.shortStringId)
-            val groupLabel = stringResource(grouping.shortStringId)
-            val buttonDescription = stringResource(R.string.sort_and_group)
-            AssistChip(
-                onClick = { showSheet = true },
-                label = { Text("$sortLabel · $groupLabel", maxLines = 1) },
+                selected = true,
+                onClick = { filterCallback.setOfflineMode(false) },
+                label = { Text(stringResource(R.string.offline_mode), maxLines = 1) },
                 leadingIcon = {
-                    Icon(
-                        Icons.Default.SwapVert,
-                        contentDescription = null,
-                        modifier = Modifier.size(AssistChipDefaults.IconSize),
-                    )
+                    Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
                 },
-                modifier =
-                    Modifier.safeSemantics {
-                        contentDescription = "$buttonDescription: $sortLabel, $groupLabel"
-                    },
+                trailingIcon = {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
+                },
             )
         }
+        FilterChip(
+            selected = filter.today,
+            onClick = { filterCallback.setToday(!filter.today) },
+            label = { Text(stringResource(R.string.today)) },
+            leadingIcon =
+                if (filter.today) {
+                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                } else {
+                    null
+                },
+        )
+        val viewLabel = stringResource(R.string.view_chip)
+        val layoutLabel = stringResource(layout.stringId)
+        val sortLabel = stringResource(sorting.shortStringId)
+        val groupLabel = stringResource(grouping.shortStringId)
+        AssistChip(
+            onClick = { showSheet = true },
+            label = { Text(viewLabel, maxLines = 1) },
+            leadingIcon = {
+                Icon(layout.icon, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+            },
+            trailingIcon = {
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+            },
+            modifier =
+                Modifier.safeSemantics {
+                    contentDescription = "$viewLabel: $layoutLabel, $sortLabel, $groupLabel"
+                },
+        )
     }
 
     if (showSheet) {
@@ -390,6 +413,7 @@ fun FeedListFilterBar(
                         .fillMaxWidth()
                         .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
             ) {
+                LayoutTiles(selected = layout, onSelect = onSelectLayout)
                 SheetChoiceChips(
                     title = stringResource(R.string.sort),
                     options = SortingOptions.entries,
@@ -409,54 +433,110 @@ fun FeedListFilterBar(
     }
 }
 
-/** The Show filter as one chip with a menu, so long labels and counts never get cut off. */
+/** Icon of a layout, on its tile and on the View chip. */
+val FeedListLayout.icon: ImageVector
+    get() =
+        when (this) {
+            FeedListLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList
+            FeedListLayout.EXPANDED -> Icons.Outlined.ViewDay
+            FeedListLayout.COLUMN -> Icons.Outlined.ViewColumn
+            FeedListLayout.CARD -> Icons.Outlined.GridView
+            FeedListLayout.MAGAZINE -> Icons.Outlined.Newspaper
+        }
+
+/**
+ * "24 Unread | All articles": the usual Show choice as a two-part segmented button. Neither part
+ * is chosen while Saved or Downloaded is shown (those are in ⋮ and show their own chip).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShowMenuChip(
+private fun UnreadAllSwitch(
     current: FeedListShow,
+    unreadCount: Int,
     onSelect: (FeedListShow) -> Unit,
-    countOf: (FeedListShow) -> Int,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val currentLabel = stringResource(current.stringId)
-    val currentCount = countOf(current)
-    val showLabel = stringResource(R.string.filter_show)
-    Box {
-        FilterChip(
-            // Unread is the usual view; any other choice is highlighted as an active filter
-            selected = current != FeedListShow.UNREAD,
-            onClick = { expanded = true },
-            label = {
-                Text(
-                    if (currentCount > 0) stringResource(R.string.filter_show_with_count, currentLabel, currentCount) else currentLabel,
-                    maxLines = 1,
-                )
-            },
-            trailingIcon = {
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-            },
-            modifier =
-                Modifier.safeSemantics {
-                    contentDescription = "$showLabel: $currentLabel"
-                    role = Role.DropdownList
-                },
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            FeedListShow.entries.forEach { option ->
-                val count = countOf(option)
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.stringId)) },
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                    leadingIcon =
-                        if (option == current) {
-                            { Icon(Icons.Default.Check, contentDescription = null) }
+    val label = stringResource(R.string.show_switch_label)
+    SingleChoiceSegmentedButtonRow(
+        modifier =
+            Modifier
+                .height(FeederTokens.chipHeight)
+                .safeSemantics { contentDescription = label },
+    ) {
+        val options = listOf(FeedListShow.UNREAD, FeedListShow.ALL)
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = current == option,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                icon = {},
+                colors =
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                label = {
+                    Text(
+                        if (option == FeedListShow.UNREAD) {
+                            if (unreadCount > 0) stringResource(R.string.show_unread_count, unreadCount) else stringResource(R.string.show_unread)
                         } else {
-                            { Spacer(Modifier.size(24.dp)) }
+                            stringResource(R.string.show_all_articles)
                         },
-                    trailingIcon = if (count > 0) ({ Text(count.toString(), style = MaterialTheme.typography.labelLarge) }) else null,
-                )
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** The five layouts as tiles: icon above the name, the chosen one filled (inverted on Paper). */
+@Composable
+private fun LayoutTiles(
+    selected: FeedListLayout,
+    onSelect: (FeedListLayout) -> Unit,
+) {
+    val selectedString = stringResource(androidx.compose.ui.R.string.selected)
+    val notSelectedString = stringResource(androidx.compose.ui.R.string.not_selected)
+    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.layout_heading),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp).safeSemantics { heading() },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            FeedListLayout.entries.forEach { option ->
+                val on = option == selected
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(FeederTokens.Radius.md))
+                            .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .border(
+                                1.dp,
+                                if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(FeederTokens.Radius.md),
+                            ).clickable { onSelect(option) }
+                            .padding(vertical = 10.dp)
+                            .safeSemantics(mergeDescendants = true) {
+                                stateDescription = if (on) selectedString else notSelectedString
+                                role = Role.RadioButton
+                            },
+                ) {
+                    val ink = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(option.icon, contentDescription = null, tint = ink)
+                    Text(
+                        stringResource(option.stringId),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

@@ -1062,6 +1062,7 @@ data object FeedDestination : NavigationDestination(
             navController = navController,
             viewModel = backStackEntry.diAwareViewModel(),
             navDrawerListState = navDrawerListState,
+            mainActivityViewModel = mainActivityViewModel,
         )
     }
 }

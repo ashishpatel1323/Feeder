@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- View sheet: layouts of the article list -->
+  <string name="view_chip">View</string>
+  <string name="view_sheet_title">View: layout, sort and group</string>
+  <string name="layout_heading">Layout</string>
+  <string name="layout_list">List</string>
+  <string name="layout_expanded">Expanded</string>
+  <string name="layout_column">Column</string>
+  <string name="layout_card">Card</string>
+  <string name="layout_magazine">Magazine</string>
+  <!-- Show switch: "24 Unread | All articles" -->
+  <string name="show_switch_label">Show</string>
+  <string name="show_unread_count">%1$d Unread</string>
+  <string name="show_all_articles">All articles</string>
+  <string name="show_saved_only">Show saved only</string>
+  <string name="show_downloaded_only">Show downloaded only</string>
+  <string name="clear_filter">Clear %1$s filter</string>
+  <!-- Row actions -->
+  <string name="row_more_actions">More actions for %1$s</string>
+  <string name="row_listen">Listen</string>
+  <string name="row_mark_older_read">Mark older as read</string>
+  <string name="row_open_original">Open original page</string>
+  <string name="row_save">Save</string>
+  <string name="row_unsave">Remove from Saved</string>
+  <!-- Mark all as read sheet -->
+  <string name="mark_read_sheet_title">Mark as read</string>
+  <string name="mark_read_all_in_list">All in this list</string>
+  <string name="mark_read_older_day">Older than a day</string>
+  <string name="mark_read_older_two_days">Older than two days</string>
+  <string name="mark_read_older_three_days">Older than three days</string>
+  <string name="mark_read_older_week">Older than a week</string>
+  <string name="mark_read_older_two_weeks">Older than two weeks</string>
+  <string name="close_reader_pane">Close article</string>
+  <string name="pick_an_article">Pick an article to read it here</string>
+</resources>
