@@ -407,6 +407,8 @@ dependencies {
     // On-device summaries with Gemini Nano (fork only: proprietary Google library)
     implementation(libs.mlkit.genai.prompt)
     implementation(libs.mlkit.genai.summarization)
+    // Join sync by scanning the add-device QR code (fork only: Play services, no camera permission)
+    implementation(libs.gms.code.scanner)
     implementation(libs.media3.session)
     // Offline reading: playing saved YouTube videos, and saving them with yt-dlp on the phone (fork only)
     implementation(libs.media3.ui)

@@ -4,6 +4,7 @@ import android.app.Activity.RESULT_OK
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,11 +39,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +86,10 @@ import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.mlkit.common.MlKitException
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.nononsenseapps.feeder.BuildConfig
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.crypto.AesCbcWithIntegrity
@@ -229,21 +237,53 @@ fun SyncScreen(
         viewModel.updateDeviceList()
     }
 
+    val context = LocalContext.current
+
+    // A scanned add-device link fills both fields and joins right away.
+    val onScanned: (String) -> Unit = { text ->
+        val code = text.syncCodeQueryParam
+        val secretKey = if ("key=" in text) text.secretKeyQueryParam else ""
+        if (code.length == 64 && AesCbcWithIntegrity.isKeyDecodable(secretKey)) {
+            viewModel.setSyncCode(code)
+            viewModel.setSecretKey(secretKey)
+            viewModel.setScreen(SyncScreenToShow.JOIN)
+            viewModel.joinSyncChain(syncCode = code, secretKey = secretKey)
+        } else {
+            Toast.makeText(context, R.string.not_a_sync_qr_code, Toast.LENGTH_LONG).show()
+        }
+    }
+
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
-                result.data?.getStringExtra("SCAN_RESULT")?.let {
-                    val code = it.syncCodeQueryParam
-                    if (code.isNotBlank()) {
-                        viewModel.setSyncCode(code)
-                    }
-                    val secretKey = it.secretKeyQueryParam
-                    if (secretKey.isNotBlank()) {
-                        viewModel.setSecretKey(secretKey)
-                    }
-                }
+                result.data?.getStringExtra("SCAN_RESULT")?.let(onScanned)
             }
         }
+
+    // Google's code scanner runs inside Play services, so Feeder needs no camera permission.
+    // Without Play services, fall back to a ZXing-compatible scanner app if one is installed.
+    val scanQrCode: () -> Unit = {
+        GmsBarcodeScanning
+            .getClient(
+                context,
+                GmsBarcodeScannerOptions
+                    .Builder()
+                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                    .build(),
+            ).startScan()
+            .addOnSuccessListener { barcode -> barcode.rawValue?.let(onScanned) }
+            .addOnFailureListener { e ->
+                Log.w(LOG_TAG, "Code scanner failed", e)
+                // Closing the scanner also lands here; only fall back when the scanner itself is missing.
+                val cancelled = (e as? MlKitException)?.errorCode == MlKitException.CODE_SCANNER_CANCELLED
+                if (cancelled) return@addOnFailureListener
+                try {
+                    launcher.launch(Intent("com.google.zxing.client.android.SCAN"))
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.onMissingBarCodeScanner()
+                }
+            }
+    }
 
     var showLeaveSyncChainDialog by rememberSaveable {
         mutableStateOf(false)
@@ -284,13 +324,10 @@ fun SyncScreen(
             viewModel.setScreen(SyncScreenToShow.JOIN)
             // Open barcode scanner on open in case initialSyncCode is empty
             if (viewState.syncCode.isEmpty()) {
-                try {
-                    launcher.launch(Intent("com.google.zxing.client.android.SCAN"))
-                } catch (e: ActivityNotFoundException) {
-                    viewModel.onMissingBarCodeScanner()
-                }
+                scanQrCode()
             }
         },
+        onScanQrCode = scanQrCode,
         onStartNewSyncChain = {
             viewModel.startNewSyncChain()
         },
@@ -339,6 +376,7 @@ fun SyncScreen(
     devices: ImmutableHolder<List<SyncDevice>>,
     onLeaveSyncChain: () -> Unit,
     onForceSync: () -> Unit = {},
+    onScanQrCode: () -> Unit = {},
 ) {
     if (targetScreen == SyncScreenType.DUAL) {
         DualSyncScreen(
@@ -359,6 +397,7 @@ fun SyncScreen(
             onSetSecretKey = onSetSecretKey,
             onLeaveSyncChain = onLeaveSyncChain,
             onForceSync = onForceSync,
+            onScanQrCode = onScanQrCode,
         )
     }
 
@@ -397,6 +436,7 @@ fun SyncScreen(
         SyncJoinScreen(
             onNavigateUp = onLeaveSyncJoin,
             onJoinSyncChain = onJoinSyncChain,
+            onScanQrCode = onScanQrCode,
             syncCode = viewState.syncCode,
             onSetSyncCode = onSetSyncCode,
             secretKey = viewState.secretKey,
@@ -484,6 +524,7 @@ fun DualSyncScreen(
     onLeaveSyncChain: () -> Unit,
     modifier: Modifier = Modifier,
     onForceSync: () -> Unit = {},
+    onScanQrCode: () -> Unit = {},
 ) {
     BackHandler(onBack = onNavigateUp)
 
@@ -544,6 +585,7 @@ fun DualSyncScreen(
                 RightScreenToShow.JOIN -> {
                     SyncJoinContent(
                         onJoinSyncChain = onJoinSyncChain,
+                        onScanQrCode = onScanQrCode,
                         syncCode = syncCode,
                         onSetSyncCode = onSetSyncCode,
                         secretKey = secretKey,
@@ -690,6 +732,7 @@ fun SyncJoinScreen(
     onSetSecretKey: (String) -> Unit,
     onLeaveSyncChain: () -> Unit,
     modifier: Modifier = Modifier,
+    onScanQrCode: () -> Unit = {},
 ) {
     BackHandler(onBack = onNavigateUp)
     val scrollState = rememberScrollState()
@@ -703,6 +746,7 @@ fun SyncJoinScreen(
     ) { innerModifier ->
         SyncJoinContent(
             onJoinSyncChain = onJoinSyncChain,
+            onScanQrCode = onScanQrCode,
             syncCode = syncCode,
             onSetSyncCode = onSetSyncCode,
             secretKey = secretKey,
@@ -720,6 +764,7 @@ fun SyncJoinContent(
     secretKey: String,
     onSetSecretKey: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onScanQrCode: () -> Unit = {},
 ) {
     val dimens = LocalDimens.current
 
@@ -731,6 +776,29 @@ fun SyncJoinContent(
                 .fillMaxSize()
                 .padding(horizontal = dimens.margin, vertical = 8.dp),
     ) {
+        Text(
+            text = stringResource(R.string.scan_qr_code_hint),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = onScanQrCode) {
+            Icon(
+                Icons.Outlined.QrCodeScanner,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+            )
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(
+                text = stringResource(R.string.scan_qr_code),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        Text(
+            text = stringResource(R.string.or_enter_sync_code),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        )
         TextField(
             value = syncCode,
             label = {
@@ -756,7 +824,7 @@ fun SyncJoinContent(
                     .fillMaxWidth()
                     .heightIn(min = 64.dp),
         )
-        Button(
+        FilledTonalButton(
             enabled = syncCode.syncCodeQueryParam.length == 64,
             onClick = {
                 onJoinSyncChain(syncCode, secretKey)

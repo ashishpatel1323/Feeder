@@ -13676,3 +13676,11 @@ span.pl-brief-title {
     border-right: 2px solid #000;
   }
 }
+
+/* Add-device QR: always black on white so phones can read it in dark themes too. */
+.sync-qr {
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  max-width: 100%;
+  height: auto;
+}

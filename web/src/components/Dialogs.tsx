@@ -7,6 +7,7 @@ import { addFeed, deleteFeed, exportOpml, importOpml, refreshFeeds } from '../li
 import { autoDeviceName, deviceName, setDeviceName } from '../lib/device'
 import { MacAudioSection } from './MacAudioSection'
 import { McpSection } from './McpSection'
+import { SyncQr } from './SyncQr'
 import { addDeviceLink, createSync, forceSync, getSyncState, joinSync, leaveSync, syncNow } from '../lib/sync2'
 import { parseJoinLink } from '../lib/crypto'
 import { getAccessToken, health, setAccessToken } from '../lib/api'
@@ -328,7 +329,8 @@ function SyncSection({ toast }: { toast: (m: string) => void }) {
       </div>
       {showLink ? (
         <div className="join-link">
-          <p className="muted small">Open this on the other device (or paste it into Feeder's join screen). It contains your sync key, so keep it private.</p>
+          <p className="muted small">In Feeder on your phone, open Sync, tap Scan QR code and point it here. Or copy the link and paste it into Feeder's join screen. It contains your sync key, so keep it private.</p>
+          <SyncQr link={addDeviceLink(state)} />
           <code>{addDeviceLink(state)}</code>
           <button onClick={() => navigator.clipboard.writeText(addDeviceLink(state)).then(() => toast('Link copied'))}>Copy</button>
         </div>
