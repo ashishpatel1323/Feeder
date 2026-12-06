@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newFeed, type Item, type VideoPos, type YouTubeMeta } from '../db'
 import { ageText, buildTab, channelFeedUrl, channelInputToUrl, channelsShown, channelsOf, durationText, filterRows, isYouTubeFeed, loadPrefs, parseTakeoutCsv } from '../youtubeTab'
-import { normalizeBarTabs, shownBarTabs, shownTab, sidebarTabs } from '../../components/Tabs'
+import { addBarTab, moreTabs, normalizeBarTabs, removeBarTab, shownBarTabs, shownTab, sidebarTabs } from '../../components/Tabs'
 
 const A = channelFeedUrl('UCaaaaaaaaaaaaaaaaaaaaaa')
 const B = channelFeedUrl('UCbbbbbbbbbbbbbbbbbbbbbb')
@@ -97,28 +97,29 @@ describe('Sidebar tabs (Tabs.tsx)', () => {
 })
 
 describe('Bottom bar tabs (Tabs.tsx)', () => {
-  it('forces no tab, drops unknown names and caps at five (four plus More without Library)', () => {
+  it('forces no tab, drops unknown names and caps at four (More comes after them)', () => {
     expect(normalizeBarTabs(['youtube', 'nope'])).toEqual(['youtube'])
     expect(normalizeBarTabs(['nope'])).toEqual(['home', 'feeds', 'library', 'search'])
-    expect(normalizeBarTabs(['feeds', 'youtube', 'playlists', 'library', 'books', 'history'])).toEqual(['feeds', 'youtube', 'playlists', 'library', 'books'])
-    expect(normalizeBarTabs(['home', 'youtube', 'playlists', 'books', 'history'])).toEqual(['home', 'youtube', 'playlists', 'books'])
+    expect(normalizeBarTabs(['feeds', 'youtube', 'playlists', 'library', 'books', 'history'])).toEqual(['feeds', 'youtube', 'playlists', 'library'])
   })
-  it('adds More (Library) at the end when Library is left out', () => {
-    expect(shownBarTabs(['home', 'books']).map((t) => [t.tab, t.label])).toEqual([['home', 'Home'], ['books', 'Books'], ['library', 'More']])
-    expect(shownBarTabs(['library', 'books']).map((t) => t.label)).toEqual(['Library', 'Books'])
+  it('shows the picked tabs, and More holds the rest in the usual order', () => {
+    expect(shownBarTabs(['home', 'books']).map((t) => t.label)).toEqual(['Home', 'Books'])
+    expect(moreTabs(['home', 'feeds', 'library', 'search']).map((t) => t.tab)).toEqual(['youtube', 'playlists', 'books', 'history'])
   })
-  it('lights up More for Feeds screens when Feeds is left out', () => {
-    expect(shownTab('discover', ['home', 'books'])).toBe('library')
-    expect(shownTab('feeds', ['home', 'feeds'])).toBe('feeds')
+  it('adding to a full bar moves its last tab to More; the last tab cannot be removed', () => {
+    expect(addBarTab(['home', 'feeds', 'library', 'search'], 'books')).toEqual(['home', 'feeds', 'library', 'books'])
+    expect(addBarTab(['home'], 'books')).toEqual(['home', 'books'])
+    expect(removeBarTab(['home', 'feeds'], 'feeds')).toEqual(['home'])
+    expect(removeBarTab(['home'], 'home')).toEqual(['home'])
   })
   it('turns old Audiobooks and ZIM tabs into one Books tab in the first one’s place', () => {
     expect(normalizeBarTabs(['feeds', 'zim', 'playlists', 'audiobooks', 'library'])).toEqual(['feeds', 'books', 'playlists', 'library'])
   })
-  it('lights up Library for a tab that is not in the bar', () => {
-    expect(shownTab('zim', ['feeds', 'youtube', 'library'])).toBe('library')
-    expect(shownTab('zim', ['feeds', 'books', 'library'])).toBe('books')
-    expect(shownTab('ebooks', ['feeds', 'books', 'library'])).toBe('books')
-    expect(shownTab('youtube', ['feeds', 'youtube', 'library'])).toBe('youtube')
+  it('maps Discover to Feeds and Books subtabs to Books', () => {
+    expect(shownTab('discover')).toBe('feeds')
+    expect(shownTab('zim')).toBe('books')
+    expect(shownTab('ebooks')).toBe('books')
+    expect(shownTab('youtube')).toBe('youtube')
   })
 })
 

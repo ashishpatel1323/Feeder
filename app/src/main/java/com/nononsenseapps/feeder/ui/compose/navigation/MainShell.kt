@@ -12,7 +12,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
@@ -37,9 +39,10 @@ fun MainShell(
     val context = LocalContext.current
     val entry by navController.currentBackStackEntryAsState()
     val barTabs by BottomBarTabs.tabs(context).collectAsState()
-    // The picked tabs, plus More when Library isn't one of them
-    val bar = BottomBarTabs.shown(barTabs ?: BottomBarTabs.DEFAULT)
+    // The picked tabs; More (always last) holds the rest
+    val bar = barTabs ?: BottomBarTabs.DEFAULT
     val tab = entry?.mainTab(bar)
+    var moreOpen by remember { mutableStateOf(false) }
     val nav =
         remember(navController) {
             MainNav(
@@ -48,6 +51,8 @@ fun MainShell(
             )
         }
     val showBar = tab != null && nav.hiders == 0
+    // Opening anything from the sheet (or leaving the tabs) closes it
+    LaunchedEffect(entry?.id, showBar) { moreOpen = false }
 
     val di = LocalDI.current
     val player: PodcastPlayerStateHolder by di.instance()
@@ -125,13 +130,41 @@ fun MainShell(
                                 onOpen = { if (audiobookState.media) MediaPlayerDestination.navigate(navController, it) else AudiobookPlayerDestination.navigate(navController, it) },
                             )
                         }
-                        MainBottomBar(current = tab, tabs = barTabs ?: BottomBarTabs.DEFAULT, onSelect = { navController.openTab(context, it, tab, bar) })
+                        MainBottomBar(
+                            current = tab,
+                            tabs = bar,
+                            moreOpen = moreOpen,
+                            onMore = { moreOpen = !moreOpen },
+                            onSelect = {
+                                moreOpen = false
+                                navController.openTab(context, it, tab, bar)
+                            },
+                        )
                     }
                 }
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 content()
+                MoreSheet(
+                    visible = moreOpen && showBar,
+                    current = tab,
+                    tabs = BottomBarTabs.more(bar),
+                    onOpen = {
+                        moreOpen = false
+                        // Search from More is a full screen over this one, so Back comes back here
+                        if (it == MainTab.SEARCH) nav.openSearch() else navController.openTab(context, it, tab, bar)
+                    },
+                    onCustomize = {
+                        moreOpen = false
+                        BottomBarTabsDestination.navigate(navController)
+                    },
+                    onSettings = {
+                        moreOpen = false
+                        SettingsDestination.navigate(navController)
+                    },
+                    onDismiss = { moreOpen = false },
+                )
             }
         }
     }
