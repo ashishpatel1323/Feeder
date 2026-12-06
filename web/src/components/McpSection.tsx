@@ -56,7 +56,7 @@ export function McpSection({ toast }: { toast: (m: string) => void }) {
     setError('')
     try {
       if (on) {
-        if (!sync) throw new Error('Turn on sync first (above): the MCP server reads your library through it.')
+        if (!sync) throw new Error('Turn on sync first (Settings › Sync): the MCP server reads your library through it.')
         setStatus(await call('enable', { syncCode: sync.syncCode, secretKey: sync.secretKey }))
         toast('AI agents can now read your Feeder library')
       } else {
