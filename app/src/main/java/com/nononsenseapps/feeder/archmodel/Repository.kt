@@ -329,6 +329,10 @@ class Repository(
 
     fun setFeedListGrouping(value: FeedListGrouping) = settingsStore.setFeedListGrouping(value)
 
+    val feedListLayout: StateFlow<FeedListLayout> = settingsStore.feedListLayout
+
+    fun setFeedListLayout(value: FeedListLayout) = settingsStore.setFeedListLayout(value)
+
     val showFab: StateFlow<Boolean> = settingsStore.showFab
 
     fun setShowFab(value: Boolean) = settingsStore.setShowFab(value)
@@ -832,6 +836,21 @@ class Repository(
             feedId > ID_UNSET -> feedItemStore.markAllAsReadInFeed(feedId)
             tag.isNotBlank() -> feedItemStore.markAllAsReadInTag(tag)
             else -> feedItemStore.markAllAsRead()
+        }
+        runOnceSyncChainSendRead(di)
+        setMinReadTime(Instant.now())
+    }
+
+    /** Marks what was published before [cutoff] as read, in the feed, the folder or everywhere. */
+    suspend fun markOlderThanAsReadInFeedOrTag(
+        feedId: Long,
+        tag: String,
+        cutoff: Instant,
+    ) {
+        when {
+            feedId > ID_UNSET -> feedItemStore.markAsReadOlderThanInFeed(feedId, cutoff)
+            tag.isNotBlank() -> feedItemStore.markAsReadOlderThanInTag(tag, cutoff)
+            else -> feedItemStore.markAsReadOlderThan(cutoff)
         }
         runOnceSyncChainSendRead(di)
         setMinReadTime(Instant.now())

@@ -28,8 +28,9 @@ Feeder follows Material 3 (and Material 3 Expressive on Android). These rules re
    **Listen** extended FAB (shrinks to the icon while scrolling down). No rows of labeled buttons under titles.
    Web reader: Prev/Next, Listen (tonal pill), Highlights, Save, Share, More (`MoreMenu.tsx`); keyboard
    shortcuts shown in the menu.
-4. **Filters fit one line**: a Show chip with a menu (Unread/All/Saved/Downloaded) instead of
-   segmented tabs, then Today and Sort. Modes like Offline live in ⋮ and show a chip only while on.
+4. **Filters fit one line**: the Feeds list uses an "N Unread | All articles" segmented switch, then
+   Today and a View chip (sheet: Layout tiles, Sort, Group). Saved and Downloaded are in ⋮ ("Show
+   saved only") and show a removable chip while on; modes like Offline also live in ⋮ with a chip.
    Playlist pages: Play all (filled) + Shuffle icon, top bar Flip + ⋮ (Edit rules, Download, Delete),
    and one chip row: the rules summed up in one chip (tap to edit) and a Sort chip with a menu.
 5. **One primary (filled/tonal) action per view.** Everything else is an icon button or menu entry.
@@ -38,6 +39,12 @@ Feeder follows Material 3 (and Material 3 Expressive on Android). These rules re
    Mark read/unread, Mark older as read, Add to playlist…, Open original page, Copy link, Share…,
    Delete (red, last). Layouts (View chip, keys 1-5, `settings.layout`): List, Expanded, Column,
    Card, Magazine; all share `ItemRow` (`layout` prop).
+   Android Feeds list: the same five layouts (`FeedListLayout`, View sheet; default Column = the
+   thumbnail row, and list + reader side by side from 840 dp). List, Expanded, Card and Magazine
+   rows carry a quick Save bookmark and ⋮, which opens a bottom sheet with the item menu above
+   (Listen/Play, Save, Mark read, Mark older as read, Add to playlist, Open original page, Share,
+   Delete red and last, with Undo). Swipes and TalkBack actions stay. The Mark all as read FAB opens
+   a sheet: All in this list, Older than a day … two weeks (`feed/FeedLayouts.kt`).
 8. **Web navigation**: a full-height green rail (icon above label, active = pill, unread badges)
    and, on the Feeds tab only, the Feeds panel (Latest + folders). Other tabs show rail + page.
 6. **Browse and search pages (Discover) use list rows, not cards**: a pill search bar (no Search button,

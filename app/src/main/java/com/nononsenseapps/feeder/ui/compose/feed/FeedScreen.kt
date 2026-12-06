@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -45,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudQueue
@@ -65,6 +69,7 @@ import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.ViewAgenda
@@ -99,6 +104,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -111,6 +117,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CollectionInfo
@@ -131,8 +138,12 @@ import androidx.paging.compose.itemKey
 import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.FeedListGrouping
+import com.nononsenseapps.feeder.archmodel.FeedListLayout
 import com.nononsenseapps.feeder.archmodel.FeedType
 import com.nononsenseapps.feeder.archmodel.SortingOptions
+import com.nononsenseapps.feeder.archmodel.cardColumns
+import com.nononsenseapps.feeder.archmodel.olderThanCutoff
+import com.nononsenseapps.feeder.archmodel.showsListDetail
 import com.nononsenseapps.feeder.db.room.FeedItemCursor
 import com.nononsenseapps.feeder.db.room.ID_SAVED_ARTICLES
 import com.nononsenseapps.feeder.db.room.ID_UNSET
@@ -145,6 +156,7 @@ import com.nononsenseapps.feeder.model.export.importSavedArticles
 import com.nononsenseapps.feeder.model.offline.OfflineVideos
 import com.nononsenseapps.feeder.model.opml.exportOpml
 import com.nononsenseapps.feeder.model.opml.importOpml
+import com.nononsenseapps.feeder.ui.MainActivityViewModel
 import com.nononsenseapps.feeder.ui.compose.components.DeleteRequest
 import com.nononsenseapps.feeder.ui.compose.components.DeleteScope
 import com.nononsenseapps.feeder.ui.compose.components.TranslationProgressContent
@@ -155,12 +167,14 @@ import com.nononsenseapps.feeder.ui.compose.deletefeed.DeleteFeedDialog
 import com.nononsenseapps.feeder.ui.compose.dialog.RenameTagDialog
 import com.nononsenseapps.feeder.ui.compose.empty.NothingToRead
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListFilterCallback
+import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListShow
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedScreenViewState
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedViewModel
 import com.nononsenseapps.feeder.ui.compose.feedarticle.HideablePodcastPlayer
 import com.nononsenseapps.feeder.ui.compose.feedarticle.TranslatedFeedCards
 import com.nononsenseapps.feeder.ui.compose.feedarticle.onlyUnread
 import com.nononsenseapps.feeder.ui.compose.feedarticle.onlyUnreadAndSaved
+import com.nononsenseapps.feeder.ui.compose.feedarticle.show
 import com.nononsenseapps.feeder.ui.compose.item.ItemActionButton
 import com.nononsenseapps.feeder.ui.compose.material3.DrawerState
 import com.nononsenseapps.feeder.ui.compose.material3.DrawerValue
@@ -192,7 +206,6 @@ import com.nononsenseapps.feeder.ui.compose.theme.LocalDimens
 import com.nononsenseapps.feeder.ui.compose.theme.SensibleTopAppBar
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
 import com.nononsenseapps.feeder.ui.compose.utils.addMargin
-import com.nononsenseapps.feeder.ui.compose.utils.isCompactDevice
 import com.nononsenseapps.feeder.ui.compose.utils.onKeyEventLikeEscape
 import com.nononsenseapps.feeder.util.ActivityLauncher
 import com.nononsenseapps.feeder.util.ToastMaker
@@ -221,6 +234,8 @@ fun FeedScreen(
     navController: NavController,
     viewModel: FeedViewModel,
     navDrawerListState: LazyListState,
+    // For the reader pane beside the list (Column layout on wide screens)
+    mainActivityViewModel: MainActivityViewModel? = null,
 ) {
     val toastMaker: ToastMaker by instance()
     val viewState: FeedScreenViewState by viewModel.viewState.collectAsStateWithLifecycle()
@@ -230,6 +245,25 @@ fun FeedScreen(
     val translatedFeedCards by viewModel.translatedFeedCards.collectAsStateWithLifecycle()
     val pagedFeedItems = viewModel.currentFeedListItems.collectAsLazyPagingItems()
     val pagedNavDrawerItems = viewModel.pagedNavDrawerItems.collectAsLazyPagingItems()
+    val feedListLayout by viewModel.feedListLayout.collectAsStateWithLifecycle()
+    // The article open in the reader pane (Column layout on wide screens); ID_UNSET = none
+    var paneItemId by rememberSaveable { mutableLongStateOf(ID_UNSET) }
+    LaunchedEffect(viewState.currentFeedOrTag) {
+        paneItemId = ID_UNSET
+    }
+    val readerPane: (@Composable (Long, Modifier) -> Unit)? =
+        mainActivityViewModel?.let { mainVm ->
+            { itemId, paneModifier ->
+                ReaderPane(
+                    itemId = itemId,
+                    mainActivityViewModel = mainVm,
+                    onClose = { paneItemId = ID_UNSET },
+                    onOpenArticle = { paneItemId = it },
+                    onOpenFeed = { feedId -> EditFeedDestination.navigate(navController, feedId = feedId) },
+                    modifier = paneModifier,
+                )
+            }
+        }
 
     val di = LocalDI.current
     val savedArticleExporter =
@@ -416,6 +450,20 @@ fun FeedScreen(
                 },
                 onMarkAllAsRead = {
                     viewModel.markAllAsRead()
+                },
+                onMarkOlderThan = viewModel::markOlderThanAsRead,
+                layout = feedListLayout,
+                onSelectLayout = viewModel::setFeedListLayout,
+                onListen = viewModel::listen,
+                paneItemId = paneItemId,
+                readerPane = readerPane,
+                onOpenInPane = { itemId ->
+                    viewModel.openArticle(
+                        itemId = itemId,
+                        openInBrowser = { articleLink -> activityLauncher.openLinkInBrowser(articleLink) },
+                        openInCustomTab = { articleLink -> activityLauncher.openLinkInCustomTab(articleLink, toolbarColor) },
+                        navigateToArticle = { paneItemId = itemId },
+                    )
                 },
                 onShowToolbarMenu = { visible ->
                     viewModel.setToolbarMenuVisible(visible)
@@ -834,6 +882,13 @@ fun FeedScreen(
     onDeleteItem: ((Long) -> Unit)? = null,
     selection: FeedSelection? = null,
     onManageFeeds: () -> Unit = {},
+    onMarkOlderThan: (Instant) -> Unit = {},
+    layout: FeedListLayout = FeedListLayout.COLUMN,
+    onSelectLayout: (FeedListLayout) -> Unit = {},
+    onListen: (Long) -> Unit = onOpenFeedItemInReader,
+    paneItemId: Long = ID_UNSET,
+    readerPane: (@Composable (Long, Modifier) -> Unit)? = null,
+    onOpenInPane: (Long) -> Unit = onOpenFeedItem,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -895,6 +950,7 @@ fun FeedScreen(
             }
         },
         onMarkAllAsRead = onMarkAllAsRead,
+        onMarkOlderThan = onMarkOlderThan,
         ttsOnPlay = ttsOnPlay,
         ttsOnPause = ttsOnPause,
         ttsOnStop = ttsOnStop,
@@ -1036,6 +1092,30 @@ fun FeedScreen(
                                     Text(stringResource(if (viewState.offlineMode) R.string.go_online else R.string.go_offline))
                                 },
                             )
+                            // Saved and Downloaded moved here from the Show filter; a chip shows while one is on
+                            if (viewState.currentFeedOrTag.isNotSavedArticles) {
+                                listOf(
+                                    FeedListShow.SAVED to R.string.show_saved_only,
+                                    FeedListShow.DOWNLOADED to R.string.show_downloaded_only,
+                                ).forEach { (option, label) ->
+                                    val on = viewState.filter.show == option
+                                    DropdownMenuItem(
+                                        onClick = {
+                                            filterCallback.setShow(if (on) FeedListShow.UNREAD else option)
+                                            onShowToolbarMenu(false)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (option == FeedListShow.SAVED) Icons.Outlined.BookmarkBorder else Icons.Outlined.DownloadForOffline,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        trailingIcon = if (on) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                                        text = { Text(stringResource(label)) },
+                                        modifier = Modifier.safeSemantics { role = Role.Checkbox },
+                                    )
+                                }
+                            }
                             HorizontalDivider()
                             DropdownMenuItem(
                                 onClick = {
@@ -1232,10 +1312,13 @@ fun FeedScreen(
             }
         },
     ) { innerModifier ->
+        val widthDp = LocalConfiguration.current.screenWidthDp
+        val listDetail = readerPane != null && showsListDetail(layout, widthDp)
+        // Card is a grid; the other layouts are lists (Column was a grid on tablets before layouts)
         val screenType =
-            when (isCompactDevice()) {
-                true -> FeedScreenType.FeedList
-                false -> FeedScreenType.FeedGrid
+            when (layout) {
+                FeedListLayout.CARD -> FeedScreenType.FeedGrid
+                else -> FeedScreenType.FeedList
             }
 
         Column(modifier = innerModifier) {
@@ -1252,6 +1335,8 @@ fun FeedScreen(
                 unreadCount = viewState.feedScreenTitle.unreadCount,
                 downloadedCount = viewState.downloadedCount,
                 offlineMode = viewState.offlineMode,
+                layout = layout,
+                onSelectLayout = onSelectLayout,
             )
 
             when (screenType) {
@@ -1284,39 +1369,76 @@ fun FeedScreen(
                         translatedFeedCards = translatedFeedCards,
                         onTranslateFeedCard = onTranslateFeedCard,
                         modifier = Modifier.weight(1f),
+                        layout = layout,
+                        columns = cardColumns(widthDp),
+                        onListen = onListen,
+                        onMarkOlderThan = onMarkOlderThan,
                     )
 
-                FeedScreenType.FeedList ->
-                    FeedListContent(
-                        viewState = viewState,
-                        onOpenNavDrawer = {
-                            coroutineScope.launch {
-                                if (drawerState.isOpen) {
-                                    drawerState.close()
+                FeedScreenType.FeedList -> {
+                    val list: @Composable (Modifier) -> Unit = { listModifier ->
+                        FeedListContent(
+                            viewState = viewState,
+                            onOpenNavDrawer = {
+                                coroutineScope.launch {
+                                    if (drawerState.isOpen) {
+                                        drawerState.close()
+                                    } else {
+                                        drawerState.open()
+                                    }
+                                }
+                            },
+                            onAddFeed = onAddFeed,
+                            markAsUnread = markAsUnread,
+                            markAsReadOnSwipe = markAsReadOnSwipe,
+                            markBeforeAsRead = markBeforeAsRead,
+                            markAfterAsRead = markAfterAsRead,
+                            onItemClick = if (listDetail) onOpenInPane else onOpenFeedItem,
+                            onOpenFeedItemInReader = onOpenFeedItemInReader,
+                            onOpenFeedItemInCustomTab = onOpenFeedItemInCustomTab,
+                            onOpenFeedItemInBrowser = onOpenFeedItemInBrowser,
+                            onSetBookmark = onSetBookmark,
+                            onDeleteItem = onDeleteItem,
+                            selection = selection,
+                            listState = feedListState,
+                            onMarkGroupAsRead = onMarkGroupAsRead,
+                            pagedFeedItems = pagedFeedItems,
+                            translatedFeedCards = translatedFeedCards,
+                            onTranslateFeedCard = onTranslateFeedCard,
+                            modifier = listModifier,
+                            layout = layout,
+                            onListen = onListen,
+                            onMarkOlderThan = onMarkOlderThan,
+                            openItemId = if (listDetail) paneItemId else ID_UNSET,
+                        )
+                    }
+                    if (listDetail && readerPane != null) {
+                        // Column on a wide screen: the list and the reader side by side
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            list(Modifier.weight(0.42f).fillMaxHeight())
+                            Box(
+                                Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.outlineVariant),
+                            )
+                            Box(modifier = Modifier.weight(0.58f).fillMaxHeight()) {
+                                if (paneItemId > ID_UNSET) {
+                                    readerPane(paneItemId, Modifier.fillMaxSize())
                                 } else {
-                                    drawerState.open()
+                                    Text(
+                                        text = stringResource(R.string.pick_an_article),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.align(Alignment.Center).padding(FeederTokens.Space.xl),
+                                    )
                                 }
                             }
-                        },
-                        onAddFeed = onAddFeed,
-                        markAsUnread = markAsUnread,
-                        markAsReadOnSwipe = markAsReadOnSwipe,
-                        markBeforeAsRead = markBeforeAsRead,
-                        markAfterAsRead = markAfterAsRead,
-                        onItemClick = onOpenFeedItem,
-                        onOpenFeedItemInReader = onOpenFeedItemInReader,
-                        onOpenFeedItemInCustomTab = onOpenFeedItemInCustomTab,
-                        onOpenFeedItemInBrowser = onOpenFeedItemInBrowser,
-                        onSetBookmark = onSetBookmark,
-                        onDeleteItem = onDeleteItem,
-                        selection = selection,
-                        listState = feedListState,
-                        onMarkGroupAsRead = onMarkGroupAsRead,
-                        pagedFeedItems = pagedFeedItems,
-                        translatedFeedCards = translatedFeedCards,
-                        onTranslateFeedCard = onTranslateFeedCard,
-                        modifier = Modifier.weight(1f),
-                    )
+                        }
+                    } else {
+                        list(Modifier.weight(1f))
+                    }
+                }
             }
 
             if (selection?.active == true) {
@@ -1355,6 +1477,7 @@ fun FeedScreen(
     onEditFeed: (Long) -> Unit,
     toolbarActions: @Composable (RowScope.() -> Unit),
     modifier: Modifier = Modifier,
+    onMarkOlderThan: (Instant) -> Unit = {},
     readAloudProgress: StateFlow<ReadAloudProgress>? = null,
     ttsOnSeekTo: (Long) -> Unit = {},
     ttsOnSetSpeed: (Float) -> Unit = {},
@@ -1394,15 +1517,24 @@ fun FeedScreen(
         }
     }
 
+    // The button opens a sheet: all in this list, or older than a day … two weeks
+    var showMarkReadSheet by rememberSaveable { mutableStateOf(false) }
+    if (showMarkReadSheet) {
+        MarkAsReadSheet(
+            onDismiss = { showMarkReadSheet = false },
+            onMarkAll = {
+                onMarkAllAsRead()
+                if (viewState.isOpenDrawerOnFab) {
+                    onOpenNavDrawer()
+                }
+            },
+            onMarkOlderThan = { days -> onMarkOlderThan(olderThanCutoff(days)) },
+        )
+    }
     val floatingActionButton: @Composable () -> Unit = {
         PlainTooltipBox(tooltip = { Text(stringResource(R.string.mark_all_as_read)) }) {
             FloatingActionButton(
-                onClick = {
-                    onMarkAllAsRead()
-                    if (viewState.isOpenDrawerOnFab) {
-                        onOpenNavDrawer()
-                    }
-                },
+                onClick = { showMarkReadSheet = true },
                 modifier =
                     Modifier
                         .navigationBarsPadding(),
@@ -1639,6 +1771,11 @@ fun FeedListContent(
     onMarkGroupAsRead: (String) -> Unit = {},
     onDeleteItem: ((Long) -> Unit)? = null,
     selection: FeedSelection? = null,
+    layout: FeedListLayout = FeedListLayout.COLUMN,
+    onListen: (Long) -> Unit = onOpenFeedItemInReader,
+    onMarkOlderThan: (Instant) -> Unit = {},
+    // The article open in the reader pane beside the list, shown selected
+    openItemId: Long = ID_UNSET,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val activityLauncher: ActivityLauncher by LocalDI.current.instance()
@@ -1796,7 +1933,6 @@ fun FeedListContent(
                             },
                             onDelete = onDeleteItem?.let { delete -> { delete(previewItem.id) } },
                             selectionMode = selection?.active == true,
-                            selected = selection?.ids?.contains(previewItem.id) == true,
                             onToggleSelect = selection?.let { sel -> { sel.onToggle(previewItem.id) } },
                             filter = viewState.filter,
                             item = previewItem,
@@ -1891,6 +2027,11 @@ fun FeedListContent(
                                         }
                                     },
                             swipeEnabled = !listState.isScrollInProgress,
+                            layout = layout,
+                            onListen = { onListen(previewItem.id) },
+                            onMarkOlderAsRead = { onMarkOlderThan(previewItem.primarySortTime) },
+                            selected = selection?.ids?.contains(previewItem.id) == true,
+                            highlighted = previewItem.id == openItemId,
                         )
 
                         // Emitted inside the entry's own item, so the list positions it from the same
@@ -1900,7 +2041,7 @@ fun FeedListContent(
                         // whose colour comes from DividerTokens, which resolved to nothing visible on this
                         // surface. A background modifier has no token and no Canvas, so what is drawn is
                         // exactly the colour written here.
-                        if (itemIndex < pagedFeedItems.itemCount - 1) {
+                        if (itemIndex < pagedFeedItems.itemCount - 1 && layout != FeedListLayout.EXPANDED) {
                             Box(
                                 modifier =
                                     Modifier
@@ -1987,6 +2128,10 @@ fun FeedGridContent(
     modifier: Modifier = Modifier,
     onDeleteItem: ((Long) -> Unit)? = null,
     selection: FeedSelection? = null,
+    layout: FeedListLayout = FeedListLayout.CARD,
+    columns: Int = 2,
+    onListen: (Long) -> Unit = onOpenFeedItemInReader,
+    onMarkOlderThan: (Instant) -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val activityLauncher: ActivityLauncher by LocalDI.current.instance()
@@ -2021,15 +2166,15 @@ fun FeedGridContent(
         ) {
             LazyVerticalStaggeredGrid(
                 state = gridState,
-                columns = StaggeredGridCells.Fixed(if (viewState.forceSingleColumn) 1 else LocalDimens.current.feedScreenColumns),
+                columns = StaggeredGridCells.Fixed(columns),
                 contentPadding =
                     if (viewState.isBottomBarVisible) {
-                        PaddingValues(0.dp)
+                        PaddingValues(FeederTokens.Space.md)
                     } else {
                         WindowInsets.navigationBars
                             .only(
                                 WindowInsetsSides.Bottom,
-                            ).addMargin(LocalDimens.current.margin)
+                            ).addMargin(FeederTokens.Space.md)
                             .asPaddingValues()
                     },
                 verticalItemSpacing = LocalDimens.current.gutter,
@@ -2170,6 +2315,9 @@ fun FeedGridContent(
                                 )
                             },
                         swipeEnabled = !gridState.isScrollInProgress,
+                        layout = layout,
+                        onListen = { onListen(previewItem.id) },
+                        onMarkOlderAsRead = { onMarkOlderThan(previewItem.primarySortTime) },
                     )
                 }
             }

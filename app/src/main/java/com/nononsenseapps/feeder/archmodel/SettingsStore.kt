@@ -305,6 +305,14 @@ class SettingsStore(
         sp.edit().putString(PREF_FEED_LIST_GROUPING, value.name.lowercase()).apply()
     }
 
+    private val _feedListLayout = MutableStateFlow(feedListLayoutFromString(sp.getString(PREF_FEED_LIST_LAYOUT, null)))
+    val feedListLayout = _feedListLayout.asStateFlow()
+
+    fun setFeedListLayout(value: FeedListLayout) {
+        _feedListLayout.value = value
+        sp.edit().putString(PREF_FEED_LIST_LAYOUT, value.name.lowercase()).apply()
+    }
+
     private val _showFab = MutableStateFlow(sp.getBoolean(PREF_SHOW_FAB, true))
     val showFab = _showFab.asStateFlow()
 
@@ -795,6 +803,7 @@ const val PREF_DYNAMIC_THEME = "pref_dynamic_theme"
  */
 const val PREF_SORT = "pref_sort"
 const val PREF_FEED_LIST_GROUPING = "pref_feed_list_grouping"
+const val PREF_FEED_LIST_LAYOUT = "pref_feed_list_layout"
 
 /**
  * Floating action button settings

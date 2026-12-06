@@ -476,6 +476,24 @@ class FeedItemStore(
         dao.markAllAsRead()
     }
 
+    suspend fun markAsReadOlderThanInFeed(
+        feedId: Long,
+        cutoff: Instant,
+    ) {
+        dao.markAsReadOlderThan(feedId, cutoff)
+    }
+
+    suspend fun markAsReadOlderThanInTag(
+        tag: String,
+        cutoff: Instant,
+    ) {
+        dao.markAsReadOlderThan(tag, cutoff)
+    }
+
+    suspend fun markAsReadOlderThan(cutoff: Instant) {
+        dao.markAsReadOlderThan(cutoff)
+    }
+
     fun getFeedsItemsWithDefaultFullTextNeedingDownload(): Flow<List<FeedItemIdWithLink>> = dao.getFeedsItemsWithDefaultFullTextNeedingDownload()
 
     suspend fun markAsFullTextDownloaded(feedItemId: Long) = dao.markAsFullTextDownloaded(feedItemId)

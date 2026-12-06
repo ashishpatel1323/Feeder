@@ -172,6 +172,13 @@ class FeedViewModel(
             repository.markAllAsReadInFeedOrTag(feedId, feedTag)
         }
 
+    /** Marks what was published before [cutoff] as read in the list that is open (synced). */
+    fun markOlderThanAsRead(cutoff: java.time.Instant) =
+        applicationCoroutineScope.launch {
+            val (feedId, feedTag) = repository.currentFeedAndTag.value
+            repository.markOlderThanAsReadInFeedOrTag(feedId, feedTag, cutoff)
+        }
+
     fun markAsUnread(itemId: Long) =
         applicationCoroutineScope.launch {
             repository.markAsUnread(itemId)
@@ -413,6 +420,12 @@ class FeedViewModel(
 
     fun setFeedListGrouping(value: FeedListGrouping) {
         repository.setFeedListGrouping(value)
+    }
+
+    val feedListLayout = repository.feedListLayout
+
+    fun setFeedListLayout(value: com.nononsenseapps.feeder.archmodel.FeedListLayout) {
+        repository.setFeedListLayout(value)
     }
 
     fun setCurrentSorting(value: SortingOptions) {
@@ -667,6 +680,12 @@ class FeedViewModel(
 
     fun ttsOnSelectLanguage(lang: LocaleOverride) {
         ttsStateHolder.setLanguage(lang)
+    }
+
+    /** Reads [itemId] aloud from the list (Listen in a row's ⋮ sheet or Expanded's button). */
+    fun listen(itemId: Long) {
+        repository.setCurrentArticle(itemId)
+        ttsPlay()
     }
 
     fun ttsPlay() {
