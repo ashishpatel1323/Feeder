@@ -222,7 +222,7 @@ export function HighlightsRail(p: {
 export function HighlightsPage(p: {
   highlights: Highlight[]
   onBack: () => void
-  onMenu: () => void
+  onMenu?: () => void
   onOpenArticle: (h: Highlight) => void
   onShare: (h: Highlight) => void
   onShareMany: (hs: Highlight[]) => void
@@ -263,7 +263,7 @@ export function HighlightsPage(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <h1>Highlights</h1>
           <span className="mf-meta">{p.highlights.length}</span>

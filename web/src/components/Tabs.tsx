@@ -191,7 +191,7 @@ export function TabBar({ current, onTab }: { current: Tab | null; onTab: (t: Tab
   const bar = useBarTabs()
   const shown = shownTab(current, bar)
   return (
-    <nav className="tabbar" aria-label="Main">
+    <nav className="tabbar" aria-label="Tabs">
       {shownBarTabs(bar).map((t) => (
         <button
           key={t.tab}
@@ -285,7 +285,7 @@ export function LibraryPage(p: {
   onSettings: () => void
   onManageFeeds: () => void
   onSearch: () => void
-  onMenu: () => void
+  onMenu?: () => void
   /** Opens a tab that is not in the bottom bar */
   onTab: (t: Tab) => void
 }) {
@@ -308,7 +308,7 @@ export function LibraryPage(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           {/* The sidebar always has a Library tab; only the bottom bar may call it More */}
           <h1>{bar.includes('library') ? 'Library' : (<><span className="only-wide">Library</span><span className="only-narrow">More</span></>)}</h1>

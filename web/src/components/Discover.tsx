@@ -30,7 +30,7 @@ import { Icon, type IconName } from './Icon'
 interface Props {
   feeds: Feed[]
   onOpenFeed: (url: string) => void
-  onMenu: () => void
+  onMenu?: () => void
   toast: (m: string) => void
   /** Latest | By feed | Discover: Discover is part of the Feeds tab */
   feedsSwitch?: ReactNode
@@ -427,9 +427,11 @@ export function DiscoverPage(p: Props) {
       <div className="home-inner">
         <header className="home-head dc-head">
           <span className="only-narrow">
-            <button type="button" className="mf-ib" aria-label="Feeds and folders" title="Feeds and folders" onClick={p.onMenu}>
-              <Icon name="menu" size={22} />
-            </button>
+            {p.onMenu ? (
+              <button type="button" className="mf-ib" aria-label="Feeds and folders" title="Feeds and folders" onClick={p.onMenu}>
+                <Icon name="menu" size={22} />
+              </button>
+            ) : null}
           </span>
           <h1>Feeds</h1>
           {p.feedsSwitch}

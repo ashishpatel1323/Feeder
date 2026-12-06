@@ -48,7 +48,7 @@ interface Props {
   onSearch: () => void
   /** Latest | By feed */
   feedsSwitch: ReactNode
-  onMenu: () => void
+  onMenu?: () => void
   toast: (m: string) => void
 }
 
@@ -418,9 +418,11 @@ export function HomePage(p: Props) {
       <div className="home-inner">
         <header className="home-head">
           <span className="only-narrow">
-            <button type="button" className="mf-ib" aria-label="Feeds and folders" title="Feeds and folders" onClick={p.onMenu}>
-              <Icon name="menu" size={22} />
-            </button>
+            {p.onMenu ? (
+              <button type="button" className="mf-ib" aria-label="Feeds and folders" title="Feeds and folders" onClick={p.onMenu}>
+                <Icon name="menu" size={22} />
+              </button>
+            ) : null}
           </span>
           {openFolder !== null ? (
             <>

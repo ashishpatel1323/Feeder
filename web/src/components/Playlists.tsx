@@ -66,7 +66,7 @@ interface Props {
   onOpenArticle: (id: string, order: string[]) => void
   /** Opens Flip mode on these items, in this order. */
   onFlip: (order: string[]) => void
-  onMenu: () => void
+  onMenu?: () => void
   onBack: () => void
   toast: Toast
 }
@@ -228,7 +228,7 @@ function PlaylistIndex(p: {
   onOpen: (id: string) => void
   onPlay: (pl: Playlist) => void
   onNew: (smart: boolean) => void
-  onMenu: () => void
+  onMenu?: () => void
   onBack: () => void
 }) {
   const q = useQueue()
@@ -324,7 +324,7 @@ function PlaylistIndex(p: {
     <>
       <div className="mf-head">
         <span className="only-narrow">
-          <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+          {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
         </span>
         <h1>Playlists</h1>
         <span className="mf-meta">Listen while you drive: podcasts play as audio, articles are read aloud</span>
@@ -359,7 +359,7 @@ function PlaylistDetail(p: {
   feeds: Map<string, Feed>
   ctx: PlaylistContext
   onBack: () => void
-  onMenu: () => void
+  onMenu?: () => void
   onPlay: (start: number, shuffle?: boolean) => void
   onEdit: () => void
   onDelete: () => void
@@ -408,7 +408,7 @@ function PlaylistDetail(p: {
     <>
       <div className="mf-head pl-head">
         <span className="only-narrow">
-          <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+          {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
         </span>
         <IconButton icon="back" label="All playlists" onClick={p.onBack} />
         <Tile pl={pl} size={56} />

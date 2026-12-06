@@ -56,7 +56,7 @@ export function EbooksPage(p: {
   at: string | null
   settings: Settings
   onOpen: (id: string | null, at?: string) => void
-  onMenu: () => void
+  onMenu?: () => void
   toast: (m: string) => void
 }) {
   if (!ebooksSupported()) return <ListingUnavailable title="Ebooks" bookTab="ebooks" />
@@ -74,7 +74,7 @@ interface Job {
   total: number
 }
 
-function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu: () => void; toast: (m: string) => void }) {
+function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
   const books = useLiveQuery(() => db.books.toArray(), [])
   const positions = useLiveQuery(() => db.bookPos.toArray(), []) ?? []
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('ebook:').toArray(), []) ?? []

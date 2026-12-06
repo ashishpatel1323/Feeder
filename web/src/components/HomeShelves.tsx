@@ -82,7 +82,7 @@ export function HomeShelves(p: {
   onAllBooks: () => void
   onAllPlaylists: () => void
   onSettings: () => void
-  onMenu: () => void
+  onMenu?: () => void
   toast: Toast
 }) {
   const rows = useContinue()
@@ -115,7 +115,7 @@ export function HomeShelves(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <h1>Home</h1>
           <span className="mf-sp" />

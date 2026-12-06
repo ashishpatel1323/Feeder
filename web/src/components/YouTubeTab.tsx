@@ -72,7 +72,7 @@ export function YouTubeTab(p: {
   items: Item[]
   onView: (v: YouTubeView) => void
   onOpenVideo: (row: VideoRow, order: VideoRow[]) => void
-  onMenu: () => void
+  onMenu?: () => void
   toast: (m: string) => void
   /** Feeds' own handlers (the videos are articles): synced, with the same delete confirmation and Undo */
   onSetRead: (items: Item[], read: boolean) => void
@@ -92,7 +92,7 @@ function Subscriptions(p: {
   setPrefs: (p: Partial<TabPrefs>) => void
   onView: (v: YouTubeView) => void
   onOpenVideo: (row: VideoRow, order: VideoRow[]) => void
-  onMenu: () => void
+  onMenu?: () => void
   toast: (m: string) => void
   onSetRead: (items: Item[], read: boolean) => void
   onDelete: (items: Item[]) => void
@@ -251,7 +251,7 @@ function Subscriptions(p: {
     <section className="manage-pane yt-page" aria-label="YouTube subscriptions">
       <div className="yt-head">
         <span className="only-narrow">
-          <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+          {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
         </span>
         <h1>Subscriptions</h1>
         <span className="yt-head-actions">

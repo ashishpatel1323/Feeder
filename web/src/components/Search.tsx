@@ -623,7 +623,7 @@ interface ViewProps {
   selectedId: string | null
   onOpen: (hit: SearchHit, opts: OpenOptions) => void
   onClose: () => void
-  onMenu: () => void
+  onMenu?: () => void
   onDelete: (items: Item[]) => void
   onOpenFeed: (url: string) => void
   /** The item results in order, for J / K and next / previous. */
@@ -653,7 +653,7 @@ export function SearchView(p: ViewProps) {
       <header className="sv-top">
         <div className="sv-field" role="search">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <IconButton icon="back" label="Close search (Esc)" onClick={p.onClose} />
           <input

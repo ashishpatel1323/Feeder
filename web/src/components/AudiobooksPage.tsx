@@ -28,7 +28,7 @@ const SLEEP_MINUTES = [5, 10, 15, 30, 45, 60, 90]
  * a book, a folder is a book of several files), and a book's player with its chapters, speed and
  * sleep timer.
  */
-export function AudiobooksPage(p: { book: string | null; onOpen: (id: string | null) => void; onMenu: () => void; toast: (m: string) => void }) {
+export function AudiobooksPage(p: { book: string | null; onOpen: (id: string | null) => void; onMenu?: () => void; toast: (m: string) => void }) {
   useEffect(() => {
     audiobookPlayer.onMessage = p.toast
   }, [p.toast])
@@ -61,7 +61,7 @@ interface Job {
   verb: string
 }
 
-function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu: () => void; toast: (m: string) => void }) {
+function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
   const books = useLiveQuery(() => db.audiobooks.toArray(), [])
   const positions = useLiveQuery(() => db.audioPos.toArray(), []) ?? []
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('audiobook:').toArray(), []) ?? []

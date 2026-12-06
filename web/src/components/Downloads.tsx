@@ -47,7 +47,7 @@ export function DownloadsPage(p: {
   items: Item[]
   feeds: Map<string, Feed>
   onBack: () => void
-  onMenu: () => void
+  onMenu?: () => void
   onOpenArticle: (id: string) => void
   /** Opens a file's page in Books > Player */
   onOpenPlayer?: (id: string) => void
@@ -189,7 +189,7 @@ export function DownloadsPage(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <h1>Downloads</h1>
           <span className="mf-meta">

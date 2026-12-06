@@ -64,7 +64,7 @@ export interface ZimJump {
   highlight?: string
 }
 
-export function ZimPage(p: { book: string | null; jump?: ZimJump | null; settings: Settings; onOpen: (id: string | null) => void; onMenu: () => void; toast: (m: string) => void }) {
+export function ZimPage(p: { book: string | null; jump?: ZimJump | null; settings: Settings; onOpen: (id: string | null) => void; onMenu?: () => void; toast: (m: string) => void }) {
   if (!zimSupported()) return <ListingUnavailable title="ZIM library" bookTab="zim" />
   return p.book ? <ZimReader key={p.book} id={p.book} jump={p.jump ?? null} settings={p.settings} onBack={() => p.onOpen(null)} toast={p.toast} /> : <ZimLibrary onOpen={p.onOpen} onMenu={p.onMenu} toast={p.toast} />
 }
@@ -77,7 +77,7 @@ interface Job {
   abort: AbortController
 }
 
-function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu: () => void; toast: (m: string) => void }) {
+function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
   const [books, setBooks] = useState<ZimBook[] | null>(null)
   const [broken, setBroken] = useState<string[]>([])
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null)
