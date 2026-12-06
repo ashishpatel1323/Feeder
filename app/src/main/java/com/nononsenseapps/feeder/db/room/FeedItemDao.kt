@@ -125,6 +125,13 @@ interface FeedItemDao {
     )
     suspend fun getUnreadIdsNewestFirst(limit: Int): List<Long>
 
+    /** An og:image found for a row with no picture; a picture that arrived meanwhile wins. */
+    @Query("UPDATE feed_items SET image_url = :image WHERE id = :id AND image_url IS NULL")
+    suspend fun setThumbnailIfMissing(
+        id: Long,
+        image: com.nononsenseapps.feeder.model.ThumbnailImage,
+    )
+
     @Query("UPDATE feed_items SET offline_time = :offlineTime WHERE id = :id")
     suspend fun setOfflineTime(
         id: Long,

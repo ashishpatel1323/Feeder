@@ -20,14 +20,10 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.minimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -93,12 +89,6 @@ fun ScreenWithNavDrawer(
     showFolderControls: Boolean = false,
     onExpandAllTags: () -> Unit = {},
     onCollapseAllTags: () -> Unit = {},
-    downloadsCount: Int = 0,
-    onDownloadsClick: (() -> Unit)? = null,
-    homeCount: Int = 0,
-    onHomeClick: (() -> Unit)? = null,
-    onPlaylistsClick: (() -> Unit)? = null,
-    onHighlightsClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -136,44 +126,9 @@ fun ScreenWithNavDrawer(
                     showFolderControls = showFolderControls,
                     onExpandAllTags = onExpandAllTags,
                     onCollapseAllTags = onCollapseAllTags,
-                    downloadsCount = downloadsCount,
-                    homeCount = homeCount,
-                    onHomeClick =
-                        onHomeClick?.let { onClick ->
-                            {
-                                coroutineScope.launch {
-                                    drawerState.close()
-                                }
-                                onClick()
-                            }
-                        },
-                    onDownloadsClick =
-                        onDownloadsClick?.let { onClick ->
-                            {
-                                coroutineScope.launch {
-                                    drawerState.close()
-                                }
-                                onClick()
-                            }
-                        },
-                    onPlaylistsClick =
-                        onPlaylistsClick?.let { onClick ->
-                            {
-                                coroutineScope.launch {
-                                    drawerState.close()
-                                }
-                                onClick()
-                            }
-                        },
-                    onHighlightsClick =
-                        onHighlightsClick?.let { onClick ->
-                            {
-                                coroutineScope.launch {
-                                    drawerState.close()
-                                }
-                                onClick()
-                            }
-                        },
+                    // The Feeds drawer lists feeds and folders only: Home, Saved, Downloads,
+                    // Playlists and Highlights live in the bottom bar, Library and the ⋮ Show menu
+                    showSavedArticles = false,
                 )
             }
         },
@@ -192,12 +147,7 @@ fun ListOfFeedsAndTags(
     showFolderControls: Boolean = false,
     onExpandAllTags: () -> Unit = {},
     onCollapseAllTags: () -> Unit = {},
-    downloadsCount: Int = 0,
-    onDownloadsClick: (() -> Unit)? = null,
-    homeCount: Int = 0,
-    onHomeClick: (() -> Unit)? = null,
-    onPlaylistsClick: (() -> Unit)? = null,
-    onHighlightsClick: (() -> Unit)? = null,
+    showSavedArticles: Boolean = true,
 ) {
     LazyColumn(
         state = state,
@@ -248,20 +198,6 @@ fun ListOfFeedsAndTags(
                     }
 
                     ContentType.AllFeeds -> {
-                        if (onHomeClick != null) {
-                            Feed(
-                                title = stringResource(id = R.string.home),
-                                unreadCount = homeCount,
-                                onItemClick = onHomeClick,
-                                image = {
-                                    Icon(
-                                        Icons.Default.Home,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
-                            )
-                        }
                         AllFeeds(
                             unreadCount = item.unreadCount,
                             title = stringResource(id = R.string.all_feeds),
@@ -272,52 +208,12 @@ fun ListOfFeedsAndTags(
                     }
 
                     ContentType.SavedArticles -> {
-                        SavedArticles(
-                            unreadCount = item.unreadCount,
-                            title = stringResource(id = R.string.saved_articles),
-                            onItemClick = {
-                                onItemClick(item)
-                            },
-                        )
-                        if (onDownloadsClick != null) {
-                            Feed(
-                                title = stringResource(id = R.string.downloads),
-                                unreadCount = downloadsCount,
-                                onItemClick = onDownloadsClick,
-                                image = {
-                                    Icon(
-                                        Icons.Default.DownloadForOffline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
-                            )
-                        }
-                        if (onPlaylistsClick != null) {
-                            Feed(
-                                title = stringResource(id = R.string.playlists),
-                                unreadCount = 0,
-                                onItemClick = onPlaylistsClick,
-                                image = {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.QueueMusic,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
-                            )
-                        }
-                        if (onHighlightsClick != null) {
-                            Feed(
-                                title = stringResource(id = R.string.highlights),
-                                unreadCount = 0,
-                                onItemClick = onHighlightsClick,
-                                image = {
-                                    Icon(
-                                        Icons.Outlined.BorderColor,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
+                        if (showSavedArticles) {
+                            SavedArticles(
+                                unreadCount = item.unreadCount,
+                                title = stringResource(id = R.string.saved_articles),
+                                onItemClick = {
+                                    onItemClick(item)
                                 },
                             )
                         }

@@ -106,7 +106,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,7 +152,6 @@ import com.nononsenseapps.feeder.model.ReadAloudNeighbors
 import com.nononsenseapps.feeder.model.ReadAloudProgress
 import com.nononsenseapps.feeder.model.export.exportSavedArticles
 import com.nononsenseapps.feeder.model.export.importSavedArticles
-import com.nononsenseapps.feeder.model.offline.OfflineVideos
 import com.nononsenseapps.feeder.model.opml.exportOpml
 import com.nononsenseapps.feeder.model.opml.importOpml
 import com.nononsenseapps.feeder.ui.MainActivityViewModel
@@ -182,17 +180,13 @@ import com.nononsenseapps.feeder.ui.compose.material3.rememberDrawerState
 import com.nononsenseapps.feeder.ui.compose.modifiers.trackVisibility
 import com.nononsenseapps.feeder.ui.compose.navdrawer.ScreenWithNavDrawer
 import com.nononsenseapps.feeder.ui.compose.navigation.ArticleDestination
-import com.nononsenseapps.feeder.ui.compose.navigation.DownloadsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.EditFeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.FeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.FeedsViewSwitch
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchTopBar
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
-import com.nononsenseapps.feeder.ui.compose.navigation.HighlightsDestination
-import com.nononsenseapps.feeder.ui.compose.navigation.HomeDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.ManageFeedsDestination
-import com.nononsenseapps.feeder.ui.compose.navigation.PlaylistsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SearchFeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SettingsDestination
 import com.nononsenseapps.feeder.ui.compose.playlists.LocalAddToPlaylist
@@ -211,11 +205,9 @@ import com.nononsenseapps.feeder.util.ActivityLauncher
 import com.nononsenseapps.feeder.util.ToastMaker
 import com.nononsenseapps.feeder.util.logDebug
 import com.nononsenseapps.feeder.util.stripTrackingParameters
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.compose.instance
 import org.kodein.di.instance
@@ -403,13 +395,6 @@ fun FeedScreen(
         }
     }
 
-    val offlineVideos: OfflineVideos by LocalDI.current.instance()
-    val downloadChanges by offlineVideos.changes.collectAsStateWithLifecycle()
-    val downloadJobs by offlineVideos.jobs.collectAsStateWithLifecycle()
-    val downloadsCount by produceState(0, downloadChanges) {
-        value = withContext(Dispatchers.IO) { offlineVideos.savedIds().size }
-    }
-
     val addToPlaylist = rememberAddToPlaylist()
     CompositionLocalProvider(LocalAddToPlaylist provides addToPlaylist) {
         ScreenWithNavDrawer(
@@ -426,11 +411,6 @@ fun FeedScreen(
             focusRequester = focusNavDrawer,
             drawerState = drawerState,
             navDrawerListState = navDrawerListStateToUse,
-            downloadsCount = downloadsCount + downloadJobs.size,
-            onDownloadsClick = { DownloadsDestination.navigate(navController) },
-            onPlaylistsClick = { PlaylistsDestination.navigate(navController) },
-            onHighlightsClick = { HighlightsDestination.navigate(navController) },
-            onHomeClick = { HomeDestination.navigate(navController) },
         ) {
             FeedScreen(
                 viewState = viewState,
@@ -1566,12 +1546,17 @@ fun FeedScreen(
             },
         )
 
+    // Latest on the Feeds tab shows the search bar, which doesn't collapse. The collapsing bar's
+    // scroll behavior must not be attached then: with no bar to set its height limit, it takes
+    // every upward scroll for itself and the list can't scroll down.
+    val showsSearchBar = viewState.feedScreenTitle.type == FeedType.ALL_FEEDS && !viewState.searchBarVisible
+
     Scaffold(
         snackbarHost = {
             if (snackbarHostState != null) SnackbarHost(snackbarHostState)
         },
         topBar = {
-            if (viewState.feedScreenTitle.type == FeedType.ALL_FEEDS && !viewState.searchBarVisible) {
+            if (showsSearchBar) {
                 // Latest view of the Feeds tab: the global search bar (with the drawer button
                 // inside it) and the Latest | By feed switch
                 Column {
@@ -1677,7 +1662,7 @@ fun FeedScreen(
             modifier
                 // The order is important! PullToRefresh MUST come first
                 .pullRefresh(state = pullRefreshState)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .then(if (showsSearchBar) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection))
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
         contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->

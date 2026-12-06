@@ -490,7 +490,7 @@ export function newFeed(url: string, partial: Partial<Feed> = {}): Feed {
     fullTextByDefault: true,
     openArticlesWith: '',
     alternateId: false,
-    fetchOgImages: false,
+    fetchOgImages: true,
     blockRules: '',
     allowRules: '',
     whenModified: Date.now(),

@@ -43,7 +43,6 @@ import com.nononsenseapps.feeder.ui.compose.navigation.FeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.HighlightsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.HomeDestination
-import com.nononsenseapps.feeder.ui.compose.navigation.LibraryDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.MainShell
 import com.nononsenseapps.feeder.ui.compose.navigation.ManageFeedsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.PlaylistsDestination
@@ -247,7 +246,6 @@ class MainActivity : DIAwareComponentActivity() {
                 ManageFeedsDestination.register(this, navController, navDrawerListState, mainActivityViewModel)
                 PlaylistsDestination.register(this, navController, navDrawerListState, mainActivityViewModel)
                 HighlightsDestination.register(this, navController, navDrawerListState, mainActivityViewModel)
-                LibraryDestination.register(this, navController, navDrawerListState, mainActivityViewModel)
                 com.nononsenseapps.feeder.ui.compose.navigation.BooksDestination
                     .register(this, navController, navDrawerListState, mainActivityViewModel)
                 com.nononsenseapps.feeder.ui.compose.navigation.YouTubeDestination

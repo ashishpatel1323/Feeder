@@ -423,37 +423,6 @@ data object HomeDestination : NavigationDestination(
     }
 }
 
-/** Library tab: Saved, Highlights, Downloads, Settings and Sync. */
-data object LibraryDestination : NavigationDestination(
-    path = "library",
-    navArguments = emptyList(),
-    deepLinks = emptyList(),
-) {
-    @Composable
-    override fun RegisterScreen(
-        navController: NavController,
-        backStackEntry: NavBackStackEntry,
-        navDrawerListState: LazyListState,
-        mainActivityViewModel: MainActivityViewModel,
-    ) {
-        val context = LocalContext.current
-        com.nononsenseapps.feeder.ui.compose.library.LibraryScreen(
-            onOpenSaved = { FeedDestination.navigate(navController, feedId = ID_SAVED_ARTICLES, keepBackStack = true) },
-            onHighlights = { HighlightsDestination.navigate(navController) },
-            onDownloads = { DownloadsDestination.navigate(navController) },
-            onBooks = { BooksDestination.navigate(navController) },
-            onHistory = { HistoryDestination.navigate(navController) },
-            onHome = { navController.navigate(ShelvesDestination.route) { launchSingleTop = true } },
-            onFeeds = { navController.openTab(context, MainTab.FEEDS, null) },
-            barTabs = BottomBarTabs.tabs(context).collectAsState().value ?: BottomBarTabs.DEFAULT,
-            onYouTube = { navController.navigate(YouTubeDestination.route) { launchSingleTop = true } },
-            onPlaylists = { navController.navigate("playlists") { launchSingleTop = true } },
-            onSettings = { SettingsDestination.navigate(navController) },
-            onSync = { SyncScreenDestination.navigate(navController, syncCode = "", secretKey = "") },
-        )
-    }
-}
-
 /** A folder of Books > Player (the top is Books' Player subtab). */
 data object MediaDestination : NavigationDestination(
     path = "player",

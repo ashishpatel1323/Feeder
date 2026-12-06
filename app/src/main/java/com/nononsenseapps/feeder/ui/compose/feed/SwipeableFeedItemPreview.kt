@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.FeedListLayout
 import com.nononsenseapps.feeder.archmodel.SwipeAsRead
+import com.nononsenseapps.feeder.model.ListOgImages
 import com.nononsenseapps.feeder.model.playlists.ItemKind
 import com.nononsenseapps.feeder.model.playlists.itemSeconds
 import com.nononsenseapps.feeder.ui.compose.components.safeSemantics
@@ -43,6 +45,9 @@ import com.nononsenseapps.feeder.ui.compose.item.rememberItemProgress
 import com.nononsenseapps.feeder.ui.compose.theme.LocalDimens
 import com.nononsenseapps.feeder.util.logDebug
 import kotlinx.coroutines.launch
+import org.kodein.di.compose.LocalDI
+import org.kodein.di.direct
+import org.kodein.di.instance
 
 private const val LOG_TAG = "FEEDER_SWIPEITEM"
 
@@ -228,6 +233,13 @@ fun SwipeableFeedItemPreview(
             if (highlighted) swipeRowModifier.background(MaterialTheme.colorScheme.secondaryContainer) else swipeRowModifier
         val progress = rememberItemProgress(item.id, item.videoKey)
         val kind = item.kind
+        // No picture in the feed: picture layouts ask for the page's og:image once the row is shown
+        if (showThumbnail && layout != FeedListLayout.LIST && item.image == null && kind == ItemKind.ARTICLE) {
+            val di = LocalDI.current
+            LaunchedEffect(item.id) {
+                di.direct.instance<ListOgImages>().request(item.id, item.link)
+            }
+        }
         val itemPlayer = rememberItemPlayer()
         val playingHere = itemPlayer.isPlaying(item.id)
         val model =

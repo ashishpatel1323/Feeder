@@ -1,23 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { CrashLogSection } from './CrashLog'
-import { VersionSection } from './VersionSection'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Feed } from '../lib/db'
 import { addFeed, deleteFeed, exportOpml, importOpml, refreshFeeds } from '../lib/refresh'
 import { autoDeviceName, deviceName, setDeviceName } from '../lib/device'
-import { MacAudioSection } from './MacAudioSection'
-import { McpSection } from './McpSection'
 import { SyncQr } from './SyncQr'
 import { addDeviceLink, createSync, forceSync, getSyncState, joinSync, leaveSync, syncNow } from '../lib/sync2'
 import { parseJoinLink } from '../lib/crypto'
 import { getAccessToken, health, setAccessToken } from '../lib/api'
 import { updateSettings, type Settings } from '../lib/settings'
-import { OfflineSection } from './Offline'
 import { isKokoroVoice, kokoro, KOKORO_PREFIX, KOKORO_VOICES, webGpuAvailable, type KokoroStatus } from '../lib/kokoro'
 import { readAloud } from '../lib/readaloud'
 import { Icon, IconButton } from './Icon'
 import { confirmDelete } from '../lib/confirmDelete'
-import { barTabLimit, MAX_BAR_TABS, saveBarTabs, TABS, useBarTabs, type BarTab } from './Tabs'
+import { CustomizeTabBar } from './Tabs'
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -232,7 +227,7 @@ export function EditFeedForm({
 
 // -----------------------------------------------------------------------------------------------
 
-function SyncSection({ toast }: { toast: (m: string) => void }) {
+export function SyncSection({ toast }: { toast: (m: string) => void }) {
   const state = useLiveQuery(() => getSyncState(), [])
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
@@ -363,71 +358,86 @@ function DeviceNameField() {
 /** Browser voices that are neural/network voices and sound natural. */
 export const NATURAL_VOICE = /natural|neural|online|premium|enhanced|google|siri/i
 
-export function SettingsDialog({
-  settings,
-  onClose,
-  toast,
-  onManageFeeds,
-}: {
-  settings: Settings
-  onClose: () => void
-  toast: (m: string) => void
-  onManageFeeds?: () => void
-}) {
-  const [token, setToken] = useState(getAccessToken())
-  const [tokenRequired, setTokenRequired] = useState(false)
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+/** Natural-voice download status and the GPU switch, under the Voice picker. */
+function VoiceModelStatus({ s }: { s: Settings }) {
   const [voiceModel, setVoiceModel] = useState<KokoroStatus>(kokoro.status)
   useEffect(() => kokoro.subscribe(setVoiceModel), [])
-  const s = settings
-  const natural = (v: SpeechSynthesisVoice) => NATURAL_VOICE.test(v.name)
-  const sortedVoices = [...voices].sort((a, b) => Number(natural(b)) - Number(natural(a)) || a.name.localeCompare(b.name))
-
-  useEffect(() => {
-    health()
-      .then((h) => setTokenRequired(h.tokenRequired))
-      .catch(() => undefined)
-    if (!('speechSynthesis' in window)) return
-    const load = () => setVoices(speechSynthesis.getVoices())
-    load()
-    speechSynthesis.addEventListener('voiceschanged', load)
-    return () => speechSynthesis.removeEventListener('voiceschanged', load)
-  }, [])
-
-  const onImport = async (file: File) => {
-    const n = await importOpml(await file.text())
-    toast(`Imported ${n} feeds`)
-    refreshFeeds().then(() => syncNow().catch(() => undefined))
-  }
-  const onExport = async () => {
-    const blob = new Blob([await exportOpml()], { type: 'text/x-opml' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'feeder.opml'
-    a.click()
-    URL.revokeObjectURL(a.href)
-  }
-
   return (
-    <Modal title="Settings" onClose={onClose} wide>
-      <SyncSection toast={toast} />
+    <div className="voice-model">
+      <p className="muted small">
+        {voiceModel.state === 'ready'
+          ? `Natural voice ready (${voiceModel.device === 'webgpu' ? 'GPU' : 'CPU'}).`
+          : voiceModel.state === 'loading'
+            ? `Downloading the voice model… ${Math.round(voiceModel.progress * 100)}% (once; the browser keeps it)`
+            : voiceModel.state === 'error'
+              ? `The voice model failed to load: ${voiceModel.error}`
+              : `The voice model downloads once (about ${s.readAloudKokoroUseGpu && webGpuAvailable() ? '310' : '90'} MB) the first time you use it.`}
+      </p>
+      {voiceModel.state === 'idle' || voiceModel.state === 'error' ? (
+        <div className="form-actions wrap">
+          <button onClick={() => kokoro.load(s.readAloudKokoroUseGpu).catch(() => undefined)}>Download now</button>
+        </div>
+      ) : null}
+      {webGpuAvailable() ? (
+        <label className="check">
+          <input type="checkbox" checked={s.readAloudKokoroUseGpu} onChange={(e) => updateSettings({ readAloudKokoroUseGpu: e.target.checked })} />
+          Use the graphics card (faster, about 310 MB download)
+        </label>
+      ) : null}
+    </div>
+  )
+}
 
-      <McpSection toast={toast} />
+/** Settings › Appearance: theme and how text is set. */
+export function AppearanceSettings({ s }: { s: Settings }) {
+  return (
+    <section className="settings-section">
+      <h3>Look</h3>
+      <label className="row-label">
+        Theme
+        <select value={s.theme} onChange={(e) => updateSettings({ theme: e.target.value as Settings['theme'] })}>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="paper">Paper (e-ink)</option>
+        </select>
+      </label>
+      <label className="row-label">
+        Text size
+        <input type="range" min={14} max={26} value={s.textSize} disabled={s.samePage} onChange={(e) => updateSettings({ textSize: Number(e.target.value) })} />
+        <span className="range-value">{s.samePage ? 'set by the width' : `${s.textSize}px`}</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.samePage} onChange={(e) => updateSettings({ samePage: e.target.checked })} />
+        <span>
+          Same page on every device
+          <span className="hint">One font, and lines break at the same words, so handwriting lands exactly</span>
+        </span>
+      </label>
+    </section>
+  )
+}
 
-      <MacAudioSection />
-
-      <OfflineSection toast={toast} />
-
+/** Settings › Reading: what opening an article does, and how lists look. */
+export function ReadingSettings({ s }: { s: Settings }) {
+  return (
+    <>
       <section className="settings-section">
-        <h3>Reading</h3>
+        <h3>Articles</h3>
         <label className="check">
           <input type="checkbox" checked={s.markReadOnOpen} onChange={(e) => updateSettings({ markReadOnOpen: e.target.checked })} />
           Mark articles read when opened
         </label>
         <label className="check">
           <input type="checkbox" checked={s.fastReading} onChange={(e) => updateSettings({ fastReading: e.target.checked })} />
-          Fast reading: bold the start of every word (also the Fast read button, or B)
+          <span>
+            Fast reading
+            <span className="hint">Bold the start of every word (also the Fast read button, or B)</span>
+          </span>
         </label>
+      </section>
+      <section className="settings-section">
+        <h3>Lists</h3>
         <label className="check">
           <input type="checkbox" checked={s.showThumbnails} onChange={(e) => updateSettings({ showThumbnails: e.target.checked })} />
           Show thumbnails in the list
@@ -442,24 +452,30 @@ export function SettingsDialog({
             ))}
           </select>
         </label>
-        <label className="check">
-          <input type="checkbox" checked={s.samePage} onChange={(e) => updateSettings({ samePage: e.target.checked })} />
-          Same page on every device (one font, lines break at the same words; handwriting lands exactly)
-        </label>
-        <label className="row-label">
-          Text size
-          <input type="range" min={14} max={26} value={s.textSize} disabled={s.samePage} onChange={(e) => updateSettings({ textSize: Number(e.target.value) })} />
-          <span>{s.samePage ? 'set by the width' : `${s.textSize}px`}</span>
-        </label>
-        <label className="row-label">
-          Theme
-          <select value={s.theme} onChange={(e) => updateSettings({ theme: e.target.value as Settings['theme'] })}>
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-            <option value="paper">Paper (e-ink)</option>
-          </select>
-        </label>
+      </section>
+    </>
+  )
+}
+
+/** Settings › Feeds: how often they refresh, managing them, OPML. */
+export function FeedsSettings({ s, toast, onManageFeeds }: { s: Settings; toast: (m: string) => void; onManageFeeds?: () => void }) {
+  const onImport = async (file: File) => {
+    const n = await importOpml(await file.text())
+    toast(`Imported ${n} feeds`)
+    refreshFeeds().then(() => syncNow().catch(() => undefined))
+  }
+  const onExport = async () => {
+    const blob = new Blob([await exportOpml()], { type: 'text/x-opml' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'feeder.opml'
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  return (
+    <>
+      <section className="settings-section">
+        <h3>Updates</h3>
         <label className="row-label">
           Refresh every
           <select value={s.refreshMinutes} onChange={(e) => updateSettings({ refreshMinutes: Number(e.target.value) })}>
@@ -471,119 +487,18 @@ export function SettingsDialog({
           </select>
         </label>
       </section>
-
       <section className="settings-section">
-        <h3>Read aloud</h3>
-        {!readAloud.supported ? <p className="error">This browser has no speech synthesis. Pick a natural voice below.</p> : null}
-        <label className="row-label">
-          Voice
-          <select
-            id="read-aloud-voice"
-            value={s.readAloudVoice}
-            onChange={(e) => {
-              updateSettings({ readAloudVoice: e.target.value })
-              // Start the one-time download as soon as a natural voice is picked
-              if (isKokoroVoice(e.target.value)) kokoro.load(s.readAloudKokoroUseGpu).catch(() => undefined)
-            }}
-          >
-            <option value="">Default for the article's language</option>
-            <optgroup label="Natural, runs on this device (English)">
-              {KOKORO_VOICES.map((v) => (
-                <option key={v.id} value={KOKORO_PREFIX + v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Browser voices">
-              {sortedVoices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {natural(v) ? '★ ' : ''}
-                  {v.name} ({v.lang}){v.localService ? '' : ' · online'}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
-        {isKokoroVoice(s.readAloudVoice) ? (
-          <div className="voice-model">
-            <p className="muted small">
-              {voiceModel.state === 'ready'
-                ? `Natural voice ready (${voiceModel.device === 'webgpu' ? 'GPU' : 'CPU'}).`
-                : voiceModel.state === 'loading'
-                  ? `Downloading the voice model… ${Math.round(voiceModel.progress * 100)}% (once; the browser keeps it)`
-                  : voiceModel.state === 'error'
-                    ? `The voice model failed to load: ${voiceModel.error}`
-                    : `The voice model downloads once (about ${s.readAloudKokoroUseGpu && webGpuAvailable() ? '310' : '90'} MB) the first time you use it.`}
-            </p>
-            {voiceModel.state === 'idle' || voiceModel.state === 'error' ? (
-              <button onClick={() => kokoro.load(s.readAloudKokoroUseGpu).catch(() => undefined)}>Download now</button>
-            ) : null}
-            {webGpuAvailable() ? (
-              <label className="check">
-                <input type="checkbox" checked={s.readAloudKokoroUseGpu} onChange={(e) => updateSettings({ readAloudKokoroUseGpu: e.target.checked })} />
-                Use the graphics card (faster, about 310 MB download)
-              </label>
-            ) : null}
-          </div>
-        ) : null}
-        <label className="row-label">
-          Speed
-          <input type="range" min={0.6} max={4} step={0.1} value={s.readAloudRate} onChange={(e) => updateSettings({ readAloudRate: Number(e.target.value) })} />
-          <span>{s.readAloudRate.toFixed(1)}×</span>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.readAloudAutoContinue} onChange={(e) => updateSettings({ readAloudAutoContinue: e.target.checked })} />
-          Continue with the next article when one ends
-        </label>
-        <p className="muted small">★ marks the more natural browser voices (Edge's "Natural" voices are the best). The natural voices above sound most human but need a reasonably fast computer; their word highlight is estimated.</p>
-      </section>
-
-      <section className="settings-section">
-        <h3>Summaries</h3>
-        <label className="row-label">
-          Provider
-          <select value={s.summaryProvider} onChange={(e) => updateSettings({ summaryProvider: e.target.value as Settings['summaryProvider'] })}>
-            <option value="none">Off</option>
-            <option value="openai">OpenAI-compatible API (Ollama, OpenAI, LM Studio…)</option>
-          </select>
-        </label>
-        {s.summaryProvider === 'openai' ? (
-          <>
-            <label>
-              Base URL
-              <input value={s.summaryBaseUrl} onChange={(e) => updateSettings({ summaryBaseUrl: e.target.value })} />
-            </label>
-            <label>
-              Model
-              <input value={s.summaryModel} onChange={(e) => updateSettings({ summaryModel: e.target.value })} />
-            </label>
-            <label>
-              API key (not needed for Ollama)
-              <input type="password" value={s.summaryApiKey} onChange={(e) => updateSettings({ summaryApiKey: e.target.value })} />
-            </label>
-            <p className="muted small">
-              Ollama: use http://localhost:11434/v1 when Ollama runs on this computer, and start it with OLLAMA_ORIGINS set to this site's address.
-              An Ollama on another machine needs an https address (for example through Cloudflare Tunnel), because browsers block http calls from https pages.
-              The key is stored only in this browser.
-            </p>
-          </>
-        ) : null}
-      </section>
-
-      <BottomBarTabsSection />
-
-      <VersionSection />
-
-      <CrashLogSection />
-
-      <section className="settings-section">
-        <h3>Feeds</h3>
-        <div className="form-actions wrap">
-          {onManageFeeds ? (
-            <button className="primary" onClick={onManageFeeds}>
+        <h3>Your feeds</h3>
+        {onManageFeeds ? (
+          <button type="button" className="settings-link" onClick={onManageFeeds}>
+            <span>
               Manage feeds and folders
-            </button>
-          ) : null}
+              <span className="hint">Rename, move, reorder and unsubscribe</span>
+            </span>
+            <Icon name="next" size={20} />
+          </button>
+        ) : null}
+        <div className="form-actions wrap">
           <label className="file-btn">
             Import OPML
             <input type="file" accept=".opml,.xml,text/xml" onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
@@ -591,72 +506,137 @@ export function SettingsDialog({
           <button onClick={onExport}>Export OPML</button>
         </div>
       </section>
-
-      <section className="settings-section">
-        <h3>Backend access</h3>
-        <p className="muted small">
-          {tokenRequired
-            ? 'This deployment requires an access token for fetching feeds and syncing.'
-            : 'This deployment has no access token set, so anyone who finds its address can use its feed fetcher. Set ACCESS_TOKEN in Cloudflare to lock it down.'}
-        </p>
-        <label>
-          Access token
-          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} onBlur={() => setAccessToken(token.trim())} />
-        </label>
-      </section>
-    </Modal>
+    </>
   )
 }
 
-/**
- * Settings > Bottom bar tabs: pick and order the bottom bar's tabs (narrow screens), kept per
- * browser. The sidebar on wide screens always shows every tab, these first. Any tab can be left out, but one stays picked; without Library, a More tab holds the rest.
- */
-export function BottomBarTabsSection() {
-  const bar = useBarTabs()
-  // Tabs in the bar first, in their order, then the rest
-  const order: BarTab[] = [...bar, ...TABS.map((t) => t.tab).filter((t) => !bar.includes(t))]
-  const full = bar.length >= barTabLimit(bar)
-  const toggle = (t: BarTab) => saveBarTabs(bar.includes(t) ? bar.filter((x) => x !== t) : [...bar, t])
-  const move = (t: BarTab, by: -1 | 1) => {
-    const i = bar.indexOf(t)
-    const j = i + by
-    if (i < 0 || j < 0 || j >= bar.length) return
-    const next = [...bar]
-    ;[next[i], next[j]] = [next[j], next[i]]
-    saveBarTabs(next)
-  }
+/** Settings › Read aloud: voice, speed, continuing. */
+export function ReadAloudSettings({ s }: { s: Settings }) {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+  const natural = (v: SpeechSynthesisVoice) => NATURAL_VOICE.test(v.name)
+  const sortedVoices = [...voices].sort((a, b) => Number(natural(b)) - Number(natural(a)) || a.name.localeCompare(b.name))
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return
+    const load = () => setVoices(speechSynthesis.getVoices())
+    load()
+    speechSynthesis.addEventListener('voiceschanged', load)
+    return () => speechSynthesis.removeEventListener('voiceschanged', load)
+  }, [])
   return (
-    <section className="settings-section bar-tabs" aria-labelledby="bar-tabs-h">
-      <h3 id="bar-tabs-h">Bottom bar tabs</h3>
+    <section className="settings-section">
+      <h3>Read aloud</h3>
+      {!readAloud.supported ? <p className="error">This browser has no speech synthesis. Pick a natural voice below.</p> : null}
+      <label className="row-label">
+        Voice
+        <select
+          id="read-aloud-voice"
+          value={s.readAloudVoice}
+          onChange={(e) => {
+            updateSettings({ readAloudVoice: e.target.value })
+            // Start the one-time download as soon as a natural voice is picked
+            if (isKokoroVoice(e.target.value)) kokoro.load(s.readAloudKokoroUseGpu).catch(() => undefined)
+          }}
+        >
+          <option value="">Default for the article's language</option>
+          <optgroup label="Natural, runs on this device (English)">
+            {KOKORO_VOICES.map((v) => (
+              <option key={v.id} value={KOKORO_PREFIX + v.id}>
+                {v.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Browser voices">
+            {sortedVoices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {natural(v) ? '★ ' : ''}
+                {v.name} ({v.lang}){v.localService ? '' : ' · online'}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      {isKokoroVoice(s.readAloudVoice) ? <VoiceModelStatus s={s} /> : null}
+      <label className="row-label">
+        Speed
+        <input type="range" min={0.6} max={4} step={0.1} value={s.readAloudRate} onChange={(e) => updateSettings({ readAloudRate: Number(e.target.value) })} />
+        <span className="range-value">{s.readAloudRate.toFixed(1)}×</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.readAloudAutoContinue} onChange={(e) => updateSettings({ readAloudAutoContinue: e.target.checked })} />
+        Continue with the next article when one ends
+      </label>
+      <p className="muted small">★ marks the more natural browser voices (Edge's "Natural" voices are the best). The natural voices above sound most human but need a reasonably fast computer; their word highlight is estimated.</p>
+    </section>
+  )
+}
+
+/** Settings › Summaries: an OpenAI-compatible API for article summaries. */
+export function SummariesSettings({ s }: { s: Settings }) {
+  return (
+    <section className="settings-section">
+      <h3>Summaries</h3>
+      <label className="row-label">
+        Provider
+        <select value={s.summaryProvider} onChange={(e) => updateSettings({ summaryProvider: e.target.value as Settings['summaryProvider'] })}>
+          <option value="none">Off</option>
+          <option value="openai">OpenAI-compatible API (Ollama, OpenAI, LM Studio…)</option>
+        </select>
+      </label>
+      {s.summaryProvider === 'openai' ? (
+        <>
+          <label>
+            Base URL
+            <input value={s.summaryBaseUrl} onChange={(e) => updateSettings({ summaryBaseUrl: e.target.value })} />
+          </label>
+          <label>
+            Model
+            <input value={s.summaryModel} onChange={(e) => updateSettings({ summaryModel: e.target.value })} />
+          </label>
+          <label>
+            API key (not needed for Ollama)
+            <input type="password" value={s.summaryApiKey} onChange={(e) => updateSettings({ summaryApiKey: e.target.value })} />
+          </label>
+          <p className="muted small">
+            Ollama: use http://localhost:11434/v1 when Ollama runs on this computer, and start it with OLLAMA_ORIGINS set to this site's address.
+            An Ollama on another machine needs an https address (for example through Cloudflare Tunnel), because browsers block http calls from https pages.
+            The key is stored only in this browser.
+          </p>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+/** Settings › About › Backend access: the deployment's access token. */
+export function BackendAccessSection() {
+  const [token, setToken] = useState(getAccessToken())
+  const [tokenRequired, setTokenRequired] = useState(false)
+  useEffect(() => {
+    health()
+      .then((h) => setTokenRequired(h.tokenRequired))
+      .catch(() => undefined)
+  }, [])
+  return (
+    <section className="settings-section">
+      <h3>Backend access</h3>
       <p className="muted small">
-        Up to {MAX_BAR_TABS} tabs, in this order, in the bottom bar on phones and narrow windows. Without Library, a More tab holds the tabs left out and Settings. The
-        sidebar on wide screens always shows every tab, these first.
+        {tokenRequired
+          ? 'This deployment requires an access token for fetching feeds and syncing.'
+          : 'This deployment has no access token set, so anyone who finds its address can use its feed fetcher. Set ACCESS_TOKEN in Cloudflare to lock it down.'}
       </p>
-      <ul className="bar-tabs-list">
-        {order.map((tab) => {
-          const t = TABS.find((x) => x.tab === tab)!
-          const on = bar.includes(tab)
-          // One tab stays picked; Library takes More's place, so it can always be added
-          const locked = on ? bar.length <= 1 : full && tab !== 'library'
-          const i = bar.indexOf(tab)
-          return (
-            <li key={tab} className={on ? 'on' : ''}>
-              <label className="check">
-                <input type="checkbox" checked={on} disabled={locked} onChange={() => toggle(tab)} />
-                <Icon name={t.icon} size={20} />
-                <span className="bar-tab-name">{t.label}</span>
-              </label>
-              {on ? (
-                <span className="bar-tab-move">
-                  <IconButton icon="arrowUp" label={`Move ${t.label} up`} disabled={i === 0} onClick={() => move(tab, -1)} />
-                  <IconButton icon="arrowDown" label={`Move ${t.label} down`} disabled={i === bar.length - 1} onClick={() => move(tab, 1)} />
-                </span>
-              ) : null}
-            </li>
-          )
-        })}
-      </ul>
+      <label>
+        Access token
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} onBlur={() => setAccessToken(token.trim())} />
+      </label>
+    </section>
+  )
+}
+
+/** Settings > Customize tab bar: the same editor as the More sheet's Customize. */
+export function BottomBarTabsSection() {
+  return (
+    <section className="settings-section bar-tabs" aria-labelledby="customize-h">
+      <CustomizeTabBar />
     </section>
   )
 }

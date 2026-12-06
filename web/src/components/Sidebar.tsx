@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { FEED_ORDER_KEY, feedDisplayTitle, FOLDER_ORDER_KEY, getKv, sortFolder, sortFolders, type Feed, type Item } from '../lib/db'
 import type { Selection } from '../lib/listquery'
-import { shownTab, sidebarTabs, TABS, tabKeys, useBarTabs, type Tab } from './Tabs'
+import { shownTab, sidebarTabs, tabKeys, useBarTabs, type Tab } from './Tabs'
 import { isYouTubeFeed } from '../lib/youtubeTab'
 import type { IconName } from './Icon'
 import { Icon, IconButton } from './Icon'
@@ -46,10 +46,8 @@ interface Props {
   onToggleCollapsed: () => void
   /** The Feeds panel shows only on the Feeds tab: docked on wide screens, in the ☰ drawer otherwise. */
   panelShown: boolean
-  /** The rail's Saved destination: how many, whether it is open, and opening it. */
+  /** How many are saved, for the rail's Saved badge. */
   savedCount: number
-  savedActive: boolean
-  onSaved: () => void
   syncProblem: boolean
 }
 
@@ -174,29 +172,22 @@ export function Sidebar(p: Props) {
     </li>
   )
 
-  // The rail shows every tab (the bottom bar's pick first, Settings > Bottom bar tabs), with Saved
-  // before Library; Search and Add feed close the list
+  // The rail shows every tab (the bottom bar's pick first, Customize tab bar); Search and Add feed
+  // close the list and Settings sits at the bottom
   const bar = useBarTabs()
   const barTabs = sidebarTabs(bar)
-  const current = p.savedActive ? null : shownTab(p.currentTab, TABS.map((t) => t.tab))
+  const current = shownTab(p.currentTab)
   const badge = (n: number) => (n ? <span className="rail-badge">{n > 999 ? '999+' : n}</span> : null)
   type RailDest = { key: string; label: string; icon: IconName; title: string; active: boolean; onClick: () => void; count?: number }
-  const dests: RailDest[] = []
-  for (const t of barTabs) {
-    if (t.tab === 'library')
-      dests.push({ key: 'saved', label: 'Saved', icon: p.savedActive ? 'bookmarkFilled' : 'bookmark', title: 'Saved: read later and shared links', active: p.savedActive, onClick: p.onSaved, count: p.savedCount })
-    dests.push({
-      key: t.tab,
-      label: t.label,
-      icon: t.icon,
-      title: `${t.label}: ${t.hint} (${tabKeys(t.tab)})`,
-      active: current === t.tab,
-      onClick: () => p.onTab(t.tab),
-      count: t.tab === 'feeds' ? totalUnread : t.tab === 'youtube' ? youtubeUnread : undefined,
-    })
-  }
-  if (!barTabs.some((t) => t.tab === 'library'))
-    dests.push({ key: 'saved', label: 'Saved', icon: 'bookmark', title: 'Saved: read later and shared links', active: p.savedActive, onClick: p.onSaved, count: p.savedCount })
+  const dests: RailDest[] = barTabs.map((t) => ({
+    key: t.tab,
+    label: t.label,
+    icon: t.tab === 'saved' && current === 'saved' ? 'bookmarkFilled' : t.icon,
+    title: `${t.label}: ${t.hint} (${tabKeys(t.tab)})`,
+    active: current === t.tab,
+    onClick: () => p.onTab(t.tab),
+    count: t.tab === 'feeds' ? totalUnread : t.tab === 'youtube' ? youtubeUnread : t.tab === 'saved' ? p.savedCount : undefined,
+  }))
   dests.push({ key: 'search', label: 'Search', icon: 'search', title: `Search everything (${searchKeys()})`, active: p.searching, onClick: p.onSearch })
   dests.push({ key: 'add', label: 'Add feed', icon: 'add', title: 'Add a feed, podcast or channel', active: false, onClick: p.onAddFeed })
 
@@ -228,7 +219,7 @@ export function Sidebar(p: Props) {
           <button type="button" className="rail-tool" onClick={p.onRefresh} disabled={!!p.refreshing} title={p.refreshing ? `Refreshing ${p.refreshing}` : 'Refresh all feeds'} aria-label={p.refreshing ? `Refreshing ${p.refreshing}` : 'Refresh'}>
             <Icon name="refresh" size={22} />
           </button>
-          <button type="button" className="rail-tool" onClick={p.onSettings} title="Settings" aria-label="Settings">
+          <button type="button" className={`rail-tool${current === 'settings' ? ' selected' : ''}`} onClick={p.onSettings} title={`Settings (${tabKeys('settings')})`} aria-label="Settings" aria-current={current === 'settings' ? 'page' : undefined}>
             <Icon name="settings" size={22} />
           </button>
           <button type="button" className={`rail-tool rail-avatar${p.syncProblem ? ' problem' : ''}`} onClick={p.onSettings} title={`${p.syncLabel}: sync settings`} aria-label={`Sync: ${p.syncLabel}`}>
@@ -253,7 +244,7 @@ export function Sidebar(p: Props) {
           <h2 className="panel-title">Feeds</h2>
           <IconButton icon="tune" label="Manage feeds" onClick={p.onManageFeeds} active={p.managing} />
           <IconButton icon="add" label="Add feed" onClick={p.onAddFeed} />
-          {/* Phones have no rail, so its Refresh moves here (Settings is under Library) */}
+          {/* Phones have no rail, so its Refresh moves here (Settings is a tab: bar or More) */}
           <span className="only-compact">
             <IconButton icon="refresh" label="Refresh all feeds" onClick={p.onRefresh} disabled={!!p.refreshing} />
           </span>

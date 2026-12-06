@@ -9,6 +9,8 @@ import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, getKv, hideItems, unhideItems, type Feed, type Item } from '../lib/db'
 import { proxiedUrl } from '../lib/api'
+import { queueOgImage, wantsOgImage } from '../lib/extras'
+import { isOnline } from '../lib/offline'
 import { FEED_KINDS_KEY, type FeedKind } from '../lib/home'
 import { knownDurations } from '../lib/downloads'
 import { itemFacts, type ItemFacts } from '../lib/itemview'
@@ -67,8 +69,26 @@ export function relativeTime(ms: number): string {
 export function ItemThumb({ item, facts, overlay }: { item: Item; facts: ItemFacts; overlay?: ReactNode }) {
   const [broken, setBroken] = useState(false)
   const src = item.imageUrl && !broken ? (item.imageUrl.startsWith('http://') ? proxiedUrl(item.imageUrl) : item.imageUrl) : null
+  // No picture in the feed: fetch the page's og:image once the thumbnail scrolls into view
+  const box = useRef<HTMLSpanElement | null>(null)
+  const want = wantsOgImage(item)
+  useEffect(() => {
+    const el = box.current
+    if (!want || !el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting) && isOnline()) {
+          queueOgImage(item)
+          io.disconnect()
+        }
+      },
+      { rootMargin: '600px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [want, item.id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <span className={`ir-thumb k-${facts.kind}`} aria-hidden="true">
+    <span ref={box} className={`ir-thumb k-${facts.kind}`} aria-hidden="true">
       {src ? <TileImage src={src} width={400} onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[facts.kind]} size={26} />}
       {overlay}
       {facts.badge ? <span className="ir-len">{facts.badge}</span> : null}
