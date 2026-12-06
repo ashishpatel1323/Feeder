@@ -9,9 +9,9 @@ import { getAccessToken, health, setAccessToken } from '../lib/api'
 import { updateSettings, type Settings } from '../lib/settings'
 import { isKokoroVoice, kokoro, KOKORO_PREFIX, KOKORO_VOICES, webGpuAvailable, type KokoroStatus } from '../lib/kokoro'
 import { readAloud } from '../lib/readaloud'
-import { Icon, IconButton } from './Icon'
+import { IconButton } from './Icon'
 import { confirmDelete } from '../lib/confirmDelete'
-import { barTabLimit, MAX_BAR_TABS, saveBarTabs, TABS, useBarTabs, type BarTab } from './Tabs'
+import { CustomizeTabBar } from './Tabs'
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -630,55 +630,11 @@ export function BackendAccessSection() {
   )
 }
 
-/**
- * Settings > Bottom bar tabs: pick and order the bottom bar's tabs (narrow screens), kept per
- * browser. The sidebar on wide screens always shows every tab, these first. Any tab can be left out, but one stays picked; without Library, a More tab holds the rest.
- */
+/** Settings > Customize tab bar: the same editor as the More sheet's Customize. */
 export function BottomBarTabsSection() {
-  const bar = useBarTabs()
-  // Tabs in the bar first, in their order, then the rest
-  const order: BarTab[] = [...bar, ...TABS.map((t) => t.tab).filter((t) => !bar.includes(t))]
-  const full = bar.length >= barTabLimit(bar)
-  const toggle = (t: BarTab) => saveBarTabs(bar.includes(t) ? bar.filter((x) => x !== t) : [...bar, t])
-  const move = (t: BarTab, by: -1 | 1) => {
-    const i = bar.indexOf(t)
-    const j = i + by
-    if (i < 0 || j < 0 || j >= bar.length) return
-    const next = [...bar]
-    ;[next[i], next[j]] = [next[j], next[i]]
-    saveBarTabs(next)
-  }
   return (
-    <section className="settings-section bar-tabs" aria-labelledby="bar-tabs-h">
-      <h3 id="bar-tabs-h">Bottom bar tabs</h3>
-      <p className="muted small">
-        Up to {MAX_BAR_TABS} tabs, in this order, in the bottom bar on phones and narrow windows. Without Library, a More tab holds the tabs left out and Settings. The
-        sidebar on wide screens always shows every tab, these first.
-      </p>
-      <ul className="bar-tabs-list">
-        {order.map((tab) => {
-          const t = TABS.find((x) => x.tab === tab)!
-          const on = bar.includes(tab)
-          // One tab stays picked; Library takes More's place, so it can always be added
-          const locked = on ? bar.length <= 1 : full && tab !== 'library'
-          const i = bar.indexOf(tab)
-          return (
-            <li key={tab} className={on ? 'on' : ''}>
-              <label className="check">
-                <input type="checkbox" checked={on} disabled={locked} onChange={() => toggle(tab)} />
-                <Icon name={t.icon} size={20} />
-                <span className="bar-tab-name">{t.label}</span>
-              </label>
-              {on ? (
-                <span className="bar-tab-move">
-                  <IconButton icon="arrowUp" label={`Move ${t.label} up`} disabled={i === 0} onClick={() => move(tab, -1)} />
-                  <IconButton icon="arrowDown" label={`Move ${t.label} down`} disabled={i === bar.length - 1} onClick={() => move(tab, 1)} />
-                </span>
-              ) : null}
-            </li>
-          )
-        })}
-      </ul>
+    <section className="settings-section bar-tabs" aria-labelledby="customize-h">
+      <CustomizeTabBar />
     </section>
   )
 }

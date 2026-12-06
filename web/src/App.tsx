@@ -1886,7 +1886,7 @@ export default function App() {
           toast={toast}
         />
       ) : null}
-      {flip ? null : <TabBar current={currentTab} onTab={openTab} />}
+      {flip ? null : <TabBar current={currentTab} onTab={openTab} onSettings={() => setDialog({ kind: 'settings' })} />}
       <AddToPlaylistMenu toast={toast} />
       {paletteOpen ? (
         <CommandPalette data={searchData} actions={paletteActions} onClose={() => setPaletteOpen(false)} onOpen={openHit} onShowAll={showAllResults} onResume={resumeItem} />

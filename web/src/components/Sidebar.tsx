@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { FEED_ORDER_KEY, feedDisplayTitle, FOLDER_ORDER_KEY, getKv, sortFolder, sortFolders, type Feed, type Item } from '../lib/db'
 import type { Selection } from '../lib/listquery'
-import { shownTab, sidebarTabs, TABS, tabKeys, useBarTabs, type Tab } from './Tabs'
+import { shownTab, sidebarTabs, tabKeys, useBarTabs, type Tab } from './Tabs'
 import { isYouTubeFeed } from '../lib/youtubeTab'
 import type { IconName } from './Icon'
 import { Icon, IconButton } from './Icon'
@@ -178,7 +178,7 @@ export function Sidebar(p: Props) {
   // before Library; Search and Add feed close the list
   const bar = useBarTabs()
   const barTabs = sidebarTabs(bar)
-  const current = p.savedActive ? null : shownTab(p.currentTab, TABS.map((t) => t.tab))
+  const current = p.savedActive ? null : shownTab(p.currentTab)
   const badge = (n: number) => (n ? <span className="rail-badge">{n > 999 ? '999+' : n}</span> : null)
   type RailDest = { key: string; label: string; icon: IconName; title: string; active: boolean; onClick: () => void; count?: number }
   const dests: RailDest[] = []

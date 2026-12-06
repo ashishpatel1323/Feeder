@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon, IconButton, type IconName } from './Icon'
 
 /**
@@ -6,9 +6,9 @@ import { Icon, IconButton, type IconName } from './Icon'
  * Books (Ebooks, Audiobooks and ZIM as subtabs) and History. Search is not a tab: ⌘K, /, and the
  * "Search everything" bars open it. Discover lives inside Feeds and the Books subtabs inside Books;
  * they are Tab values only for their G shortcuts.
- * Which tabs the bottom bar shows is picked in Settings > Bottom bar tabs; the others open from rows
- * on Library (shown as More when Library itself is left out). The sidebar on wide screens always
- * shows every tab (sidebarTabs).
+ * Which tabs the bottom bar shows is picked in Customize tab bar (More sheet, or Settings): up to
+ * four, then More, whose sheet holds the rest. The sidebar on wide screens always shows every tab
+ * (sidebarTabs).
  */
 export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'library' | 'books' | BookTab | 'history' | 'search'
 export type BarTab = Exclude<Tab, 'discover' | BookTab>
@@ -106,33 +106,41 @@ export function rememberFeedsView(latest: boolean) {
 
 // v2: the redesign starts everyone on Home, Feeds, Library, Search once
 const BAR_KEY = 'feeder.barTabs.v2'
-/** At most this many items in the bottom bar, counting More. */
-export const MAX_BAR_TABS = 5
+/** At most this many tabs in the bottom bar, not counting More (as Android's BottomBarTabs.MAX). */
+export const MAX_BAR_TABS = 4
 export const DEFAULT_BAR_TABS: BarTab[] = ['home', 'feeds', 'library', 'search']
 
-/** How many tabs can be picked: one less without Library, to leave room for More. */
-export const barTabLimit = (picked: BarTab[]) => (picked.includes('library') ? MAX_BAR_TABS : MAX_BAR_TABS - 1)
-
 /**
- * Saved order without unknown names, at most the limit (as Android's BottomBarTabs). Every tab is
- * optional, but nothing picked means the default. Audiobooks and ZIM tabs saved before Books existed
- * become Books, in the first one's place.
+ * Saved order without unknown names, at most four (a fifth saved before More existed moves to
+ * More). Every tab is optional, but nothing picked means the default. Audiobooks and ZIM tabs saved
+ * before Books existed become Books, in the first one's place.
  */
 export function normalizeBarTabs(tabs: string[]): BarTab[] {
   const known = new Set<string>(TABS.map((t) => t.tab))
   const out = [...new Set(tabs.map((t) => (t === 'audiobooks' || t === 'zim' ? 'books' : t)).filter((t) => known.has(t)))] as BarTab[]
   if (!out.length) return DEFAULT_BAR_TABS
-  return out.slice(0, barTabLimit(out))
+  return out.slice(0, MAX_BAR_TABS)
 }
 
-/**
- * What the bottom bar shows for [picked]: those tabs, then More (Library's page, with the
- * tabs left out, Settings and Manage feeds) when Library isn't one of them.
- */
+/** The bottom bar's tabs for [picked], in order. More comes after them. */
 export function shownBarTabs(picked: BarTab[]): { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] {
-  const tabs = picked.map((b) => TABS.find((t) => t.tab === b)!)
-  if (picked.includes('library')) return tabs
-  return [...tabs, { tab: 'library', label: 'More', icon: 'moreHoriz', key: 'l', hint: 'Your other tabs, Saved, Highlights and Settings' }]
+  return picked.map((b) => TABS.find((t) => t.tab === b)!)
+}
+
+/** The More sheet's tabs: every tab not in the bar, in the usual order. */
+export function moreTabs(picked: BarTab[]): { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] {
+  return TABS.filter((t) => !picked.includes(t.tab))
+}
+
+/** Customize tab bar's plus: [tab] goes to the end of the bar; a full bar's last tab moves to More. */
+export function addBarTab(picked: BarTab[], tab: BarTab): BarTab[] {
+  if (picked.includes(tab)) return picked
+  return [...(picked.length >= MAX_BAR_TABS ? picked.slice(0, MAX_BAR_TABS - 1) : picked), tab]
+}
+
+/** Customize tab bar's minus: [tab] moves to More. The last tab stays. */
+export function removeBarTab(picked: BarTab[], tab: BarTab): BarTab[] {
+  return picked.length <= 1 ? picked : picked.filter((t) => t !== tab)
 }
 
 /**
@@ -179,35 +187,275 @@ export function useBarTabs(): BarTab[] {
   )
 }
 
-/** The tab to light up: a screen whose tab isn't in the bar belongs to Library (or More). */
-export function shownTab(current: Tab | null, bar: BarTab[]): Tab | null {
+/** The tab to light up: Discover is Feeds, Books' subtabs are Books. One not in the bar lights More (TabBar). */
+export function shownTab(current: Tab | null): BarTab | null {
   if (!current) return null
-  const tab: BarTab = current === 'discover' ? 'feeds' : current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
-  return bar.includes(tab) ? tab : 'library'
+  return current === 'discover' ? 'feeds' : current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
 }
 
-/** The bottom bar on narrow screens (phones, small windows). Wide screens use the sidebar's tabs. */
-export function TabBar({ current, onTab }: { current: Tab | null; onTab: (t: Tab) => void }) {
+/**
+ * The bottom bar on narrow screens (phones, small windows): the picked tabs, then More. More opens
+ * the More sheet (and reads Less meanwhile): the tabs left out as a grid, Customize and Settings.
+ * Wide screens use the sidebar's tabs.
+ */
+export function TabBar({ current, onTab, onSettings }: { current: Tab | null; onTab: (t: Tab) => void; onSettings: () => void }) {
   const bar = useBarTabs()
-  const shown = shownTab(current, bar)
+  const shown = shownTab(current)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [customizing, setCustomizing] = useState(false)
+  // Opening anything closes the sheet
+  useEffect(() => setMoreOpen(false), [current])
+  const moreLit = moreOpen || (shown !== null && !bar.includes(shown))
   return (
-    <nav className="tabbar" aria-label="Tabs">
-      {shownBarTabs(bar).map((t) => (
+    <>
+      {moreOpen ? (
+        <MoreSheet
+          current={shown}
+          onOpen={(t) => {
+            setMoreOpen(false)
+            onTab(t)
+          }}
+          onCustomize={() => {
+            setMoreOpen(false)
+            setCustomizing(true)
+          }}
+          onSettings={() => {
+            setMoreOpen(false)
+            onSettings()
+          }}
+          onClose={() => setMoreOpen(false)}
+        />
+      ) : null}
+      <nav className="tabbar" aria-label="Tabs">
+        {shownBarTabs(bar).map((t) => {
+          const on = shown === t.tab && !moreOpen
+          return (
+            <button
+              key={t.tab}
+              type="button"
+              className={`tabbar-item${on ? ' selected' : ''}`}
+              aria-current={on ? 'page' : undefined}
+              title={`${t.label}: ${t.hint} (${tabKeys(t.tab)})`}
+              onClick={() => {
+                setMoreOpen(false)
+                onTab(t.tab)
+              }}
+            >
+              <span className="tabbar-pill">
+                <Icon name={t.icon} size={22} />
+              </span>
+              <span className="tabbar-label">{t.label}</span>
+            </button>
+          )
+        })}
         <button
-          key={t.tab}
           type="button"
-          className={`tabbar-item${shown === t.tab ? ' selected' : ''}`}
-          aria-current={shown === t.tab ? 'page' : undefined}
-          title={`${t.label}: ${t.hint} (${tabKeys(t.tab)})`}
-          onClick={() => onTab(t.tab)}
+          className={`tabbar-item${moreLit ? ' selected' : ''}`}
+          aria-expanded={moreOpen}
+          aria-controls="more-sheet"
+          title={moreOpen ? 'Close More' : 'More: your other tabs, Customize and Settings'}
+          onClick={() => setMoreOpen((o) => !o)}
         >
           <span className="tabbar-pill">
-            <Icon name={t.icon} size={22} />
+            <Icon name={moreOpen ? 'expandMore' : 'moreHoriz'} size={22} />
           </span>
-          <span className="tabbar-label">{t.label}</span>
+          <span className="tabbar-label">{moreOpen ? 'Less' : 'More'}</span>
         </button>
-      ))}
-    </nav>
+      </nav>
+      {customizing ? (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setCustomizing(false)}>
+          <div className="modal customize-modal" role="dialog" aria-modal="true" aria-label="Customize tab bar">
+            <CustomizeTabBar onClose={() => setCustomizing(false)} />
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** The More sheet, above the bottom bar: the tabs left out, then Customize and Settings. Esc or a tap outside closes it. */
+function MoreSheet(p: { current: BarTab | null; onOpen: (t: Tab) => void; onCustomize: () => void; onSettings: () => void; onClose: () => void }) {
+  const bar = useBarTabs()
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useRef(p.onClose)
+  close.current = p.onClose
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
+    window.addEventListener('keydown', onKey)
+    ref.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <>
+      <div className="more-scrim" onClick={p.onClose} aria-hidden="true" />
+      <div className="more-sheet" id="more-sheet" role="dialog" aria-label="More" ref={ref}>
+        <div className="sheet-handle" aria-hidden="true" />
+        <div className="more-grid">
+          {moreTabs(bar).map((t) => (
+            <button
+              key={t.tab}
+              type="button"
+              className={`more-tile${p.current === t.tab ? ' selected' : ''}`}
+              aria-current={p.current === t.tab ? 'page' : undefined}
+              title={`${t.hint} (${tabKeys(t.tab)})`}
+              onClick={() => p.onOpen(t.tab)}
+            >
+              <span className="more-tile-icon">
+                <Icon name={t.icon} size={24} />
+              </span>
+              <span className="more-tile-label">{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="more-actions">
+          <button type="button" className="mf-btn" onClick={p.onCustomize}>
+            <Icon name="tune" size={18} /> Customize
+          </button>
+          <button type="button" className="mf-btn" onClick={p.onSettings}>
+            <Icon name="settings" size={18} /> Settings
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/**
+ * Customize tab bar: a preview of the bar, "In tab bar" (minus moves a tab to More; drag the handle,
+ * or focus it and press the arrow keys, to reorder) and "In More menu" (plus adds a tab; a full bar's
+ * last tab moves to More). Reset goes back to Home, Feeds, Library, Search. Saved at once, per browser.
+ */
+export function CustomizeTabBar({ onClose }: { onClose?: () => void }) {
+  const bar = useBarTabs()
+  const listRef = useRef<HTMLUListElement>(null)
+  const drag = useRef<{ tab: BarTab; startY: number; moved: number } | null>(null)
+  const [dragging, setDragging] = useState<{ tab: BarTab; dy: number } | null>(null)
+  const isDefault = bar.join() === DEFAULT_BAR_TABS.join()
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current?.()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const move = (t: BarTab, by: number) => {
+    const now = loadBarTabs()
+    const i = now.indexOf(t)
+    const j = i + by
+    if (i < 0 || j < 0 || j >= now.length) return false
+    const next = [...now]
+    next.splice(j, 0, next.splice(i, 1)[0])
+    saveBarTabs(next)
+    return true
+  }
+  const rowHeight = () => listRef.current?.querySelector('li')?.getBoundingClientRect().height ?? 56
+  const onPointerDown = (t: BarTab) => (e: React.PointerEvent) => {
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    drag.current = { tab: t, startY: e.clientY, moved: 0 }
+    setDragging({ tab: t, dy: 0 })
+  }
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    let dy = e.clientY - d.startY - d.moved
+    const h = rowHeight()
+    if (dy > h / 2 && move(d.tab, 1)) {
+      d.moved += h
+      dy -= h
+    } else if (dy < -h / 2 && move(d.tab, -1)) {
+      d.moved -= h
+      dy += h
+    }
+    setDragging({ tab: d.tab, dy })
+  }
+  const endDrag = () => {
+    drag.current = null
+    setDragging(null)
+  }
+  return (
+    <div className="customize-bar">
+      <header className="customize-head">
+        {onClose ? <IconButton icon="back" label="Back" onClick={onClose} /> : null}
+        <h2 id="customize-h">Customize tab bar</h2>
+        <button type="button" className="mf-btn text" disabled={isDefault} onClick={() => saveBarTabs(DEFAULT_BAR_TABS)}>
+          Reset
+        </button>
+      </header>
+      <div className="tabbar-preview" role="img" aria-label={`Tab bar preview: ${[...shownBarTabs(bar).map((t) => t.label), 'More'].join(', ')}`}>
+        {[...shownBarTabs(bar), { tab: 'more', label: 'More', icon: 'moreHoriz' as IconName }].map((t, i) => (
+          <span key={t.tab} className={`tabbar-item${i === 0 ? ' selected' : ''}`} aria-hidden="true">
+            <span className="tabbar-pill">
+              <Icon name={t.icon} size={22} />
+            </span>
+            <span className="tabbar-label">{t.label}</span>
+          </span>
+        ))}
+      </div>
+      <div className="customize-section">
+        <h3>In tab bar</h3>
+        <span className="muted small">
+          {bar.length} of {MAX_BAR_TABS}
+        </span>
+      </div>
+      <ul className="customize-list" ref={listRef}>
+        {shownBarTabs(bar).map((t, i) => (
+          <li
+            key={t.tab}
+            className={dragging?.tab === t.tab ? 'dragging' : ''}
+            style={dragging?.tab === t.tab ? { transform: `translateY(${dragging.dy}px)` } : undefined}
+          >
+            <button
+              type="button"
+              className="customize-toggle remove"
+              aria-label={`Move ${t.label} to More`}
+              title={bar.length <= 1 ? 'One tab stays in the bar' : `Move ${t.label} to More`}
+              disabled={bar.length <= 1}
+              onClick={() => saveBarTabs(removeBarTab(bar, t.tab))}
+            >
+              <Icon name="removeCircle" size={24} />
+            </button>
+            <Icon name={t.icon} size={22} />
+            <span className="customize-name">{t.label}</span>
+            <button
+              type="button"
+              className="customize-handle"
+              aria-label={`Reorder ${t.label}: position ${i + 1} of ${bar.length}. Use the up and down arrow keys`}
+              title="Drag to reorder"
+              onPointerDown={onPointerDown(t.tab)}
+              onPointerMove={onPointerMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  move(t.tab, e.key === 'ArrowUp' ? -1 : 1)
+                }
+              }}
+            >
+              <Icon name="dragHandle" size={22} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="customize-section">
+        <h3>In More menu</h3>
+      </div>
+      <ul className="customize-list">
+        {moreTabs(bar).map((t) => (
+          <li key={t.tab}>
+            <button type="button" className="customize-toggle add" aria-label={`Add ${t.label} to the tab bar`} title={`Add ${t.label} to the tab bar`} onClick={() => saveBarTabs(addBarTab(bar, t.tab))}>
+              <Icon name="addCircle" size={24} />
+            </button>
+            <Icon name={t.icon} size={22} />
+            <span className="customize-name">{t.label}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small customize-help">
+        Up to {MAX_BAR_TABS} tabs fit in the bar on phones and narrow windows. Adding one when it is full moves its last tab to More. The sidebar on wide screens
+        always shows every tab, these first.
+      </p>
+    </div>
   )
 }
 
@@ -289,10 +537,8 @@ export function LibraryPage(p: {
   /** Opens a tab that is not in the bottom bar */
   onTab: (t: Tab) => void
 }) {
-  const bar = useBarTabs()
-  // History always has its row; the other tabs only when they're not in the bottom bar
+  // History always has its row; other tabs are in the sidebar (wide) or the More sheet (narrow)
   const history = TABS.find((t) => t.tab === 'history')!
-  const elsewhere = TABS.filter((t) => !bar.includes(t.tab) && t.tab !== 'history' && t.tab !== 'library')
   const row = (icon: IconName, title: string, desc: string, count: number | null, onClick: () => void) => (
     <button type="button" className="lib-row" onClick={onClick}>
       <Icon name={icon} size={22} />
@@ -310,8 +556,7 @@ export function LibraryPage(p: {
           <span className="only-narrow">
             {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
-          {/* The sidebar always has a Library tab; only the bottom bar may call it More */}
-          <h1>{bar.includes('library') ? 'Library' : (<><span className="only-wide">Library</span><span className="only-narrow">More</span></>)}</h1>
+          <h1>Library</h1>
         </div>
         <SearchEverything onSearch={p.onSearch} />
         <div className="lib-list">
@@ -319,9 +564,6 @@ export function LibraryPage(p: {
           {row('highlight', 'Highlights', 'Notes and quotes', p.highlightCount, p.onHighlights)}
           {p.showDownloads ? row('download', 'Downloads', 'Videos saved for offline', p.downloadCount, p.onDownloads) : null}
           {row(history.icon, history.label, history.hint, null, () => p.onTab('history'))}
-          {elsewhere.map((t) => (
-            <Fragment key={t.tab}>{row(t.icon, t.label, t.hint, null, () => p.onTab(t.tab))}</Fragment>
-          ))}
         </div>
         <h2 className="lib-section">App</h2>
         <div className="lib-list">
