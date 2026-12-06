@@ -1566,12 +1566,17 @@ fun FeedScreen(
             },
         )
 
+    // Latest on the Feeds tab shows the search bar, which doesn't collapse. The collapsing bar's
+    // scroll behavior must not be attached then: with no bar to set its height limit, it takes
+    // every upward scroll for itself and the list can't scroll down.
+    val showsSearchBar = viewState.feedScreenTitle.type == FeedType.ALL_FEEDS && !viewState.searchBarVisible
+
     Scaffold(
         snackbarHost = {
             if (snackbarHostState != null) SnackbarHost(snackbarHostState)
         },
         topBar = {
-            if (viewState.feedScreenTitle.type == FeedType.ALL_FEEDS && !viewState.searchBarVisible) {
+            if (showsSearchBar) {
                 // Latest view of the Feeds tab: the global search bar (with the drawer button
                 // inside it) and the Latest | By feed switch
                 Column {
@@ -1677,7 +1682,7 @@ fun FeedScreen(
             modifier
                 // The order is important! PullToRefresh MUST come first
                 .pullRefresh(state = pullRefreshState)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .then(if (showsSearchBar) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection))
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
         contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
