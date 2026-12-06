@@ -33,7 +33,13 @@ Feeder follows Material 3 (and Material 3 Expressive on Android). These rules re
    Playlist pages: Play all (filled) + Shuffle icon, top bar Flip + ⋮ (Edit rules, Download, Delete),
    and one chip row: the rules summed up in one chip (tap to edit) and a Sort chip with a menu.
 5. **One primary (filled/tonal) action per view.** Everything else is an icon button or menu entry.
-   Web list rows: one round Play for media, then a ⋮ (`MoreMenu`) with Save, Playlist, Mark read, Delete.
+   Web list rows: quick Save (List layout), one round Play for media, then ⋯/⋮ (`MoreMenu`). The item
+   menu (⋯ and right-click, `MenuList` at the pointer) is: Open, Listen/Play/Watch, Save/Unsave,
+   Mark read/unread, Mark older as read, Add to playlist…, Open original page, Copy link, Share…,
+   Delete (red, last). Layouts (View chip, keys 1-5, `settings.layout`): List, Expanded, Column,
+   Card, Magazine; all share `ItemRow` (`layout` prop).
+8. **Web navigation**: a full-height green rail (icon above label, active = pill, unread badges)
+   and, on the Feeds tab only, the Feeds panel (Latest + folders). Other tabs show rail + page.
 6. **Browse and search pages (Discover) use list rows, not cards**: a pill search bar (no Search button,
    the keyboard's search key or Enter searches), text-only tabs, one chip row where long lists go in a
    dropdown chip (topic sheet on Android, menu on web), then 72 dp rows with the site icon and one

@@ -42,6 +42,7 @@ import { readAloud } from '../lib/readaloud'
 import { saveVideo, useVideoSavingAvailable } from '../lib/offline'
 import { articleVideoId } from '../lib/youtube'
 import { Icon, IconButton } from './Icon'
+import { useSettings } from '../lib/settings'
 import { deleteItemWithUndo, ItemRow, setItemRead, usePlaylistContext } from './ItemRow'
 import { dateBucketKey, dateLabel } from '../lib/listquery'
 import { MoreMenu } from './MoreMenu'
@@ -366,6 +367,9 @@ function PlaylistDetail(p: {
   onOpenArticle: (id: string, order: string[]) => void
   toast: Toast
 }) {
+  // The View chip's layout (Feeds and Saved); grid cards and Column keep the playlist row, which drags to reorder
+  const viewLayout = useSettings().layout
+  const rowLayout = viewLayout === 'list' || viewLayout === 'expanded' || viewLayout === 'magazine' ? viewLayout : undefined
   const { pl } = p
   const q = useQueue()
   const canSave = useVideoSavingAvailable()
@@ -528,6 +532,9 @@ function PlaylistDetail(p: {
                         feed={p.feeds.get(it.feedUrl)}
                         ctx={p.ctx}
                         className={`pl-item${it.id === playingId ? ' playing' : ''}${dragging === it.id ? ' dragging' : ''}`}
+                        layout={rowLayout}
+                        contextMenu
+                        toast={p.toast}
                         rowProps={{
                           draggable: !pl.smart,
                           onDragStart: (e) => {

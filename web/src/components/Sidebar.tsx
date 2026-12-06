@@ -3,9 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { FEED_ORDER_KEY, feedDisplayTitle, FOLDER_ORDER_KEY, getKv, sortFolder, sortFolders, type Feed, type Item } from '../lib/db'
 import type { Selection } from '../lib/listquery'
 import { shownTab, sidebarTabs, TABS, tabKeys, useBarTabs, type Tab } from './Tabs'
+import { isYouTubeFeed } from '../lib/youtubeTab'
+import type { IconName } from './Icon'
 import { Icon, IconButton } from './Icon'
 import { proxiedUrl } from '../lib/api'
-import { usePlaylists } from './Playlists'
 import { isMacLike } from '../lib/search'
 import { collapseAllFolders, loadClosedFolders, saveClosedFolders, toggleFolder } from '../lib/folders'
 
@@ -40,9 +41,16 @@ interface Props {
   searching: boolean
   refreshing: string | null
   syncLabel: string
-  /** Desktop only: the sidebar is shrunk to a slim rail of icons. */
+  /** Desktop only: the Feeds panel (folders and feeds beside the rail) is hidden. */
   collapsed: boolean
   onToggleCollapsed: () => void
+  /** Wide screens: the Feeds panel shows only on the Feeds tab. The phone drawer always has it. */
+  panelShown: boolean
+  /** The rail's Saved destination: how many, whether it is open, and opening it. */
+  savedCount: number
+  savedActive: boolean
+  onSaved: () => void
+  syncProblem: boolean
 }
 
 export function FeedIcon({ feed }: { feed: Feed }) {
@@ -113,8 +121,8 @@ export function Sidebar(p: Props) {
 
   const folderNames = tags.map(([t]) => t).filter(Boolean)
 
-  const playlists = usePlaylists()
   const isSel = (s: Selection) => !p.searching && p.showingList && JSON.stringify(s) === JSON.stringify(p.selection)
+  const youtubeUnread = useMemo(() => p.items.reduce((n, i) => n + (!i.read && isYouTubeFeed(i.feedUrl) ? 1 : 0), 0), [p.items])
 
   const feedRow = (f: Feed, i: number, folder: Feed[]) => (
     <li
@@ -166,131 +174,136 @@ export function Sidebar(p: Props) {
     </li>
   )
 
-  const playlistRows = playlists.length ? (
-            <ul className="nav-list nested">
-              {playlists.map((pl) => (
-                <li key={pl.id}>
-                  <button className={`nav-row pl-nav${p.showingPlaylist === pl.id ? ' selected' : ''}`} onClick={() => p.onPlaylists(pl.id)}>
-                    <span className="pl-nav-dot" style={{ background: pl.color }} aria-hidden="true">
-                      {pl.icon}
-                    </span>
-                    <span className="nav-title">{pl.name}</span>
-                    {pl.smart ? <Icon name="bolt" size={14} title="Smart playlist" /> : <span className="count muted">{pl.itemIds.length}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null
-
-  // The sidebar shows every tab (the bottom bar's pick first); Settings > Bottom bar tabs only limits
-  // the bottom bar. Search has its own row at the top of the sidebar.
+  // The rail shows every tab (the bottom bar's pick first, Settings > Bottom bar tabs), with Saved
+  // before Library; Search and Add feed close the list
   const bar = useBarTabs()
   const barTabs = sidebarTabs(bar)
-  const current = shownTab(p.currentTab, TABS.map((t) => t.tab))
+  const current = p.savedActive ? null : shownTab(p.currentTab, TABS.map((t) => t.tab))
+  const badge = (n: number) => (n ? <span className="rail-badge">{n > 999 ? '999+' : n}</span> : null)
+  type RailDest = { key: string; label: string; icon: IconName; title: string; active: boolean; onClick: () => void; count?: number }
+  const dests: RailDest[] = []
+  for (const t of barTabs) {
+    if (t.tab === 'library')
+      dests.push({ key: 'saved', label: 'Saved', icon: p.savedActive ? 'bookmarkFilled' : 'bookmark', title: 'Saved: read later and shared links', active: p.savedActive, onClick: p.onSaved, count: p.savedCount })
+    dests.push({
+      key: t.tab,
+      label: t.label,
+      icon: t.icon,
+      title: `${t.label}: ${t.hint} (${tabKeys(t.tab)})`,
+      active: current === t.tab,
+      onClick: () => p.onTab(t.tab),
+      count: t.tab === 'feeds' ? totalUnread : t.tab === 'youtube' ? youtubeUnread : undefined,
+    })
+  }
+  if (!barTabs.some((t) => t.tab === 'library'))
+    dests.push({ key: 'saved', label: 'Saved', icon: 'bookmark', title: 'Saved: read later and shared links', active: p.savedActive, onClick: p.onSaved, count: p.savedCount })
+  dests.push({ key: 'search', label: 'Search', icon: 'search', title: `Search everything (${searchKeys()})`, active: p.searching, onClick: p.onSearch })
+  dests.push({ key: 'add', label: 'Add feed', icon: 'add', title: 'Add a feed, podcast or channel', active: false, onClick: p.onAddFeed })
 
   return (
-    <nav className="sidebar">
-      <div className="sidebar-rail" aria-label="Feeds (collapsed)">
-        <IconButton icon="panelOpen" label="Show feeds" title="Show feeds ( [ )" onClick={p.onToggleCollapsed} />
-        <button className="rail-btn" title={`Search everything (${searchKeys()})`} aria-label="Search" onClick={p.onSearch}>
-          <Icon name="search" size={20} />
-        </button>
-        {barTabs.map((t) => (
-          <button
-            key={t.tab}
-            className={`rail-btn${current === t.tab ? ' selected' : ''}`}
-            title={`${t.label}: ${t.hint} (${tabKeys(t.tab)})`}
-            aria-label={t.label}
-            onClick={() => p.onTab(t.tab)}
-          >
-            <Icon name={t.icon} size={20} />
-          </button>
-        ))}
-        <span className="rail-gap" />
-        <IconButton icon="refresh" label={p.refreshing ? `Refreshing ${p.refreshing}` : 'Refresh'} onClick={p.onRefresh} disabled={!!p.refreshing} />
-        <IconButton icon="add" label="Add feed" onClick={p.onAddFeed} />
-        <IconButton icon="tune" label="Manage feeds" onClick={p.onManageFeeds} active={p.managing} />
-        <IconButton icon="settings" label="Settings" onClick={p.onSettings} />
-      </div>
-      <div className="sidebar-top">
-        <span className="brand">Feeder</span>
-        {/* Refresh, Add feed and Manage live on the Feeds page, Settings on Home and Library */}
-        <span className="mf-sp" />
-        <span className="only-wide">
-          <IconButton icon="panelClose" label="Hide feeds" title="Hide feeds ( [ )" onClick={p.onToggleCollapsed} />
-        </span>
-      </div>
-      <button type="button" className="sidebar-search" onClick={p.onSearch} aria-label="Search everything" title="Search articles, episodes, videos, feeds, playlists and highlights">
-        <Icon name="search" size={18} />
-        <span>Search</span>
-        <kbd>{searchKeys()}</kbd>
-      </button>
-      {p.refreshing ? <div className="sidebar-status">Refreshing {p.refreshing}</div> : null}
-      <ul className="nav-list">
-        {barTabs.map((t) => (
-          <li key={t.tab}>
-            <button
-              className={`nav-row tab-row${current === t.tab && (t.tab !== 'playlists' || !p.showingPlaylist) ? ' selected' : ''}`}
-              title={`${t.hint} (${tabKeys(t.tab)})`}
-              onClick={() => p.onTab(t.tab)}
-            >
-              <Icon name={t.icon} size={20} />
-              <span className="nav-title">{t.label}</span>
-              {t.tab === 'feeds' && totalUnread ? <span className="count">{totalUnread}</span> : null}
-              {t.tab === 'playlists' && playlists.length ? <span className="count muted">{playlists.length}</span> : null}
-              <kbd className="tab-kbd">G {t.key.toUpperCase()}</kbd>
-            </button>
-            {t.tab === 'playlists' ? playlistRows : null}
-          </li>
-        ))}
-      </ul>
-      {folderNames.length ? (
-        <div className="folder-tools">
-          <span className="folder-tools-label">Folders</span>
-          <IconButton icon="unfoldMore" label="Expand all folders" onClick={() => setClosedTags([])} />
-          <IconButton
-            icon="unfoldLess"
-            label="Collapse all folders"
-            onClick={() => setClosedTags((t) => collapseAllFolders(t, folderNames))}
-          />
-        </div>
-      ) : null}
-      <ul
-        className={`nav-list feeds${isDropTarget('') ? ' drop-target' : ''}`}
-        {...dropProps('')}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTag(null)
-        }}
-      >
-        {tags.map(([tag, feeds]) =>
-          tag ? (
-            <li key={`tag:${tag}`} className={`tag-block${isDropTarget(tag) ? ' drop-target' : ''}`} {...dropProps(tag)}>
-              <div className="tag-row-wrap">
-                <button
-                  className="tag-toggle"
-                  aria-label={closedTags.includes(tag) ? `Expand ${tag}` : `Collapse ${tag}`}
-                  onClick={() => setClosedTags((t) => toggleFolder(t, tag))}
-                >
-                  <Icon name={closedTags.includes(tag) ? 'next' : 'expand'} size={18} />
-                </button>
-                <button className={`nav-row tag${isSel({ kind: 'tag', tag }) ? ' selected' : ''}`} onClick={() => p.onSelect({ kind: 'tag', tag })}>
-                  <span className="nav-title">{tag}</span>
-                  {feeds.reduce((n, f) => n + (unreadByFeed.get(f.url) ?? 0), 0) ? (
-                    <span className="count">{feeds.reduce((n, f) => n + (unreadByFeed.get(f.url) ?? 0), 0)}</span>
-                  ) : null}
-                </button>
-              </div>
-              {closedTags.includes(tag) ? null : <ul className="nav-list nested">{feeds.map((f, i) => feedRow(f, i, feeds))}</ul>}
+    <nav className={`sidebar${p.panelShown ? '' : ' panel-off'}`} aria-label="Main">
+      <div className="nav-rail">
+        <img className="rail-logo" src={`${import.meta.env.BASE_URL}icon.svg`} alt="Feeder" width={32} height={32} />
+        <ul className="rail-list">
+          {dests.map((d) => (
+            <li key={d.key}>
+              <button
+                type="button"
+                className={`rail-item${d.active ? ' selected' : ''}`}
+                aria-current={d.active ? 'page' : undefined}
+                title={d.title}
+                onClick={d.onClick}
+              >
+                <span className="rail-pill">
+                  <Icon name={d.icon} size={22} />
+                  {d.count ? badge(d.count) : null}
+                </span>
+                <span className="rail-label">{d.label}</span>
+              </button>
             </li>
-          ) : (
-            feeds.map((f, i) => feedRow(f, i, feeds))
-          ),
-        )}
-      </ul>
-      {!p.feeds.length ? (
-        <p className="sidebar-empty">No feeds yet. Add one, import OPML, or join your phone's sync chain in Settings.</p>
-      ) : null}
-      <div className="sidebar-foot">{p.syncLabel}</div>
+          ))}
+        </ul>
+        <span className="rail-gap" />
+        <div className="rail-foot">
+          <button type="button" className="rail-tool" onClick={p.onRefresh} disabled={!!p.refreshing} title={p.refreshing ? `Refreshing ${p.refreshing}` : 'Refresh all feeds'} aria-label={p.refreshing ? `Refreshing ${p.refreshing}` : 'Refresh'}>
+            <Icon name="refresh" size={22} />
+          </button>
+          <button type="button" className="rail-tool" onClick={p.onSettings} title="Settings" aria-label="Settings">
+            <Icon name="settings" size={22} />
+          </button>
+          <button type="button" className={`rail-tool rail-avatar${p.syncProblem ? ' problem' : ''}`} onClick={p.onSettings} title={`${p.syncLabel}: sync settings`} aria-label={`Sync: ${p.syncLabel}`}>
+            <Icon name={p.syncProblem ? 'cloudOff' : 'cloud'} size={20} />
+          </button>
+          <span className="only-wide" hidden={p.currentTab !== 'feeds'}>
+            <button
+              type="button"
+              className="rail-tool"
+              onClick={p.onToggleCollapsed}
+              title={p.collapsed ? 'Show the feeds panel ( [ )' : 'Hide the feeds panel ( [ )'}
+              aria-label={p.collapsed ? 'Show feeds panel' : 'Hide feeds panel'}
+              aria-pressed={!p.collapsed}
+            >
+              <Icon name={p.collapsed ? 'panelOpen' : 'panelClose'} size={22} />
+            </button>
+          </span>
+        </div>
+      </div>
+      <div className="feeds-panel" aria-label="Feeds and folders">
+        <div className="panel-head">
+          <h2 className="panel-title">Feeds</h2>
+          <IconButton icon="tune" label="Manage feeds" onClick={p.onManageFeeds} active={p.managing} />
+          <IconButton icon="add" label="Add feed" onClick={p.onAddFeed} />
+        </div>
+        {p.refreshing ? <div className="sidebar-status">Refreshing {p.refreshing}</div> : null}
+        <ul className="nav-list">
+          <li>
+            <button className={`nav-row latest-row${isSel({ kind: 'all' }) ? ' selected' : ''}`} onClick={() => p.onSelect({ kind: 'all' })} title="Every new article">
+              <Icon name="dynamicFeed" size={20} />
+              <span className="nav-title">Latest</span>
+              {totalUnread ? <span className="count">{totalUnread}</span> : null}
+            </button>
+          </li>
+        </ul>
+        {folderNames.length ? (
+          <div className="folder-tools">
+            <span className="folder-tools-label">Folders</span>
+            <IconButton icon="unfoldMore" label="Expand all folders" onClick={() => setClosedTags([])} />
+            <IconButton icon="unfoldLess" label="Collapse all folders" onClick={() => setClosedTags((t) => collapseAllFolders(t, folderNames))} />
+          </div>
+        ) : null}
+        <ul
+          className={`nav-list feeds${isDropTarget('') ? ' drop-target' : ''}`}
+          {...dropProps('')}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTag(null)
+          }}
+        >
+          {tags.map(([tag, feeds]) =>
+            tag ? (
+              <li key={`tag:${tag}`} className={`tag-block${isDropTarget(tag) ? ' drop-target' : ''}`} {...dropProps(tag)}>
+                <div className="tag-row-wrap">
+                  <button className="tag-toggle" aria-label={closedTags.includes(tag) ? `Expand ${tag}` : `Collapse ${tag}`} onClick={() => setClosedTags((t) => toggleFolder(t, tag))}>
+                    <Icon name={closedTags.includes(tag) ? 'next' : 'expand'} size={18} />
+                  </button>
+                  <button className={`nav-row tag${isSel({ kind: 'tag', tag }) ? ' selected' : ''}`} onClick={() => p.onSelect({ kind: 'tag', tag })}>
+                    <span className="nav-title">{tag}</span>
+                    {feeds.reduce((n, f) => n + (unreadByFeed.get(f.url) ?? 0), 0) ? (
+                      <span className="count">{feeds.reduce((n, f) => n + (unreadByFeed.get(f.url) ?? 0), 0)}</span>
+                    ) : null}
+                  </button>
+                </div>
+                {closedTags.includes(tag) ? null : <ul className="nav-list nested">{feeds.map((f, i) => feedRow(f, i, feeds))}</ul>}
+              </li>
+            ) : (
+              feeds.map((f, i) => feedRow(f, i, feeds))
+            ),
+          )}
+        </ul>
+        {!p.feeds.length ? <p className="sidebar-empty">No feeds yet. Add one, import OPML, or join your phone's sync chain in Settings.</p> : null}
+        <div className="sidebar-foot">
+          {p.syncLabel}
+        </div>
+      </div>
     </nav>
   )
 }

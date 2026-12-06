@@ -4,7 +4,10 @@ import type { Group } from '../lib/listquery'
 import { updateSettings, type Grouping, type Settings, type ShowFilter, type Sorting } from '../lib/settings'
 import { useNetwork } from '../lib/offline'
 import { Icon, IconButton } from './Icon'
-import { MoreMenu } from './MoreMenu'
+import { MoreMenu, type MoreMenuEntry } from './MoreMenu'
+import type { Toast } from '../lib/toast'
+import { effectiveLayout, layoutForKey, LAYOUTS, OLDER_THAN, cutoffDaysAgo, type ListLayout } from '../lib/listLayout'
+import type { IconName } from './Icon'
 import { isShared } from '../lib/share'
 import { articleVideoId } from '../lib/youtube'
 import { useManualMembership } from './AddToPlaylist'
@@ -35,7 +38,25 @@ interface Props {
   onSearch?: () => void
   /** Latest | By feed, when this is the Latest view of the Feeds tab */
   feedsSwitch?: ReactNode
+  /** Marks the list's unread items published before `cutoff` (epoch ms) as read, synced. */
+  onMarkOlderThan: (cutoff: number) => void
+  /** Articles: open and read aloud. */
+  onListen?: (item: Item) => void
+  toast?: Toast
 }
+
+/** The window's width, kept current (Column falls back to List when it is too narrow). */
+export function useWindowWidth(): number {
+  const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
+  useEffect(() => {
+    const on = () => setW(window.innerWidth)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  return w
+}
+
+export const LAYOUT_ICONS: Record<ListLayout, IconName> = { list: 'viewList', expanded: 'viewDay', column: 'viewColumn', card: 'gridView', magazine: 'viewMagazine' }
 
 type SavedKind = 'all' | 'links' | 'videos'
 
@@ -114,18 +135,13 @@ function AddLinkBar(p: { onAdd: (text: string) => Promise<boolean>; kind: SavedK
   )
 }
 
-const SHOWS: [ShowFilter, string][] = [
-  ['unread', 'Unread'],
-  ['all', 'All'],
-  ['saved', 'Saved'],
-  ['downloaded', 'Downloaded'],
-]
 const SORTINGS: [Sorting, string][] = [
   ['newest', 'Newest'],
   ['oldest', 'Oldest'],
   ['shortest', 'Shortest'],
   ['longest', 'Longest'],
 ]
+const SORT_LONG: Record<Sorting, string> = { newest: 'Newest first', oldest: 'Oldest first', shortest: 'Shortest first', longest: 'Longest first' }
 const GROUPINGS: [Grouping, string][] = [
   ['none', 'None'],
   ['date', 'Date'],
@@ -134,6 +150,22 @@ const GROUPINGS: [Grouping, string][] = [
   ['site', 'Site'],
   ['length', 'Length'],
 ]
+const GROUP_LONG: Record<Grouping, string> = { none: 'None', date: 'By date', feed: 'By feed', tag: 'By folder', site: 'By site', length: 'By length' }
+const LAYOUT_CHOICES: [ListLayout, string][] = LAYOUTS.map((l) => [l.layout, l.label])
+
+/** The View chip's menu: Layout (keys 1-5), Sort and Group, each one choice. */
+function viewEntries(s: Settings): MoreMenuEntry[] {
+  return [
+    { heading: 'Layout' },
+    ...LAYOUTS.map((l) => ({ icon: LAYOUT_ICONS[l.layout], label: l.label, kbd: l.key, radio: true, checked: s.layout === l.layout, onClick: () => void updateSettings({ layout: l.layout }) })),
+    'separator' as const,
+    { heading: 'Sort' },
+    ...SORTINGS.map(([v]) => ({ label: SORT_LONG[v], radio: true, checked: s.sorting === v, onClick: () => void updateSettings({ sorting: v }) })),
+    'separator' as const,
+    { heading: 'Group' },
+    ...GROUPINGS.map(([v]) => ({ label: GROUP_LONG[v], radio: true, checked: s.grouping === v, onClick: () => void updateSettings({ grouping: v }) })),
+  ]
+}
 const labelOf = <T extends string>(list: [T, string][], v: T) => list.find(([k]) => k === v)?.[1] ?? v
 
 function ChoiceChips<T extends string>(p: { label: string; options: [T, string][]; value: T; onChange: (v: T) => void }) {
@@ -160,8 +192,9 @@ function SortGroupSheet({ s, onClose }: { s: Settings; onClose: () => void }) {
   }, [onClose])
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Sort and group" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="View: layout, sort and group" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" aria-hidden="true" />
+        <ChoiceChips label="Layout" options={LAYOUT_CHOICES} value={s.layout} onChange={(v) => updateSettings({ layout: v })} />
         <ChoiceChips label="Sort" options={SORTINGS} value={s.sorting} onChange={(v) => updateSettings({ sorting: v })} />
         <ChoiceChips label="Group by" options={GROUPINGS} value={s.grouping} onChange={(v) => updateSettings({ grouping: v })} />
       </div>
@@ -249,6 +282,22 @@ export function ArticleList(p: Props) {
   const network = useNetwork()
   const inPlaylists = useManualMembership()
   const grouped = s.grouping !== 'none'
+  const winWidth = useWindowWidth()
+  const layout = effectiveLayout(s.layout, winWidth)
+  // Phones have no room for the split button: Mark all as read moves into ⋮
+  const phone = winWidth <= 720
+  // 1-5 switch the layout, when not typing and no dialog or menu is open
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"], .ctx-backdrop')) return
+      const l = layoutForKey(e)
+      if (!l) return
+      e.preventDefault()
+      void updateSettings({ layout: l })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const [sheet, setSheet] = useState(false)
   const [savedKind, setSavedKind] = useState<SavedKind>('all')
@@ -388,9 +437,31 @@ export function ArticleList(p: Props) {
           </span>
         ) : null}
         <IconButton icon="flip" label="Flip mode (F)" text="Flip" kbd="F" onClick={p.onFlip} />
+        {/* Mark all as read, and ▾ for "older than" (by publication date) */}
+        <span className="split-btn not-phone">
+          <button type="button" className="split-main" onClick={p.onMarkAllRead} title="Mark all as read" aria-label="Mark all as read">
+            <Icon name="doneAll" size={18} />
+            <span className="split-text">Mark all as read</span>
+          </button>
+          <MoreMenu
+            label="Mark as read"
+            icon="dropDown"
+            title="Mark older articles as read"
+            entries={[{ heading: 'Mark as read' }, ...OLDER_THAN.map((o) => ({ label: o.label, onClick: () => p.onMarkOlderThan(cutoffDaysAgo(o.days)) }))]}
+          />
+        </span>
         <MoreMenu
           entries={[
-            { icon: 'doneAll', label: 'Mark all as read', onClick: p.onMarkAllRead },
+            ...(phone
+              ? [
+                  { icon: 'doneAll' as const, label: 'Mark all as read', onClick: p.onMarkAllRead },
+                  ...OLDER_THAN.map((o) => ({ label: `Mark read: ${o.label.toLowerCase()}`, onClick: () => p.onMarkOlderThan(cutoffDaysAgo(o.days)) })),
+                  'separator' as const,
+                ]
+              : []),
+            { icon: 'bookmark', label: 'Show saved only', checked: s.show === 'saved', onClick: () => updateSettings({ show: s.show === 'saved' ? 'unread' : 'saved' }) },
+            { icon: 'download', label: 'Show downloaded only', checked: s.show === 'downloaded', onClick: () => updateSettings({ show: s.show === 'downloaded' ? 'unread' : 'downloaded' }) },
+            'separator',
             { icon: 'download', label: s.offlineMode ? 'Go online' : 'Go offline', checked: s.offlineMode, onClick: () => updateSettings({ offlineMode: !s.offlineMode }), hidden: !network },
             'separator',
             { icon: 'delete', label: 'Delete read articles', onClick: p.onDeleteRead, danger: true },
@@ -415,54 +486,51 @@ export function ArticleList(p: Props) {
       {p.onAddLink ? <AddLinkBar onAdd={p.onAddLink} kind={savedKind} onKind={setSavedKind} /> : null}
       <div className="list-filters">
         <div className="filter-row">
-          {/* One Show chip instead of four segments, which got cut off on phones */}
-          <label className={`select-chip show-chip${s.show !== 'unread' ? ' on' : ''}`}>
-            <span>Show</span>
-            <select value={s.show} onChange={(e) => updateSettings({ show: e.target.value as ShowFilter })}>
-              {SHOWS.map(([v, l]) => {
-                const n = countOf(v)
-                return (
-                  <option key={v} value={v}>
-                    {n ? `${l} (${n})` : l}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
+          {/* Unread | All articles; Saved and Downloaded are in ⋮ (and Saved has its own place in the rail) */}
+          <span className="show-switch" role="radiogroup" aria-label="Show">
+            <button type="button" role="radio" aria-checked={s.show === 'unread'} className={s.show === 'unread' ? 'on' : ''} onClick={() => updateSettings({ show: 'unread' })}>
+              {p.counts.unread ? <b className="show-n">{p.counts.unread}</b> : null}
+              Unread
+            </button>
+            <button type="button" role="radio" aria-checked={s.show === 'all'} className={s.show === 'all' ? 'on' : ''} onClick={() => updateSettings({ show: 'all' })}>
+              All articles
+            </button>
+          </span>
+          {s.show === 'saved' || s.show === 'downloaded' ? (
+            <button className="chip on" aria-pressed onClick={() => updateSettings({ show: 'unread' })} title="Show unread again">
+              <Icon name={s.show === 'saved' ? 'bookmarkFilled' : 'download'} size={16} />
+              {s.show === 'saved' ? `Saved (${countOf('saved')})` : `Downloaded (${countOf('downloaded')})`}
+              <Icon name="close" size={16} />
+            </button>
+          ) : null}
           <button className={`chip${s.today ? ' on' : ''}`} aria-pressed={s.today} onClick={() => updateSettings({ today: !s.today })}>
             {s.today ? <Icon name="check" size={16} /> : null}
             Today
           </button>
-          <button className="chip sort-button only-phone" aria-haspopup="dialog" onClick={() => setSheet(true)}>
-            <Icon name="sort" size={16} />
-            {labelOf(SORTINGS, s.sorting)} · {labelOf(GROUPINGS, s.grouping)}
+          <span className="mf-sp" />
+          <button className="chip sort-button only-phone" aria-haspopup="dialog" aria-label="View: layout, sort and group" onClick={() => setSheet(true)}>
+            <Icon name={LAYOUT_ICONS[layout]} size={16} />
+            {labelOf(LAYOUT_CHOICES, s.layout)} · {labelOf(SORTINGS, s.sorting)}
           </button>
-        </div>
-        <div className="filter-row inline-sort only-wide">
-          <label className="select-chip">
-            <span>Sort</span>
-            <select value={s.sorting} onChange={(e) => updateSettings({ sorting: e.target.value as Sorting })}>
-              {SORTINGS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="select-chip">
-            <span>Group</span>
-            <select value={s.grouping} onChange={(e) => updateSettings({ grouping: e.target.value as Grouping })}>
-              {GROUPINGS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="view-chip-wrap not-phone">
+            <MoreMenu
+              label="View: layout, sort and group"
+              trigger="chip view-chip"
+              title="Layout (keys 1 to 5), sort and group"
+              pill={
+                <>
+                  <Icon name={LAYOUT_ICONS[layout]} size={16} />
+                  <span className="view-chip-k">View:</span> {labelOf(LAYOUT_CHOICES, s.layout)} · {labelOf(SORTINGS, s.sorting)}
+                  {grouped ? ` · ${GROUP_LONG[s.grouping]}` : ''}
+                </>
+              }
+              entries={viewEntries(s)}
+            />
+          </span>
         </div>
       </div>
       {sheet ? <SortGroupSheet s={s} onClose={() => setSheet(false)} /> : null}
-      <div className="list-scroll">
+      <div className={`list-scroll ls-${layout}`}>
         {total === 0 ? <p className="empty">Nothing here. Try another tab, turn off Today, or refresh.</p> : null}
         {groups.map((g) => {
           const collapsed = grouped && s.collapsedGroups.includes(`${s.grouping}:${g.key}`)
@@ -511,9 +579,9 @@ export function ArticleList(p: Props) {
                   ) : null}
                 </div>
               ) : null}
-              {collapsed
-                ? null
-                : rows.map((item) => (
+              {collapsed ? null : (
+                <div className={`group-items gi-${layout}`}>
+                {rows.map((item) => (
                     <ItemRow
                       key={item.id}
                       item={item}
@@ -529,17 +597,23 @@ export function ArticleList(p: Props) {
                       inPlaylist={inPlaylists.has(item.id)}
                       snippetLines={s.snippetLines}
                       swipe={!picked.size}
+                      layout={layout}
+                      contextMenu
+                      toast={p.toast}
+                      onListen={p.onListen ? () => p.onListen!(item) : undefined}
+                      onMarkOlderRead={() => p.onMarkOlderThan(item.sortTime)}
                       onContextMenu={(e) => {
-                        e.preventDefault()
-                        // Right-click inside the selection acts on all of it; elsewhere, on that article only
-                        if (picked.has(item.id)) setMenu({ items: selected, x: e.clientX, y: e.clientY })
-                        else {
-                          if (picked.size) clearSelection()
-                          setMenu({ items: [item], x: e.clientX, y: e.clientY })
-                        }
+                        // Right-click inside a multi-selection acts on all of it; elsewhere the row opens
+                        // its own menu (the same entries as its ⋯) for that article only
+                        if (picked.has(item.id) && picked.size > 1) {
+                          e.preventDefault()
+                          setMenu({ items: selected, x: e.clientX, y: e.clientY })
+                        } else if (picked.size) clearSelection()
                       }}
                     />
                   ))}
+                </div>
+              )}
             </div>
           )
         })}
