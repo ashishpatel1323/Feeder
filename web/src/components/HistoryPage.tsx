@@ -70,7 +70,7 @@ export function HistoryPage(p: {
   onOpen: (e: RecentEntry) => void
   /** A deleted feed: subscribe to it again */
   onResubscribe: (e: RecentEntry) => Promise<void>
-  onMenu: () => void
+  onMenu?: () => void
   toast: Toast
 }) {
   const [filter, setFilter] = useState<RecentFilter>('all')
@@ -116,7 +116,7 @@ export function HistoryPage(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <h1>History</h1>
           {entries?.length ? <span className="mf-meta">{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</span> : null}

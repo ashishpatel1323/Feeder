@@ -22,7 +22,7 @@ interface Props {
   settings: Settings
   selectedId: string | null
   onOpen: (item: Item) => void
-  onMenu: () => void
+  onMenu?: () => void
   onMarkAllRead: () => void
   onDeleteRead: () => void
   /** From the right-click menu and the selection bar: one article or all selected ones. */
@@ -407,7 +407,7 @@ export function ArticleList(p: Props) {
     <section className="list-pane" aria-label="Articles">
       <header className="pane-bar">
         <span className="only-narrow">
-          <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+          {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
         </span>
         <h1 className="pane-title" title={p.title}>
           {p.title}

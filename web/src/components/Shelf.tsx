@@ -682,7 +682,7 @@ export function LibraryListing(p: {
   dropboxFolder: string
   signedIn: boolean
   toast: (m: string) => void
-  onMenu: () => void
+  onMenu?: () => void
   onRefresh?: () => void
   refreshLabel?: string
   refreshing?: boolean
@@ -727,7 +727,7 @@ export function LibraryListing(p: {
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={p.onMenu} />
+            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
           </span>
           <h1>Books</h1>
           <span className="shelf-actions">

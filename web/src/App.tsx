@@ -1472,6 +1472,11 @@ export default function App() {
           ? null
           : 'feeds'
   const feedsLatest = currentTab === 'feeds' && !homePage && !managing && !feedPage && selection.kind === 'all'
+  // The Feeds panel (Latest and folders) belongs to the Feeds tab: other tabs get no ☰ and never show it
+  const openFeedsPanel = currentTab === 'feeds' ? () => setDrawer(true) : undefined
+  useEffect(() => {
+    if (currentTab !== 'feeds') setDrawer(false)
+  }, [currentTab])
   /** Latest | By feed | Discover: every feed's articles, the tiles (both remembered for the Feeds tab), or Discover. */
   const showFeedsView = (view: FeedsView) => {
     if (view === 'discover') {
@@ -1594,7 +1599,7 @@ export default function App() {
           selectedId={openId}
           onOpen={openHit}
           onClose={() => setSearchView(null)}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onDelete={deleteFromList}
           onOpenFeed={openFeedPage}
           onOrder={setSearchOrder}
@@ -1609,7 +1614,7 @@ export default function App() {
             setWatchOrder(order)
             openWatch({ videoId: row.videoId, itemId: row.item.id })
           }}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           toast={toast}
           onSetRead={setReadFromList}
           onDelete={deleteFromList}
@@ -1630,7 +1635,7 @@ export default function App() {
             open(id, order)
           }}
           onFlip={(order) => setFlip({ queue: order, start: order[0] })}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onBack={() => showPlaylists(null)}
           toast={toast}
         />
@@ -1640,7 +1645,7 @@ export default function App() {
           items={items}
           feeds={feeds}
           onBack={() => showDownloads(false)}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onOpenArticle={(id) => {
             showDownloads(false)
             open(id, [id])
@@ -1651,7 +1656,7 @@ export default function App() {
         <HighlightsPage
           highlights={allHighlights}
           onBack={() => showHighlights(false)}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onOpenArticle={openHighlight}
           onShare={async (h) => setPageShare({ text: h.text, note: h.note, color: h.color, itemTitle: h.itemTitle, feedTitle: h.feedTitle, itemLink: h.itemLink, imageUrl: await pictureFor(h) })}
           onShareMany={async (hs) => setPageShare(combinedSubject(hs, { itemTitle: hs[0].itemTitle, feedTitle: hs[0].feedTitle, itemLink: hs[0].itemLink, imageUrl: await pictureFor(hs[0]) }))}
@@ -1686,13 +1691,13 @@ export default function App() {
           toast={toast}
         />
       ) : bookPage !== null ? (
-        <EbooksPage book={bookPage.id || null} at={bookPage.at} settings={settings} onOpen={(id, at) => showBooks(id ?? '', at)} onMenu={() => setDrawer(true)} toast={toast} />
+        <EbooksPage book={bookPage.id || null} at={bookPage.at} settings={settings} onOpen={(id, at) => showBooks(id ?? '', at)} onMenu={openFeedsPanel} toast={toast} />
       ) : audiobookPage !== null ? (
-        <AudiobooksPage book={audiobookPage || null} onOpen={(id) => showAudiobooks(id ?? '')} onMenu={() => setDrawer(true)} toast={toast} />
+        <AudiobooksPage book={audiobookPage || null} onOpen={(id) => showAudiobooks(id ?? '')} onMenu={openFeedsPanel} toast={toast} />
       ) : playerPage !== null ? (
-        <PlayerPage page={playerPage} onPage={(page, replace) => showPlayer(page, replace)} onBack={() => (playerPage ? history.back() : showPlayer(''))} onMenu={() => setDrawer(true)} toast={toast} />
+        <PlayerPage page={playerPage} onPage={(page, replace) => showPlayer(page, replace)} onBack={() => (playerPage ? history.back() : showPlayer(''))} onMenu={openFeedsPanel} toast={toast} />
       ) : zimPage !== null ? (
-        <ZimPage book={zimPage || null} jump={zimJump} settings={settings} onOpen={(id) => showZim(id ?? '')} onMenu={() => setDrawer(true)} toast={toast} />
+        <ZimPage book={zimPage || null} jump={zimJump} settings={settings} onOpen={(id) => showZim(id ?? '')} onMenu={openFeedsPanel} toast={toast} />
       ) : startPage ? (
         <HomeShelves
           items={items}
@@ -1708,11 +1713,11 @@ export default function App() {
           onAllBooks={() => openTab('books')}
           onAllPlaylists={() => openTab('playlists')}
           onSettings={() => setDialog({ kind: 'settings' })}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           toast={toast}
         />
       ) : historyPage ? (
-        <HistoryPage onOpen={openHistoryEntry} onResubscribe={resubscribe} onMenu={() => setDrawer(true)} toast={toast} />
+        <HistoryPage onOpen={openHistoryEntry} onResubscribe={resubscribe} onMenu={openFeedsPanel} toast={toast} />
       ) : libraryPage ? (
         <LibraryPage
           savedCount={savedCount}
@@ -1725,11 +1730,11 @@ export default function App() {
           onSettings={() => setDialog({ kind: 'settings' })}
           onManageFeeds={() => showManage(true)}
           onSearch={() => setPaletteOpen(true)}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onTab={openTab}
         />
       ) : discoverPage ? (
-        <DiscoverPage feeds={feedList} onOpenFeed={openFeedPage} onMenu={() => setDrawer(true)} toast={toast} feedsSwitch={<FeedsSwitch view="discover" onChange={showFeedsView} />} />
+        <DiscoverPage feeds={feedList} onOpenFeed={openFeedPage} onMenu={openFeedsPanel} toast={toast} feedsSwitch={<FeedsSwitch view="discover" onChange={showFeedsView} />} />
       ) : homePage ? (
         <HomePage
           feeds={feedList}
@@ -1746,7 +1751,7 @@ export default function App() {
           refreshing={refreshing}
           onArrange={() => showManage(true)}
           onDiscover={() => showDiscover(true)}
-          onMenu={() => setDrawer(true)}
+          onMenu={openFeedsPanel}
           onSearch={() => setPaletteOpen(true)}
           feedsSwitch={<FeedsSwitch view="byFeed" onChange={showFeedsView} />}
           toast={toast}
@@ -1760,7 +1765,7 @@ export default function App() {
         settings={settings}
         selectedId={openId}
         onOpen={openFromList}
-        onMenu={() => setDrawer(true)}
+        onMenu={openFeedsPanel}
         onMarkAllRead={markAllRead}
         onDeleteRead={deleteRead}
         onSetRead={setReadFromList}

@@ -44,7 +44,7 @@ interface Props {
   /** Desktop only: the Feeds panel (folders and feeds beside the rail) is hidden. */
   collapsed: boolean
   onToggleCollapsed: () => void
-  /** Wide screens: the Feeds panel shows only on the Feeds tab. The phone drawer always has it. */
+  /** The Feeds panel shows only on the Feeds tab: docked on wide screens, in the ☰ drawer otherwise. */
   panelShown: boolean
   /** The rail's Saved destination: how many, whether it is open, and opening it. */
   savedCount: number
@@ -253,6 +253,10 @@ export function Sidebar(p: Props) {
           <h2 className="panel-title">Feeds</h2>
           <IconButton icon="tune" label="Manage feeds" onClick={p.onManageFeeds} active={p.managing} />
           <IconButton icon="add" label="Add feed" onClick={p.onAddFeed} />
+          {/* Phones have no rail, so its Refresh moves here (Settings is under Library) */}
+          <span className="only-compact">
+            <IconButton icon="refresh" label="Refresh all feeds" onClick={p.onRefresh} disabled={!!p.refreshing} />
+          </span>
         </div>
         {p.refreshing ? <div className="sidebar-status">Refreshing {p.refreshing}</div> : null}
         <ul className="nav-list">

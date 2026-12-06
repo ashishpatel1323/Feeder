@@ -40,7 +40,7 @@ import { rememberBookCount, rememberBookTab } from './Tabs'
  *
  * [page]: '' = the top, 'f:<folder>' = inside a folder, 'p:<id>' = one file's page.
  */
-export function PlayerPage(p: { page: string; onPage: (page: string, replace?: boolean) => void; onBack: () => void; onMenu: () => void; toast: (m: string) => void }) {
+export function PlayerPage(p: { page: string; onPage: (page: string, replace?: boolean) => void; onBack: () => void; onMenu?: () => void; toast: (m: string) => void }) {
   useEffect(() => {
     audiobookPlayer.onMessage = p.toast
   }, [p.toast])
@@ -162,7 +162,7 @@ function Breadcrumbs({ folder, onPage }: { folder: string; onPage: (page: string
   )
 }
 
-function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPage: (page: string, replace?: boolean) => void; onMenu: () => void; toast: (m: string) => void }) {
+function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPage: (page: string, replace?: boolean) => void; onMenu?: () => void; toast: (m: string) => void }) {
   const all = useLiveQuery(() => db.media.toArray(), [])
   const positions = useLiveQuery(() => db.audioPos.toArray(), []) ?? []
   const posOf = useMemo(() => new Map(positions.map((x) => [x.id, x])), [positions])
@@ -294,7 +294,7 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
       <div className="mf-page">
         <div className="mf-head">
           <span className="only-narrow">
-            <IconButton icon="menu" label="Feeds" onClick={onMenu} />
+            {onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={onMenu} /> : null}
           </span>
           <h1>Books</h1>
           <span className="shelf-actions">
