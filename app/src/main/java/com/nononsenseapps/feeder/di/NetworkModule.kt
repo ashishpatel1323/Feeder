@@ -46,6 +46,7 @@ val networkModule =
         bind<DownloadsPlaylist>() with singleton { DownloadsPlaylist(instance()) }
         bind<DownloadsPlayback>() with singleton { DownloadsPlayback(di) }
         bind<SyncNudge>() with singleton { SyncNudge(di) }
+        bind<com.nononsenseapps.feeder.model.ListOgImages>() with singleton { com.nononsenseapps.feeder.model.ListOgImages(di) }
         bind<com.nononsenseapps.feeder.model.playlists.PlaylistCandidates>() with
             singleton {
                 com.nononsenseapps.feeder.model.playlists

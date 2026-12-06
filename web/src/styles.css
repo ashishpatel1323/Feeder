@@ -14132,3 +14132,8 @@ span.pl-brief-title {
     border-right: 2px solid #000;
   }
 }
+
+/* List header ↻ turns while a refresh runs */
+.icon-btn.is-refreshing svg {
+  animation: player-spin 1s linear infinite;
+}

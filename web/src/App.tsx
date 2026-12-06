@@ -1719,6 +1719,8 @@ export default function App() {
         onSetRead={setReadFromList}
         onDelete={deleteFromList}
         onFlip={startFlip}
+        onRefresh={fullRefresh}
+        refreshing={refreshing}
         onOpenFeed={openFeedPage}
         onAddLink={selection.kind === 'saved' ? addLink : undefined}
         onSearch={() => setPaletteOpen(true)}
