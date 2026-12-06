@@ -13535,3 +13535,20 @@ span.pl-brief-title {
     z-index: 38;
   }
 }
+/* List rows: the feed's icon before its name; read items keep a faint dot */
+.irl-feed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.irl-feed .feed-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.ir-dot {
+  background: var(--border);
+}
+.irl-feed .row-feed {
+  min-width: 0;
+}

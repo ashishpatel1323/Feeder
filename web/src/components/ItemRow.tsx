@@ -19,6 +19,7 @@ import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { openAddToPlaylist } from './AddToPlaylist'
 import { Icon, type IconName } from './Icon'
+import { FeedIcon } from './Sidebar'
 import { MenuList, MoreMenu, type MoreMenuEntry } from './MoreMenu'
 import type { ListLayout } from '../lib/listLayout'
 
@@ -362,7 +363,10 @@ export function ItemRow(p: RowProps) {
         {p.leading}
         <span className={`ir-dot${item.read ? '' : ' on'}`} aria-hidden="true" />
         {saveBtn}
-        <span className="irl-feed">{feedEl}</span>
+        <span className="irl-feed">
+          {p.feed && !isShared(item) ? <FeedIcon feed={p.feed} /> : null}
+          {feedEl}
+        </span>
         {media ? <TypeBadge kind={facts.kind} label={facts.kindLabel} /> : null}
         <button type="button" className="row-title ir-title irl-line" onClick={(e) => (stop(e), p.onOpen(e))}>
           <span className="irl-title">{titleText}</span>
