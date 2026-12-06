@@ -152,16 +152,16 @@ fun MainShell(
                     tabs = BottomBarTabs.more(bar),
                     onOpen = {
                         moreOpen = false
-                        // Search from More is a full screen over this one, so Back comes back here
-                        if (it == MainTab.SEARCH) nav.openSearch() else navController.openTab(context, it, tab, bar)
+                        // Search and Settings from More are a full screen over this one, so Back comes back here
+                        when (it) {
+                            MainTab.SEARCH -> nav.openSearch()
+                            MainTab.SETTINGS -> SettingsDestination.navigate(navController)
+                            else -> navController.openTab(context, it, tab, bar)
+                        }
                     },
                     onCustomize = {
                         moreOpen = false
                         BottomBarTabsDestination.navigate(navController)
-                    },
-                    onSettings = {
-                        moreOpen = false
-                        SettingsDestination.navigate(navController)
                     },
                     onDismiss = { moreOpen = false },
                 )

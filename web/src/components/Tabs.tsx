@@ -2,15 +2,16 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon, IconButton, type IconName } from './Icon'
 
 /**
- * The places, as on Android: Feeds (Latest, By feed or Discover), YouTube, Playlists, Library,
- * Books (Ebooks, Audiobooks and ZIM as subtabs) and History. Search is not a tab: ⌘K, /, and the
+ * The places, as on Android: Home, Feeds (Latest, By feed or Discover), YouTube, Playlists, Books
+ * (Ebooks, Audiobooks, ZIM and Player as subtabs), Saved, Highlights, Downloads, History, Search and
+ * Settings. There is no Library: each of its parts is a tab of its own. Search is not a tab: ⌘K, /, and the
  * "Search everything" bars open it. Discover lives inside Feeds and the Books subtabs inside Books;
  * they are Tab values only for their G shortcuts.
  * Which tabs the bottom bar shows is picked in Customize tab bar (More sheet, or Settings): up to
  * four, then More, whose sheet holds the rest. The sidebar on wide screens always shows every tab
  * (sidebarTabs).
  */
-export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'library' | 'books' | BookTab | 'history' | 'search'
+export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'books' | BookTab | 'saved' | 'highlights' | 'downloads' | 'history' | 'search' | 'settings'
 export type BarTab = Exclude<Tab, 'discover' | BookTab>
 /** The subtabs of Books. */
 export type BookTab = 'ebooks' | 'audiobooks' | 'zim' | 'player'
@@ -20,10 +21,13 @@ export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hi
   { tab: 'feeds', label: 'Feeds', icon: 'dynamicFeed', key: 'f', hint: 'Latest, By feed and Discover' },
   { tab: 'youtube', label: 'YouTube', icon: 'subscriptions', key: 'y', hint: 'Your YouTube subscriptions' },
   { tab: 'playlists', label: 'Playlists', icon: 'queue', key: 'p', hint: 'Smart and hand-made playlists' },
-  { tab: 'library', label: 'Library', icon: 'library', key: 'l', hint: 'Saved, Highlights and Downloads' },
   { tab: 'books', label: 'Books', icon: 'book', key: 'b', hint: 'Ebooks, audiobooks, offline websites and Player' },
+  { tab: 'saved', label: 'Saved', icon: 'bookmark', key: 'v', hint: 'Read later and shared links' },
+  { tab: 'highlights', label: 'Highlights', icon: 'highlight', key: 'i', hint: 'Notes and quotes' },
+  { tab: 'downloads', label: 'Downloads', icon: 'download', key: 'w', hint: 'Videos and episodes saved for offline' },
   { tab: 'history', label: 'History', icon: 'history', key: 'h', hint: 'Everything you opened, on all your devices' },
   { tab: 'search', label: 'Search', icon: 'search', key: 's', hint: 'Search everything, or add a link' },
+  { tab: 'settings', label: 'Settings', icon: 'settings', key: ',', hint: 'Reading, voice, sync and appearance' },
 ]
 
 /** Shortcuts to places that are not tabs of their own. */
@@ -104,20 +108,20 @@ export function rememberFeedsView(latest: boolean) {
   }
 }
 
-// v2: the redesign starts everyone on Home, Feeds, Library, Search once
+// v2: the redesign starts everyone on Home, Feeds, Library, Search once (Library is Saved now)
 const BAR_KEY = 'feeder.barTabs.v2'
 /** At most this many tabs in the bottom bar, not counting More (as Android's BottomBarTabs.MAX). */
 export const MAX_BAR_TABS = 4
-export const DEFAULT_BAR_TABS: BarTab[] = ['home', 'feeds', 'library', 'search']
+export const DEFAULT_BAR_TABS: BarTab[] = ['home', 'feeds', 'saved', 'search']
 
 /**
  * Saved order without unknown names, at most four (a fifth saved before More existed moves to
  * More). Every tab is optional, but nothing picked means the default. Audiobooks and ZIM tabs saved
- * before Books existed become Books, in the first one's place.
+ * before Books existed become Books, in the first one's place; Library (gone) becomes Saved.
  */
 export function normalizeBarTabs(tabs: string[]): BarTab[] {
   const known = new Set<string>(TABS.map((t) => t.tab))
-  const out = [...new Set(tabs.map((t) => (t === 'audiobooks' || t === 'zim' ? 'books' : t)).filter((t) => known.has(t)))] as BarTab[]
+  const out = [...new Set(tabs.map((t) => (t === 'audiobooks' || t === 'zim' ? 'books' : t === 'library' ? 'saved' : t)).filter((t) => known.has(t)))] as BarTab[]
   if (!out.length) return DEFAULT_BAR_TABS
   return out.slice(0, MAX_BAR_TABS)
 }
@@ -145,11 +149,12 @@ export function removeBarTab(picked: BarTab[], tab: BarTab): BarTab[] {
 
 /**
  * The sidebar's tabs: all of them, with room for no limit. The ones picked for the bottom bar come
- * first, in their order, then the rest in their usual order. Search has its own row, so it's left out.
+ * first, in their order, then the rest in their usual order. Search and Settings have their own
+ * buttons (Search after the tabs, Settings at the bottom), so they're left out.
  */
 export function sidebarTabs(picked: BarTab[]): { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] {
   const order = [...picked, ...TABS.map((t) => t.tab).filter((t) => !picked.includes(t))]
-  return order.filter((t) => t !== 'search').map((b) => TABS.find((t) => t.tab === b)!)
+  return order.filter((t) => t !== 'search' && t !== 'settings').map((b) => TABS.find((t) => t.tab === b)!)
 }
 
 let barTabs: BarTab[] | null = null
@@ -195,10 +200,10 @@ export function shownTab(current: Tab | null): BarTab | null {
 
 /**
  * The bottom bar on narrow screens (phones, small windows): the picked tabs, then More. More opens
- * the More sheet (and reads Less meanwhile): the tabs left out as a grid, Customize and Settings.
+ * the More sheet (and reads Less meanwhile): the tabs left out as a grid, then Customize.
  * Wide screens use the sidebar's tabs.
  */
-export function TabBar({ current, onTab, onSettings }: { current: Tab | null; onTab: (t: Tab) => void; onSettings: () => void }) {
+export function TabBar({ current, onTab }: { current: Tab | null; onTab: (t: Tab) => void }) {
   const bar = useBarTabs()
   const shown = shownTab(current)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -218,10 +223,6 @@ export function TabBar({ current, onTab, onSettings }: { current: Tab | null; on
           onCustomize={() => {
             setMoreOpen(false)
             setCustomizing(true)
-          }}
-          onSettings={() => {
-            setMoreOpen(false)
-            onSettings()
           }}
           onClose={() => setMoreOpen(false)}
         />
@@ -253,7 +254,7 @@ export function TabBar({ current, onTab, onSettings }: { current: Tab | null; on
           className={`tabbar-item${moreLit ? ' selected' : ''}`}
           aria-expanded={moreOpen}
           aria-controls="more-sheet"
-          title={moreOpen ? 'Close More' : 'More: your other tabs, Customize and Settings'}
+          title={moreOpen ? 'Close More' : 'More: your other tabs, and Customize'}
           onClick={() => setMoreOpen((o) => !o)}
         >
           <span className="tabbar-pill">
@@ -273,8 +274,8 @@ export function TabBar({ current, onTab, onSettings }: { current: Tab | null; on
   )
 }
 
-/** The More sheet, above the bottom bar: the tabs left out, then Customize and Settings. Esc or a tap outside closes it. */
-function MoreSheet(p: { current: BarTab | null; onOpen: (t: Tab) => void; onCustomize: () => void; onSettings: () => void; onClose: () => void }) {
+/** The More sheet, above the bottom bar: the tabs left out, then Customize. Esc or a tap outside closes it. */
+function MoreSheet(p: { current: BarTab | null; onOpen: (t: Tab) => void; onCustomize: () => void; onClose: () => void }) {
   const bar = useBarTabs()
   const ref = useRef<HTMLDivElement>(null)
   const close = useRef(p.onClose)
@@ -309,10 +310,7 @@ function MoreSheet(p: { current: BarTab | null; onOpen: (t: Tab) => void; onCust
         </div>
         <div className="more-actions">
           <button type="button" className="mf-btn" onClick={p.onCustomize}>
-            <Icon name="tune" size={18} /> Customize
-          </button>
-          <button type="button" className="mf-btn" onClick={p.onSettings}>
-            <Icon name="settings" size={18} /> Settings
+            <Icon name="tune" size={18} /> Customize tab bar
           </button>
         </div>
       </div>
@@ -323,7 +321,7 @@ function MoreSheet(p: { current: BarTab | null; onOpen: (t: Tab) => void; onCust
 /**
  * Customize tab bar: a preview of the bar, "In tab bar" (minus moves a tab to More; drag the handle,
  * or focus it and press the arrow keys, to reorder) and "In More menu" (plus adds a tab; a full bar's
- * last tab moves to More). Reset goes back to Home, Feeds, Library, Search. Saved at once, per browser.
+ * last tab moves to More). Reset goes back to Home, Feeds, Saved, Search. Saved at once, per browser.
  */
 export function CustomizeTabBar({ onClose }: { onClose?: () => void }) {
   const bar = useBarTabs()
@@ -521,56 +519,3 @@ export function useTabShortcuts(onTab: (t: Tab) => void, disabled: boolean) {
   }, [onTab, disabled])
 }
 
-/** The Library tab: what you kept, then Settings and Manage feeds. */
-export function LibraryPage(p: {
-  savedCount: number
-  highlightCount: number
-  downloadCount: number
-  showDownloads: boolean
-  onSaved: () => void
-  onHighlights: () => void
-  onDownloads: () => void
-  onSettings: () => void
-  onManageFeeds: () => void
-  onSearch: () => void
-  onMenu?: () => void
-  /** Opens a tab that is not in the bottom bar */
-  onTab: (t: Tab) => void
-}) {
-  // History always has its row; other tabs are in the sidebar (wide) or the More sheet (narrow)
-  const history = TABS.find((t) => t.tab === 'history')!
-  const row = (icon: IconName, title: string, desc: string, count: number | null, onClick: () => void) => (
-    <button type="button" className="lib-row" onClick={onClick}>
-      <Icon name={icon} size={22} />
-      <span className="lib-text">
-        <span className="lib-title">{title}</span>
-        <span className="lib-desc">{desc}</span>
-      </span>
-      {count ? <span className="count muted">{count}</span> : null}
-    </button>
-  )
-  return (
-    <section className="manage-pane lib-page" aria-label="Library">
-      <div className="mf-page">
-        <div className="mf-head">
-          <span className="only-narrow">
-            {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
-          </span>
-          <h1>Library</h1>
-        </div>
-        <SearchEverything onSearch={p.onSearch} />
-        <div className="lib-list">
-          {row('bookmark', 'Saved', 'Read later and shared links', p.savedCount, p.onSaved)}
-          {row('highlight', 'Highlights', 'Notes and quotes', p.highlightCount, p.onHighlights)}
-          {p.showDownloads ? row('download', 'Downloads', 'Videos saved for offline', p.downloadCount, p.onDownloads) : null}
-          {row(history.icon, history.label, history.hint, null, () => p.onTab('history'))}
-        </div>
-        <h2 className="lib-section">App</h2>
-        <div className="lib-list">
-          {row('settings', 'Settings', 'Reading, voice, sync and appearance', null, p.onSettings)}
-          {row('tune', 'Manage feeds', 'Folders, order and per-feed settings', null, p.onManageFeeds)}
-        </div>
-      </div>
-    </section>
-  )
-}

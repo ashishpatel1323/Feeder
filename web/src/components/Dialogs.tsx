@@ -9,7 +9,7 @@ import { getAccessToken, health, setAccessToken } from '../lib/api'
 import { updateSettings, type Settings } from '../lib/settings'
 import { isKokoroVoice, kokoro, KOKORO_PREFIX, KOKORO_VOICES, webGpuAvailable, type KokoroStatus } from '../lib/kokoro'
 import { readAloud } from '../lib/readaloud'
-import { IconButton } from './Icon'
+import { Icon, IconButton } from './Icon'
 import { confirmDelete } from '../lib/confirmDelete'
 import { CustomizeTabBar } from './Tabs'
 

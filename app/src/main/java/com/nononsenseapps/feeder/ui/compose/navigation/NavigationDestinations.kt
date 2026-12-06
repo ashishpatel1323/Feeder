@@ -423,29 +423,6 @@ data object HomeDestination : NavigationDestination(
     }
 }
 
-/** Library tab: Saved, Highlights, Downloads, Settings and Sync. */
-data object LibraryDestination : NavigationDestination(
-    path = "library",
-    navArguments = emptyList(),
-    deepLinks = emptyList(),
-) {
-    @Composable
-    override fun RegisterScreen(
-        navController: NavController,
-        backStackEntry: NavBackStackEntry,
-        navDrawerListState: LazyListState,
-        mainActivityViewModel: MainActivityViewModel,
-    ) {
-        com.nononsenseapps.feeder.ui.compose.library.LibraryScreen(
-            onOpenSaved = { FeedDestination.navigate(navController, feedId = ID_SAVED_ARTICLES, keepBackStack = true) },
-            onHighlights = { HighlightsDestination.navigate(navController) },
-            onDownloads = { DownloadsDestination.navigate(navController) },
-            onSettings = { SettingsDestination.navigate(navController) },
-            onSync = { SyncScreenDestination.navigate(navController, syncCode = "", secretKey = "") },
-        )
-    }
-}
-
 /** A folder of Books > Player (the top is Books' Player subtab). */
 data object MediaDestination : NavigationDestination(
     path = "player",

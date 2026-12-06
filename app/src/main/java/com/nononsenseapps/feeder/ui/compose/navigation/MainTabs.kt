@@ -29,7 +29,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DynamicFeed
@@ -38,7 +41,10 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -74,8 +80,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The bottom bar's tabs. Search is not a tab: every tab's top bar is a "Search everything" bar
- * that opens global search.
+ * The app's places: each can sit in the bottom bar or in the More sheet (Customize tab bar). There
+ * is no Library: Saved, Highlights, Downloads and Settings are tabs of their own.
  */
 enum class MainTab {
     /** Home shelves (redesign): the first tab */
@@ -83,31 +89,39 @@ enum class MainTab {
     FEEDS,
     YOUTUBE,
     PLAYLISTS,
-    LIBRARY,
 
-    /** Ebooks, Audiobooks and ZIM, as subtabs of one destination */
+    /** Ebooks, Audiobooks, ZIM and Player, as subtabs of one destination */
     BOOKS,
+    SAVED,
+    HIGHLIGHTS,
+    DOWNLOADS,
     HISTORY,
 
-    /** Search everything (and browse), as a tab */
+    /** Search everything (and browse), as a tab; from More it opens full screen */
     SEARCH,
+
+    /** Settings, as a tab; from More it opens full screen */
+    SETTINGS,
 }
 
 /** Bar tab names saved before Books existed: each of them is Books now. */
 private val OLD_BOOK_TABS = setOf("EBOOKS", "AUDIOBOOKS", "ZIM")
 
+/** Library (gone) was mostly Saved. */
+private const val OLD_LIBRARY_TAB = "LIBRARY"
+
 /**
  * Which tabs the bottom bar shows, in order (Customize tab bar). At most [MAX] tabs, at least one,
- * then always More: More opens a sheet with every tab left out, Customize and Settings.
+ * then always More: More opens a sheet with every tab left out, then Customize.
  */
 object BottomBarTabs {
     private const val PREFS = "main_tabs"
-    // v2: the redesign starts everyone on Home, Feeds, Library, Search once (Customize tab bar changes it)
+    // v2: the redesign starts everyone on Home, Feeds, Library, Search once (Library is Saved now)
     private const val KEY = "bar_tabs_v2"
 
     /** At most this many tabs in the bar, not counting More. */
     const val MAX = 4
-    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.LIBRARY, MainTab.SEARCH)
+    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.SAVED, MainTab.SEARCH)
 
     private val _tabs = MutableStateFlow<List<MainTab>?>(null)
 
@@ -136,7 +150,11 @@ object BottomBarTabs {
             normalize(
                 saved.split(',').mapNotNull { raw ->
                     val name = raw.trim()
-                    if (name in OLD_BOOK_TABS) MainTab.BOOKS else MainTab.entries.firstOrNull { it.name == name }
+                    when (name) {
+                        in OLD_BOOK_TABS -> MainTab.BOOKS
+                        OLD_LIBRARY_TAB -> MainTab.SAVED
+                        else -> MainTab.entries.firstOrNull { it.name == name }
+                    }
                 },
             )
         }
@@ -188,16 +206,18 @@ fun mainTabOf(
     return when (route) {
         HomeDestination.route -> MainTab.FEEDS
         FeedDestination.route ->
-            if (feedId == ID_SAVED_ARTICLES) MainTab.LIBRARY else MainTab.FEEDS
+            if (feedId == ID_SAVED_ARTICLES) MainTab.SAVED else MainTab.FEEDS
         DiscoverDestination.route -> MainTab.FEEDS
         PlaylistsDestination.route -> MainTab.PLAYLISTS
-        LibraryDestination.route, DownloadsDestination.route, HighlightsDestination.route -> MainTab.LIBRARY
+        DownloadsDestination.route -> MainTab.DOWNLOADS
+        HighlightsDestination.route -> MainTab.HIGHLIGHTS
         YouTubeDestination.route -> MainTab.YOUTUBE
         BooksDestination.route, MediaDestination.route -> MainTab.BOOKS
         HistoryDestination.route -> MainTab.HISTORY
         ShelvesDestination.route -> MainTab.HOME
         // Search is a full screen of its own unless it's a tab
         GlobalSearchDestination.route -> if (MainTab.SEARCH in bar) MainTab.SEARCH else null
+        SettingsDestination.route -> if (MainTab.SETTINGS in bar) MainTab.SETTINGS else null
         else -> null
     }
 }
@@ -207,7 +227,6 @@ fun NavBackStackEntry.wantsSharedMiniPlayer(): Boolean =
     when (destination.route) {
         HomeDestination.route,
         DiscoverDestination.route,
-        LibraryDestination.route,
         DownloadsDestination.route,
         HighlightsDestination.route,
         MediaDestination.route,
@@ -233,6 +252,7 @@ object FeedsViewPreference {
 }
 
 private val latestRoute = "feed?id=$ID_ALL_FEEDS&tag="
+private val savedRoute = "feed?id=$ID_SAVED_ARTICLES&tag="
 
 /**
  * Switches the Feeds tab between Latest, By feed and Discover. Home stays under the other two, so
@@ -262,7 +282,7 @@ fun NavController.showFeedsView(
 }
 
 /**
- * Opens [tab]. Playlists and Library keep where they were (scroll, open playlist);
+ * Opens [tab]. Playlists and Books keep where they were (scroll, open playlist);
  * the Feeds tab and tapping the current tab go back to that tab's first screen.
  */
 fun NavController.openTab(
@@ -280,7 +300,10 @@ fun NavController.openTab(
         when (tab) {
             MainTab.YOUTUBE -> YouTubeDestination.route
             MainTab.PLAYLISTS -> "playlists"
-            MainTab.LIBRARY -> LibraryDestination.route
+            MainTab.SAVED -> savedRoute
+            MainTab.HIGHLIGHTS -> HighlightsDestination.route
+            MainTab.DOWNLOADS -> DownloadsDestination.route
+            MainTab.SETTINGS -> SettingsDestination.route
             MainTab.BOOKS -> BooksDestination.ROOT
             MainTab.HISTORY -> HistoryDestination.route
             MainTab.FEEDS -> HomeDestination.route
@@ -386,9 +409,12 @@ internal fun MainTab.look(): Triple<ImageVector, ImageVector, Int> =
         MainTab.FEEDS -> Triple(Icons.Filled.DynamicFeed, Icons.Outlined.DynamicFeed, R.string.tab_feeds)
         MainTab.PLAYLISTS -> Triple(Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic, R.string.playlists)
         MainTab.YOUTUBE -> Triple(Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions, R.string.tab_youtube)
-        MainTab.LIBRARY -> Triple(Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, R.string.tab_library)
         MainTab.BOOKS -> Triple(Icons.Filled.AutoStories, Icons.Outlined.AutoStories, R.string.tab_books)
+        MainTab.SAVED -> Triple(Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, R.string.tab_saved)
+        MainTab.HIGHLIGHTS -> Triple(Icons.Filled.BorderColor, Icons.Outlined.BorderColor, R.string.highlights)
+        MainTab.DOWNLOADS -> Triple(Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, R.string.downloads)
         MainTab.HISTORY -> Triple(Icons.Filled.History, Icons.Outlined.History, R.string.tab_history)
+        MainTab.SETTINGS -> Triple(Icons.Filled.Settings, Icons.Outlined.Settings, R.string.action_settings)
     }
 
 /** What the tab screens need from the app shell, so they don't each take these as parameters. */

@@ -7731,7 +7731,7 @@ mark.sr-mark {
   color: inherit;
 }
 
-/* ---------- Main tabs: Feeds, Discover, Playlists, Library (as on Android) ---------- */
+/* ---------- Main tabs (as on Android) ---------- */
 .tab-kbd {
   margin-left: auto;
   font: 500 10px var(--font-ui);
@@ -11729,7 +11729,7 @@ mark.sr-mark {
 }
 .ab-top-gap { flex: 1; }
 
-/* ---- Library > Player (PlayerPage.tsx) ---- */
+/* ---- Books > Player (PlayerPage.tsx) ---- */
 .media-holder {
   display: none;
 }

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,7 +62,7 @@ import kotlin.math.roundToInt
 
 /**
  * The More sheet: slides up from the bottom bar (whose More reads Less meanwhile) and holds every
- * tab left out of the bar as a grid, then Customize and Settings. The bar stays visible and usable
+ * tab left out of the bar as a grid, then Customize. The bar stays visible and usable
  * under it; tapping outside, Back, or dragging the sheet down closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,7 +73,6 @@ fun BoxScope.MoreSheet(
     tabs: List<MainTab>,
     onOpen: (MainTab) -> Unit,
     onCustomize: () -> Unit,
-    onSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onDismiss)
@@ -138,12 +136,7 @@ fun BoxScope.MoreSheet(
                     OutlinedButton(onClick = onCustomize, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(FeederTokens.Space.sm))
-                        Text(stringResource(R.string.customize))
-                    }
-                    OutlinedButton(onClick = onSettings, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(FeederTokens.Space.sm))
-                        Text(stringResource(R.string.action_settings))
+                        Text(stringResource(R.string.customize_tab_bar))
                     }
                 }
             }

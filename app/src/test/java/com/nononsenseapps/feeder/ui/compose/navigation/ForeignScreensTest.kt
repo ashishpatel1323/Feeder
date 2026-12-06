@@ -7,12 +7,12 @@ class ForeignScreensTest {
     @Test
     fun homeThenAllBooksSplitsAtBooks() {
         assertEquals(1, foreignScreensStart(listOf(MainTab.HOME, MainTab.BOOKS)))
-        assertEquals(1, foreignScreensStart(listOf(MainTab.HOME, MainTab.LIBRARY, null)))
+        assertEquals(1, foreignScreensStart(listOf(MainTab.HOME, MainTab.SAVED, null)))
     }
 
     @Test
     fun oneTabsScreensStayTogether() {
-        assertEquals(-1, foreignScreensStart(listOf(MainTab.LIBRARY, MainTab.LIBRARY)))
+        assertEquals(-1, foreignScreensStart(listOf(MainTab.SAVED, MainTab.SAVED)))
         assertEquals(-1, foreignScreensStart(listOf(MainTab.HOME)))
         assertEquals(-1, foreignScreensStart(emptyList()))
     }

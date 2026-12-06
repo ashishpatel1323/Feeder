@@ -90,30 +90,34 @@ describe('YouTube tab (youtubeTab.ts)', () => {
 })
 
 describe('Sidebar tabs (Tabs.tsx)', () => {
-  it('shows every tab but Search, the bottom bar pick first', () => {
-    expect(sidebarTabs(['history', 'feeds', 'search']).map((t) => t.tab)).toEqual(['history', 'feeds', 'home', 'youtube', 'playlists', 'library', 'books'])
-    expect(sidebarTabs(['home', 'feeds', 'library', 'search']).some((t) => t.label === 'More')).toBe(false)
+  it('shows every tab but Search and Settings, the bottom bar pick first', () => {
+    expect(sidebarTabs(['history', 'feeds', 'search']).map((t) => t.tab)).toEqual(['history', 'feeds', 'home', 'youtube', 'playlists', 'books', 'saved', 'highlights', 'downloads'])
+    expect(sidebarTabs(['home', 'feeds', 'saved', 'settings']).some((t) => t.label === 'More' || t.tab === 'settings')).toBe(false)
   })
 })
 
 describe('Bottom bar tabs (Tabs.tsx)', () => {
   it('forces no tab, drops unknown names and caps at four (More comes after them)', () => {
     expect(normalizeBarTabs(['youtube', 'nope'])).toEqual(['youtube'])
-    expect(normalizeBarTabs(['nope'])).toEqual(['home', 'feeds', 'library', 'search'])
-    expect(normalizeBarTabs(['feeds', 'youtube', 'playlists', 'library', 'books', 'history'])).toEqual(['feeds', 'youtube', 'playlists', 'library'])
+    expect(normalizeBarTabs(['nope'])).toEqual(['home', 'feeds', 'saved', 'search'])
+    expect(normalizeBarTabs(['feeds', 'youtube', 'playlists', 'saved', 'books', 'history'])).toEqual(['feeds', 'youtube', 'playlists', 'saved'])
   })
   it('shows the picked tabs, and More holds the rest in the usual order', () => {
     expect(shownBarTabs(['home', 'books']).map((t) => t.label)).toEqual(['Home', 'Books'])
-    expect(moreTabs(['home', 'feeds', 'library', 'search']).map((t) => t.tab)).toEqual(['youtube', 'playlists', 'books', 'history'])
+    expect(moreTabs(['home', 'feeds', 'saved', 'search']).map((t) => t.tab)).toEqual(['youtube', 'playlists', 'books', 'highlights', 'downloads', 'history', 'settings'])
   })
   it('adding to a full bar moves its last tab to More; the last tab cannot be removed', () => {
-    expect(addBarTab(['home', 'feeds', 'library', 'search'], 'books')).toEqual(['home', 'feeds', 'library', 'books'])
+    expect(addBarTab(['home', 'feeds', 'saved', 'search'], 'books')).toEqual(['home', 'feeds', 'saved', 'books'])
     expect(addBarTab(['home'], 'books')).toEqual(['home', 'books'])
     expect(removeBarTab(['home', 'feeds'], 'feeds')).toEqual(['home'])
     expect(removeBarTab(['home'], 'home')).toEqual(['home'])
   })
   it('turns old Audiobooks and ZIM tabs into one Books tab in the first one’s place', () => {
-    expect(normalizeBarTabs(['feeds', 'zim', 'playlists', 'audiobooks', 'library'])).toEqual(['feeds', 'books', 'playlists', 'library'])
+    expect(normalizeBarTabs(['feeds', 'zim', 'playlists', 'audiobooks', 'history'])).toEqual(['feeds', 'books', 'playlists', 'history'])
+  })
+  it('turns the old Library tab into Saved', () => {
+    expect(normalizeBarTabs(['home', 'feeds', 'library', 'search'])).toEqual(['home', 'feeds', 'saved', 'search'])
+    expect(normalizeBarTabs(['library', 'saved'])).toEqual(['saved'])
   })
   it('maps Discover to Feeds and Books subtabs to Books', () => {
     expect(shownTab('discover')).toBe('feeds')
