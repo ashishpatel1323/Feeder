@@ -141,6 +141,11 @@ const PATHS = {
   public: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93m6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39Z',
   gridView: 'M3 3v8h8V3H3m6 6H5V5h4v4m-6 4v8h8v-8H3m6 6H5v-4h4v4m4-16v8h8V3h-8m6 6h-4V5h4v4m-6 4v8h8v-8h-8m6 6h-4v-4h4v4Z',
   viewAgenda: 'M20 13H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h17a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1m0-10H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h17a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1Z',
+  // List layouts (View chip): dense lines, an inline card, list beside reader, magazine
+  viewList: 'M9 5v4h12V5H9m0 14h12v-4H9v4m0-5h12v-4H9v4M4 9h4V5H4v4m0 10h4v-4H4v4m0-5h4v-4H4v4Z',
+  viewDay: 'M3 3h18v2H3V3m0 4h18v10H3V7m2 2v6h14V9H5m-2 10h18v2H3v-2Z',
+  viewColumn: 'M3 4h18v16H3V4m2 2v12h5V6H5m7 0v12h7V6h-7Z',
+  viewMagazine: 'M3 5h8v6H3V5m2 2v2h4V7H5m8-2h8v2h-8V5m0 4h8v2h-8V9M3 13h8v6H3v-6m2 2v2h4v-2H5m8-2h8v2h-8v-2m0 4h8v2h-8v-2Z',
 } as const
 
 export type IconName = keyof typeof PATHS

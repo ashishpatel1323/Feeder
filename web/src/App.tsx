@@ -13,7 +13,8 @@ import { fetchOgImages } from './lib/extras'
 import { readAloud } from './lib/readaloud'
 import { cleanupOffline, isOnline, setForcedOffline } from './lib/offline'
 import { Sidebar } from './components/Sidebar'
-import { ArticleList } from './components/ArticleList'
+import { ArticleList, useWindowWidth } from './components/ArticleList'
+import { effectiveLayout, unreadOlderThan } from './lib/listLayout'
 import { Reader } from './components/Reader'
 import { FlipMode } from './components/FlipMode'
 import { DownloadsPage } from './components/Downloads'
@@ -197,6 +198,7 @@ function selectionTitle(s: Selection, feeds: Map<string, Feed>): string {
 
 export default function App() {
   const settings = useSettings()
+  const winWidth = useWindowWidth()
   const feedList = useLiveQuery(() => db.feeds.toArray(), []) ?? []
   // One copy of each article across re-reads: the list is read again on every change (itemreuse.ts)
   const [reuseItems] = useState(createItemReuser)
@@ -1056,6 +1058,17 @@ export default function App() {
     const ids = groups.flatMap((g) => g.items).filter((i) => !i.read).map((i) => i.id)
     if (!ids.length) return
     await db.items.bulkUpdate(ids.map((key) => ({ key, changes: { read: 1, readTime: Date.now(), readSynced: 0 } })))
+    syncNow().catch(() => undefined)
+    toast(`Marked ${ids.length} as read`)
+  }
+
+  /** Mark all as read ▾ and the row menu's Mark older as read: unread items published before `cutoff`. */
+  const markOlderThan = async (cutoff: number) => {
+    const ids = unreadOlderThan(groups.flatMap((g) => g.items), cutoff)
+    if (!ids.length) return toast('Nothing older to mark as read')
+    const now = Date.now()
+    await db.items.bulkUpdate(ids.map((key) => ({ key, changes: { read: 1, readTime: now, readSynced: 0 } })))
+    syncNow().catch(() => undefined)
     toast(`Marked ${ids.length} as read`)
   }
 
@@ -1513,6 +1526,9 @@ export default function App() {
   const savedCount = items.filter((i) => i.saved).length
   // Every subscription video, for the video page's related videos (only worked out while it's open)
   const ytAll = useYouTubeData(watch ? feedList : NO_FEEDS, watch ? items : NO_ITEMS, NO_GROUPS)
+  // List, Expanded, Card and Magazine give the list the whole width; the reader then takes its place
+  const listLayout = effectiveLayout(settings.layout, winWidth)
+  const fullList = listLayout !== 'column'
   const syncLabel = syncState
     ? syncState.lastError
       ? 'Sync problem, see Settings'
@@ -1522,7 +1538,7 @@ export default function App() {
     : 'Not syncing'
 
   return (
-    <div className={`app pane-${pane}${drawer ? ' drawer-open' : ''}${navCollapsed ? ' nav-collapsed' : ''}${managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null ? ' page-feeds' : ''}${queue.kind || (audiobook.bookId && audiobookPage !== audiobook.bookId && playerPage !== `p:${audiobook.bookId}`) ? ' has-queue' : ''}${watch && !watchOpen ? ' has-ytmini' : ''}${watch && watchOpen ? ' watching' : ''}`}>
+    <div className={`app pane-${pane}${fullList && !anyPage && !searchView ? ` lay-full lay-${listLayout}` : ''}${currentTab === 'feeds' && !navCollapsed ? ' panel-on' : ''}${drawer ? ' drawer-open' : ''}${navCollapsed ? ' nav-collapsed' : ''}${managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null ? ' page-feeds' : ''}${queue.kind || (audiobook.bookId && audiobookPage !== audiobook.bookId && playerPage !== `p:${audiobook.bookId}`) ? ' has-queue' : ''}${watch && !watchOpen ? ' has-ytmini' : ''}${watch && watchOpen ? ' watching' : ''}`}>
       <div className="drawer-scrim" onClick={() => setDrawer(false)} />
       <Sidebar
         feeds={feedList}
@@ -1557,6 +1573,16 @@ export default function App() {
         syncLabel={syncLabel}
         collapsed={navCollapsed}
         onToggleCollapsed={toggleNav}
+        panelShown={currentTab === 'feeds' && !navCollapsed}
+        savedCount={savedCount}
+        savedActive={selection.kind === 'saved' && !anyPage && !searchView}
+        onSaved={() => {
+          setDrawer(false)
+          setSearchView(null)
+          leavePages()
+          selectList({ kind: 'saved' })
+        }}
+        syncProblem={!!syncState?.lastError}
       />
       {searchView && !anyPage ? (
         <SearchView
@@ -1744,6 +1770,12 @@ export default function App() {
         onAddLink={selection.kind === 'saved' ? addLink : undefined}
         onSearch={() => setPaletteOpen(true)}
         feedsSwitch={feedsLatest ? <FeedsSwitch view="latest" onChange={showFeedsView} /> : null}
+        onMarkOlderThan={markOlderThan}
+        onListen={(item) => {
+          openFromList(item)
+          setAutoplay(true)
+        }}
+        toast={toast}
         />
       )}
       {managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || libraryPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null || flip ? null : openItem ? (

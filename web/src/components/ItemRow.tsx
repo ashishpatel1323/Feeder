@@ -19,7 +19,8 @@ import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { openAddToPlaylist } from './AddToPlaylist'
 import { Icon, type IconName } from './Icon'
-import { MoreMenu, type MoreMenuEntry } from './MoreMenu'
+import { MenuList, MoreMenu, type MoreMenuEntry } from './MoreMenu'
+import type { ListLayout } from '../lib/listLayout'
 
 /** Everything a row needs to know besides the item itself (feed kinds, play positions, lengths), kept live. */
 export function usePlaylistContext(feeds: Map<string, Feed>, rate: number): PlaylistContext {
@@ -136,6 +137,22 @@ interface RowProps {
   onContextMenu?: (e: MouseEvent) => void
   rowProps?: React.HTMLAttributes<HTMLDivElement>
   /**
+   * How the row is drawn (the View chip): column (default) is the thumbnail row; list is one dense
+   * line; expanded an inline card; card a grid card; magazine a picture beside title and snippet.
+   */
+  layout?: ListLayout
+  /** Articles: open and read aloud (the menu's Listen and Expanded's Listen button). */
+  onListen?: () => void
+  /** The menu's Mark older as read: everything in the list published before this item. */
+  onMarkOlderRead?: () => void
+  /** For Copy link and Share's fallback. */
+  toast?: Toast
+  /**
+   * Right-click opens the item menu at the pointer (the same entries as ⋯), unless onContextMenu
+   * calls preventDefault (the list does for a multi-selection, which has its own menu).
+   */
+  contextMenu?: boolean
+  /**
    * Touch swipe as on Android: toward the end saves or unsaves, toward the start marks read or
    * unread. false = off for now (a drag, a selection) while keeping the same DOM, so a native drag
    * that turns it off is not cut short; undefined = no swipe on this list.
@@ -179,7 +196,7 @@ function useRowSwipe(enabled: boolean, onRead: () => void, onSave: () => void) {
   }
   const handlers: React.HTMLAttributes<HTMLDivElement> = {
     onPointerDown: (e) => {
-      if (start.current || e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.ir-trail, .ir-acts')) return
+      if (start.current || e.pointerType !== 'touch' || (e.target as HTMLElement).closest('.ir-trail, .ir-acts, .irx-acts, .ir-save')) return
       setRtl(getComputedStyle(e.currentTarget).direction === 'rtl')
       start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth, on: false }
     },
@@ -224,91 +241,304 @@ export function ItemRow(p: RowProps) {
   const feedTitle = feedDisplayTitle(p.feed)
   const playingHere = queue.ids[queue.index] === item.id && queue.status === 'playing'
   const stop = (e: MouseEvent) => e.stopPropagation()
+  const openNow = () => p.onOpen({ stopPropagation() {}, preventDefault() {} } as MouseEvent)
   const primary = () => {
     if (p.onPrimary) return p.onPrimary()
     if (facts.kind === 'podcast') playOrToggle(item, feedTitle)
-    else p.onOpen({ stopPropagation() {}, preventDefault() {} } as MouseEvent)
+    else openNow()
   }
   const primaryLabel = p.primaryLabel ?? (facts.kind === 'podcast' && playingHere ? 'Pause' : facts.primaryLabel)
   const primaryIcon: IconName = p.primaryIcon ?? (primaryLabel === 'Pause' ? 'pause' : facts.kind === 'article' ? 'article' : 'play')
   const trail = useRef<HTMLSpanElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [ctxAt, setCtxAt] = useState<{ x: number; y: number } | null>(null)
   const setRead = (read: boolean) => (p.onSetRead ? p.onSetRead(read) : void setItemRead(item, read))
   const { dx, toSave, handlers } = useRowSwipe(!!p.swipe, () => setRead(!item.read), () => void toggleSaved(item))
-  const row = (
-    <div
-      {...p.rowProps}
-      className={`row ir${item.read ? ' read' : ''}${p.selected ? ' selected' : ''}${p.picked ? ' picked' : ''}${playingHere ? ' playing' : ''}${dx ? ' swiping' : ''}${p.className ? ` ${p.className}` : ''}`}
-      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
-      onClick={p.onOpen}
-      onContextMenu={p.onContextMenu}
+  const layout = p.layout
+  const media = facts.kind !== 'article'
+  const share = async () => {
+    if (!item.link) return
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: item.title, url: item.link })
+      } catch {
+        // cancelled
+      }
+    } else {
+      await navigator.clipboard.writeText(item.link)
+      p.toast?.('Link copied')
+    }
+  }
+  // One menu for ⋯ and right-click
+  const entries: MoreMenuEntry[] = [
+    { icon: facts.kind === 'article' ? 'article' : 'open', label: 'Open', onClick: openNow },
+    media
+      ? { icon: primaryIcon, label: primaryLabel, onClick: primary }
+      : { icon: 'headphones', label: 'Listen', onClick: () => p.onListen?.(), hidden: !p.onListen },
+    { icon: item.saved ? 'bookmarkFilled' : 'bookmark', label: item.saved ? 'Unsave' : 'Save', onClick: () => void toggleSaved(item) },
+    { icon: item.read ? 'unread' : 'read', label: facts.readLabel, onClick: () => setRead(!item.read) },
+    { icon: 'doneAll', label: 'Mark older as read', onClick: () => p.onMarkOlderRead?.(), hidden: !p.onMarkOlderRead },
+    {
+      icon: 'playlistAdd',
+      label: p.inPlaylist ? 'In playlist: add to another…' : 'Add to playlist…',
+      onClick: () => {
+        const at = trail.current ?? rootRef.current
+        if (at) openAddToPlaylist([item.id], item.title, at)
+      },
+    },
+    ...(p.moreEntries ?? []),
+    'separator',
+    { icon: 'public', label: 'Open original page', onClick: () => item.link && window.open(item.link, '_blank', 'noopener'), hidden: !item.link },
+    {
+      icon: 'copy',
+      label: 'Copy link',
+      onClick: () => item.link && void navigator.clipboard.writeText(item.link).then(() => p.toast?.('Link copied')),
+      hidden: !item.link,
+    },
+    { icon: 'share', label: 'Share…', onClick: () => void share(), hidden: !item.link },
+    'separator',
+    { icon: 'delete', label: 'Delete', onClick: p.onDelete, danger: true },
+  ]
+  const menuLabel = item.title ? `More for ${item.title}` : 'More'
+  const moreBtn = <MoreMenu label={menuLabel} icon={layout && layout !== 'column' ? 'moreHoriz' : 'moreVert'} entries={entries} />
+  const onContextMenu = (e: MouseEvent) => {
+    p.onContextMenu?.(e)
+    if (!p.contextMenu || e.defaultPrevented) return
+    e.preventDefault()
+    setCtxAt({ x: e.clientX, y: e.clientY })
+  }
+  const playBtn = media ? (
+    <button type="button" className="ir-play" title={primaryLabel} aria-label={`${primaryLabel}: ${item.title}`} onClick={(e) => (stop(e), primary())}>
+      <Icon name={primaryIcon} size={layout === 'list' ? 18 : 22} />
+    </button>
+  ) : null
+  const saveBtn = (
+    <button
+      type="button"
+      className={`ir-save${item.saved ? ' on' : ''}`}
+      aria-pressed={!!item.saved}
+      aria-label={item.saved ? `Unsave ${item.title}` : `Save ${item.title}`}
+      title={item.saved ? 'Unsave (S)' : 'Save (S)'}
+      onClick={(e) => (stop(e), void toggleSaved(item))}
     >
-      <div className="ir-top">
-      {p.leading}
-      <button type="button" className="ir-thumb-btn" tabIndex={-1} onClick={(e) => (stop(e), p.onOpen(e))} aria-label={`Open ${item.title}`}>
-        <ItemThumb item={item} facts={facts} overlay={p.thumbOverlay} />
-      </button>
-      <div className="ir-main row-main">
-        <button type="button" className="row-title ir-title" onClick={(e) => (stop(e), p.onOpen(e))}>
-          {p.titleNode ?? (item.title || '(no title)')}
+      <Icon name={item.saved ? 'bookmarkFilled' : 'bookmark'} size={18} />
+    </button>
+  )
+  const feedEl = isShared(item) ? (
+    <span className="row-feed shared" title="Added by sharing a link">
+      {siteOf(item.link) || 'Shared link'}
+    </span>
+  ) : p.onOpenFeed ? (
+    <button type="button" className="row-feed" title="Open this feed's page: stats and settings" onClick={(e) => (stop(e), p.onOpenFeed!(item.feedUrl))}>
+      {feedTitle}
+    </button>
+  ) : (
+    <span className="row-feed">{feedTitle}</span>
+  )
+  const offlineEl =
+    item.offlineAt || item.offlineVideo ? (
+      <span className="row-offline" title={item.offlineVideo ? 'Saved for offline watching' : 'Saved for offline reading'}>
+        <Icon name="download" size={14} /> Offline
+      </span>
+    ) : null
+  const titleText = p.titleNode ?? (item.title || '(no title)')
+  const snippetText = p.snippet ?? (item.snippet || null)
+  const lines = p.snippetLines ?? 2
+  const thumbBtn = (className = 'ir-thumb-btn') => (
+    <button type="button" className={className} tabIndex={-1} onClick={(e) => (stop(e), p.onOpen(e))} aria-label={`Open ${item.title}`}>
+      <ItemThumb item={item} facts={facts} overlay={p.thumbOverlay} />
+    </button>
+  )
+  const extrasEl = p.extras ? (
+    <div className="ir-acts" onClick={stop} onPointerDown={stop}>
+      {p.extras}
+    </div>
+  ) : null
+
+  let body: ReactNode
+  if (layout === 'list') {
+    body = (
+      <div className="irl">
+        {p.leading}
+        <span className={`ir-dot${item.read ? '' : ' on'}`} aria-hidden="true" />
+        {saveBtn}
+        <span className="irl-feed">{feedEl}</span>
+        {media ? <TypeBadge kind={facts.kind} label={facts.kindLabel} /> : null}
+        <button type="button" className="row-title ir-title irl-line" onClick={(e) => (stop(e), p.onOpen(e))}>
+          <span className="irl-title">{titleText}</span>
+          {snippetText ? <span className="irl-snip">{snippetText}</span> : null}
+          {/* Phones have no room for the feed column: the feed goes under the title */}
+          <span className="irl-feed2">{isShared(item) ? siteOf(item.link) || 'Shared link' : feedTitle}</span>
+        </button>
+        {facts.percentText ? <span className="row-percent irl-pct">{facts.percentText}</span> : null}
+        <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
+          {playBtn}
+          <span className="irl-time" title={new Date(item.sortTime).toLocaleString()}>
+            {relativeTime(item.sortTime)}
+          </span>
+          {moreBtn}
+        </span>
+      </div>
+    )
+  } else if (layout === 'expanded') {
+    body = (
+      <div className="irx">
+        <button type="button" className="row-title ir-title irx-title" onClick={(e) => (stop(e), p.onOpen(e))}>
+          {titleText}
         </button>
         <div className="row-meta">
           <TypeBadge kind={facts.kind} label={facts.kindLabel} />
           {facts.percentText ? <span className="row-percent">{facts.percentText}</span> : null}
-          {isShared(item) ? (
-            <span className="row-feed shared" title="Added by sharing a link">
-              {siteOf(item.link) || 'Shared link'}
-            </span>
-          ) : p.onOpenFeed ? (
-            <button type="button" className="row-feed" title="Open this feed's page: stats and settings" onClick={(e) => (stop(e), p.onOpenFeed!(item.feedUrl))}>
-              {feedTitle}
-            </button>
-          ) : (
-            <span className="row-feed">{feedTitle}</span>
-          )}
+          {feedEl}
+          {item.author ? <span className="irx-author">{item.author}</span> : null}
           <span>{relativeTime(item.sortTime)}</span>
           {facts.lengthText ? <span>{facts.lengthText}</span> : null}
-          {item.offlineAt || item.offlineVideo ? (
-            <span className="row-offline" title={item.offlineVideo ? 'Saved for offline watching' : 'Saved for offline reading'}>
-              <Icon name="download" size={14} /> Offline
-            </span>
-          ) : null}
+          {offlineEl}
           {p.metaExtra}
         </div>
-        {p.snippet ? (
-          <div className="row-snippet" style={{ WebkitLineClamp: p.snippetLines ?? 2 }}>
-            {p.snippet}
-          </div>
-        ) : p.snippetLines && item.snippet ? (
-          <div className="row-snippet" style={{ WebkitLineClamp: p.snippetLines }}>
-            {item.snippet}
-          </div>
-        ) : null}
-      </div>
-      {/* Material 3 list row: at most one action (Play/Pause for episodes and videos), the rest in ⋮ */}
-      <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
-        {facts.kind !== 'article' ? (
-          <button type="button" className="ir-play" title={primaryLabel} aria-label={`${primaryLabel}: ${item.title}`} onClick={primary}>
-            <Icon name={primaryIcon} size={22} />
+        {item.imageUrl ? (
+          <button type="button" className="irx-hero" tabIndex={-1} aria-label={media ? `${primaryLabel}: ${item.title}` : `Open ${item.title}`} onClick={(e) => (stop(e), media ? primary() : p.onOpen(e))}>
+            <ItemThumb item={item} facts={facts} overlay={media ? <span className="irx-play"><Icon name={primaryIcon} size={30} /></span> : p.thumbOverlay} />
           </button>
         ) : null}
-        <MoreMenu
-          label={item.title ? `More for ${item.title}` : 'More'}
-          entries={[
-            { icon: item.saved ? 'bookmarkFilled' : 'bookmark', label: item.saved ? 'Saved' : 'Save', checked: !!item.saved, onClick: () => void toggleSaved(item) },
-            { icon: 'playlistAdd', label: p.inPlaylist ? 'In playlist: add to another' : 'Add to playlist', onClick: () => trail.current && openAddToPlaylist([item.id], item.title, trail.current) },
-            { icon: item.read ? 'unread' : 'read', label: facts.readLabel, onClick: () => setRead(!item.read) },
-            ...(p.moreEntries ?? []),
-            'separator',
-            { icon: 'delete', label: 'Delete', onClick: p.onDelete, danger: true },
-          ]}
-        />
-      </span>
-      </div>
-        {p.extras ? (
-          <div className="ir-acts" onClick={stop} onPointerDown={stop}>
-            {p.extras}
+        {snippetText ? (
+          <div className="irx-text" style={{ WebkitLineClamp: Math.max(lines, 4) }}>
+            {snippetText}
           </div>
         ) : null}
+        <div className="irx-acts" onClick={stop} onPointerDown={stop}>
+          {media ? (
+            <button type="button" className="mf-btn tonal" onClick={primary}>
+              <Icon name={primaryIcon} size={18} />
+              {primaryLabel}
+            </button>
+          ) : p.onListen ? (
+            <button type="button" className="mf-btn tonal" onClick={p.onListen} title="Listen (R)">
+              <Icon name="headphones" size={18} />
+              Listen
+            </button>
+          ) : null}
+          <button type="button" className="mf-btn ghost" onClick={openNow}>
+            <Icon name="article" size={18} />
+            Open
+          </button>
+          <span className="mf-sp" />
+          {saveBtn}
+          {moreBtn}
+        </div>
+        {extrasEl}
+      </div>
+    )
+  } else if (layout === 'card') {
+    body = (
+      <div className="irc">
+        {thumbBtn('irc-img')}
+        <div className="irc-body">
+          <button type="button" className="row-title ir-title irc-title" onClick={(e) => (stop(e), p.onOpen(e))}>
+            {titleText}
+          </button>
+          {snippetText ? <div className="row-snippet irc-snip">{snippetText}</div> : null}
+          <div className="irc-foot">
+            <span className="row-meta">
+              {media ? <TypeBadge kind={facts.kind} label={facts.kindLabel} /> : null}
+              {feedEl}
+              <span>{relativeTime(item.sortTime)}</span>
+            </span>
+            <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
+              {playBtn}
+              {moreBtn}
+            </span>
+          </div>
+        </div>
+      </div>
+    )
+  } else if (layout === 'magazine') {
+    body = (
+      <div className="irm">
+        {p.leading}
+        {thumbBtn('irm-img')}
+        <div className="irm-body">
+          <button type="button" className="row-title ir-title irm-title" onClick={(e) => (stop(e), p.onOpen(e))}>
+            {titleText}
+          </button>
+          <div className="row-meta">
+            <TypeBadge kind={facts.kind} label={facts.kindLabel} />
+            {facts.percentText ? <span className="row-percent">{facts.percentText}</span> : null}
+            {feedEl}
+            {item.author ? <span className="irx-author">{item.author}</span> : null}
+            {offlineEl}
+          </div>
+          {snippetText ? <div className="row-snippet irm-snip">{snippetText}</div> : null}
+          <div className="irm-foot">
+            <span className="row-meta">
+              <span>{relativeTime(item.sortTime)}</span>
+              {facts.lengthText ? <span>{facts.lengthText}</span> : null}
+              {p.metaExtra}
+            </span>
+            <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
+              {playBtn}
+              {moreBtn}
+            </span>
+          </div>
+        </div>
+      </div>
+    )
+  } else {
+    // Column (and every list that doesn't pick a layout): thumbnail, two-line title, meta
+    body = (
+      <>
+        <div className="ir-top">
+          {p.leading}
+          {thumbBtn()}
+          <div className="ir-main row-main">
+            <button type="button" className="row-title ir-title" onClick={(e) => (stop(e), p.onOpen(e))}>
+              {titleText}
+            </button>
+            <div className="row-meta">
+              <TypeBadge kind={facts.kind} label={facts.kindLabel} />
+              {facts.percentText ? <span className="row-percent">{facts.percentText}</span> : null}
+              {feedEl}
+              <span>{relativeTime(item.sortTime)}</span>
+              {facts.lengthText ? <span>{facts.lengthText}</span> : null}
+              {offlineEl}
+              {p.metaExtra}
+            </div>
+            {layout === 'column' ? null : p.snippet ? (
+              <div className="row-snippet" style={{ WebkitLineClamp: lines }}>
+                {p.snippet}
+              </div>
+            ) : p.snippetLines && item.snippet ? (
+              <div className="row-snippet" style={{ WebkitLineClamp: p.snippetLines }}>
+                {item.snippet}
+              </div>
+            ) : null}
+          </div>
+          {/* Material 3 list row: at most one action (Play/Pause for episodes and videos), the rest in ⋮ */}
+          <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
+            {playBtn}
+            {moreBtn}
+          </span>
+        </div>
+        {extrasEl}
+      </>
+    )
+  }
+
+  const row = (
+    <div
+      {...p.rowProps}
+      ref={rootRef}
+      className={`row ir${layout ? ` lay-${layout}` : ''}${item.read ? ' read' : ''}${p.selected ? ' selected' : ''}${p.picked ? ' picked' : ''}${playingHere ? ' playing' : ''}${dx ? ' swiping' : ''}${p.className ? ` ${p.className}` : ''}`}
+      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+      onClick={p.onOpen}
+      onContextMenu={onContextMenu}
+    >
+      {body}
+      {ctxAt ? (
+        <span className="ir-ctx" onClick={stop} onPointerDown={stop} onContextMenu={stop}>
+          <MenuList label={menuLabel} entries={entries} at={ctxAt} onClose={() => setCtxAt(null)} />
+        </span>
+      ) : null}
     </div>
   )
   if (p.swipe === undefined) return row

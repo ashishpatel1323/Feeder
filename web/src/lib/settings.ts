@@ -1,6 +1,7 @@
 import type { HomeGroup, HomeLayout, HomeSize, HomeSort } from './home'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, setKv } from './db'
+import { isListLayout, type ListLayout } from './listLayout'
 
 export type Grouping = 'none' | 'date' | 'feed' | 'tag' | 'length' | 'site'
 export type Sorting = 'newest' | 'oldest' | 'shortest' | 'longest'
@@ -11,6 +12,8 @@ export interface Settings {
   grouping: Grouping
   sorting: Sorting
   show: ShowFilter
+  /** How the item list draws its rows (View chip, keys 1 to 5), everywhere the shared list is used. */
+  layout: ListLayout
   /** Today chip: only items from today. */
   today: boolean
   collapsedGroups: string[]
@@ -64,6 +67,8 @@ export const DEFAULT_SETTINGS: Settings = {
   grouping: 'none',
   sorting: 'newest',
   show: 'unread',
+  // The classic thumbnail list with the reader beside it, as before layouts existed
+  layout: 'column',
   today: false,
   collapsedGroups: [],
   snippetLines: 2,
@@ -116,6 +121,7 @@ export function normalizeSettings(stored: Record<string, unknown> | undefined): 
   }
   if (!SHOWS.includes(s.show)) s.show = DEFAULT_SETTINGS.show
   if (!GROUPINGS.includes(s.grouping)) s.grouping = 'date'
+  if (!isListLayout(s.layout)) s.layout = DEFAULT_SETTINGS.layout
   s.today = Boolean(s.today)
   return s
 }
