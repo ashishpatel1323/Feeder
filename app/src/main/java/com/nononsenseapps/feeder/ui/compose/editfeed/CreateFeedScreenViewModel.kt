@@ -48,7 +48,7 @@ class CreateFeedScreenViewModel(
     override var articleOpener: String by mutableSavedStateOf(state, "")
     override var alternateId: Boolean by mutableSavedStateOf(state, false)
     override var summarizeOnOpen: Boolean by mutableSavedStateOf(state, false)
-    override var fetchOgImages: Boolean by mutableSavedStateOf(state, false)
+    override var fetchOgImages: Boolean by mutableSavedStateOf(state, true)
 
     // Invalid rules deliberately do not block saving - a regex is invalid while being
     // typed, and the engine ignores invalid lines anyway.
