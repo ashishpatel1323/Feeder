@@ -284,7 +284,7 @@
   <string name="remove">Remove</string>
   <string name="remove_device">Remove device</string>
   <string name="remove_device_question">Are you sure you want to delete device %1$s?</string>
-  <string name="press_scan_sync">On your device, navigate to device sync, and press scan sync code.</string>
+  <string name="press_scan_sync">In Feeder on the other device, open Sync and tap Scan QR code.</string>
   <string name="or_open_device_sync_link">Alternatively, open the link on your device.</string>
   <string name="treat_like_password">Treat this like a password. Anyone can read your synced data if they have the link.</string>
   <string name="qr_code">QR Code</string>
@@ -297,6 +297,10 @@
   <string name="sync_code">Sync code</string>
   <string name="secret_key">Secret key</string>
   <string name="join_sync_chain">Join sync chain</string>
+  <string name="scan_qr_code">Scan QR code</string>
+  <string name="scan_qr_code_hint">On the other device, open Sync and show the add-device QR code. In Feeder on the web or Mac: Settings, Sync, Add another device.</string>
+  <string name="or_enter_sync_code">Or paste the add-device link, or type the code and key</string>
+  <string name="not_a_sync_qr_code">That QR code is not a Feeder add-device link</string>
   <string name="disabled">Disabled</string>
   <string name="only_from_end">Only from end</string>
   <string name="from_anywhere">From anywhere</string>

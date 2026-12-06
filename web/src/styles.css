@@ -14133,6 +14133,14 @@ span.pl-brief-title {
   }
 }
 
+/* Add-device QR: always black on white so phones can read it in dark themes too. */
+.sync-qr {
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  max-width: 100%;
+  height: auto;
+}
+
 /* List header ↻ turns while a refresh runs */
 .icon-btn.is-refreshing svg {
   animation: player-spin 1s linear infinite;

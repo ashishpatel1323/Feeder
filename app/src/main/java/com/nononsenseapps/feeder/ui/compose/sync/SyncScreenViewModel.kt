@@ -73,6 +73,10 @@ class SyncScreenViewModel(
 
         state["syncCode"] = code
         syncCode.update { code }
+        // A whole add-device link pasted into the code field carries the key too.
+        if (possibleUrlCode.length == 64 && "key=" in value) {
+            setSecretKey(value)
+        }
     }
 
     fun setSecretKey(value: String) {
