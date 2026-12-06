@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { DATA_DIR, DB_PATH, ensureDirs } from './config.js'
 import { openDb } from './db.js'
+import { startMemoryGuard } from './crashes.js'
 import { startBackground } from './indexer.js'
 import { buildServer, statusOf } from './server.js'
 
@@ -113,3 +114,4 @@ server.listen(port, host, () => {
   console.error(`[feeder-mcp] HTTP on http://${host}:${port}/mcp (token in ${process.env.FEEDER_MCP_TOKEN ? 'FEEDER_MCP_TOKEN' : join(DATA_DIR, 'http-token')})`)
 })
 if (process.env.FEEDER_MCP_NO_BACKGROUND !== '1') startBackground(db)
+startMemoryGuard(process.env.FEEDER_MCP_VIA || 'HTTP server')

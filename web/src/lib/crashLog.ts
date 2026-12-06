@@ -94,6 +94,38 @@ export function crashShareText(e: CrashEntry): string {
   return `Feeder (web) crash log: ${crashKindLabel(e.kind)}, ${new Date(e.at).toLocaleString()}\n${e.title}\n\n${e.text}`
 }
 
+/**
+ * Mac app: crashes of the AI agents (MCP) server, which runs as its own process (also when Claude
+ * Desktop starts it), come from the app's local server and are added once each. The browser
+ * version has no such server; the request just fails.
+ */
+const MCP_SEEN = 'feeder.crashLog.mcpSeen'
+
+export async function importAgentServerCrashes(): Promise<number> {
+  let list: { at: number; title: string; text: string }[]
+  try {
+    const res = await fetch('/api/mcp/crashes', { headers: { 'x-feeder-app': '1' } })
+    if (!res.ok) return 0
+    list = (await res.json()) as typeof list
+  } catch {
+    return 0
+  }
+  if (!Array.isArray(list)) return 0
+  const seen = Number(localStorage.getItem(MCP_SEEN)) || 0
+  const fresh = list.filter((c) => typeof c.at === 'number' && c.at > seen)
+  if (!fresh.length) return 0
+  const entries: CrashEntry[] = fresh.map((c) => ({
+    id: `${c.at}-mcp`,
+    at: c.at,
+    kind: 'promise',
+    title: String(c.title).slice(0, 300),
+    text: `The AI agents (MCP) server stopped. It runs on its own, so the app kept working.\n\n${String(c.text)}`.slice(0, MAX_TEXT),
+  }))
+  save([...entries, ...crashEntries()].sort((a, b) => b.at - a.at))
+  localStorage.setItem(MCP_SEEN, String(Math.max(...fresh.map((c) => c.at))))
+  return fresh.length
+}
+
 let installed = false
 
 /** Call once at start. */
@@ -107,4 +139,7 @@ export function installCrashLog() {
     if (r instanceof DOMException && (r.name === 'AbortError' || r.name === 'NotAllowedError')) return
     recordCrash('promise', r)
   })
+  const mcp = () => void importAgentServerCrashes()
+  setTimeout(mcp, 5_000)
+  setInterval(mcp, 10 * 60_000)
 }

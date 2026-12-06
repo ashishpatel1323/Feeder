@@ -124,10 +124,46 @@ const SYNC_EVERY = 5 * 60_000
 const FEEDS_EVERY = 30 * 60_000
 const DROPBOX_EVERY = 30 * 60_000
 
+/**
+ * Only one MCP server process refreshes in the background. Claude Desktop, Claude Code sessions and
+ * the Feeder app each start their own copy, and five copies refreshing the same index at once hit
+ * "database is locked" and did the same work five times. The others serve tool calls from the
+ * shared index. The lease is a kv row the owner renews every minute; a stale one is taken over.
+ */
+const LEASE_KEY = 'bgLease'
+const LEASE_MS = 3 * 60_000
+const OWNER = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+
+/** Takes or renews the background lease; true when this process holds it. Exported for tests. */
+export function takeLease(db: Db, owner = OWNER, now = Date.now()): boolean {
+  try {
+    const r = db
+      .prepare(
+        `INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+         WHERE json_extract(kv.value, '$.owner') = ? OR json_extract(kv.value, '$.at') < ?`,
+      )
+      .run(LEASE_KEY, JSON.stringify({ owner, at: now }), owner, now - LEASE_MS)
+    return Number(r.changes) > 0
+  } catch {
+    return false // busy: try again next minute
+  }
+}
+
+/** Gives the lease up (on exit) so another copy takes over at once. */
+export function releaseLease(db: Db, owner = OWNER) {
+  try {
+    db.prepare(`DELETE FROM kv WHERE key = ? AND json_extract(value, '$.owner') = ?`).run(LEASE_KEY, owner)
+  } catch {
+    // closing anyway
+  }
+}
+
 /** Background loop inside the MCP server process. */
 export function startBackground(db: Db) {
   let busy = false
   const tick = async () => {
+    // Renewed even while a long refresh runs, so the lease doesn't go stale under it
+    if (!takeLease(db)) return
     if (busy) return
     busy = true
     try {
@@ -151,4 +187,6 @@ export function startBackground(db: Db) {
   setTimeout(tick, 2_000)
   const timer = setInterval(tick, 60_000)
   timer.unref()
+  process.on('exit', () => releaseLease(db))
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => process.exit(0))
 }
