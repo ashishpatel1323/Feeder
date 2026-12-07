@@ -65,13 +65,13 @@ export function relativeTime(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-/** Left thumbnail: the item's picture (or its type icon), the length, and a progress line. */
-export function ItemThumb({ item, facts, overlay }: { item: Item; facts: ItemFacts; overlay?: ReactNode }) {
-  const [broken, setBroken] = useState(false)
-  const src = item.imageUrl && !broken ? (item.imageUrl.startsWith('http://') ? proxiedUrl(item.imageUrl) : item.imageUrl) : null
-  // No picture in the feed: fetch the page's og:image once the thumbnail scrolls into view
-  const box = useRef<HTMLSpanElement | null>(null)
-  const want = wantsOgImage(item)
+/**
+ * No picture in the feed (TechCrunch puts none in its RSS): ask for the page's og:image once the
+ * element scrolls near the screen. Every layout that shows pictures uses this; List shows none.
+ */
+function useOgImage<T extends HTMLElement>(item: Item, enabled = true) {
+  const box = useRef<T | null>(null)
+  const want = enabled && wantsOgImage(item)
   useEffect(() => {
     const el = box.current
     if (!want || !el || typeof IntersectionObserver === 'undefined') return
@@ -87,6 +87,14 @@ export function ItemThumb({ item, facts, overlay }: { item: Item; facts: ItemFac
     io.observe(el)
     return () => io.disconnect()
   }, [want, item.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  return box
+}
+
+/** Left thumbnail: the item's picture (or its type icon), the length, and a progress line. */
+export function ItemThumb({ item, facts, overlay }: { item: Item; facts: ItemFacts; overlay?: ReactNode }) {
+  const [broken, setBroken] = useState(false)
+  const src = item.imageUrl && !broken ? (item.imageUrl.startsWith('http://') ? proxiedUrl(item.imageUrl) : item.imageUrl) : null
+  const box = useOgImage<HTMLSpanElement>(item)
   return (
     <span ref={box} className={`ir-thumb k-${facts.kind}`} aria-hidden="true">
       {src ? <TileImage src={src} width={400} onError={() => setBroken(true)} /> : <Icon name={KIND_ICONS[facts.kind]} size={26} />}
@@ -276,6 +284,8 @@ export function ItemRow(p: RowProps) {
   const setRead = (read: boolean) => (p.onSetRead ? p.onSetRead(read) : void setItemRead(item, read))
   const { dx, toSave, handlers } = useRowSwipe(!!p.swipe, () => setRead(!item.read), () => void toggleSaved(item))
   const layout = p.layout
+  // Expanded shows a picture only when there is one, so there the card itself asks for the page's
+  const expandedBox = useOgImage<HTMLDivElement>(item, layout === 'expanded')
   const media = facts.kind !== 'article'
   const share = async () => {
     if (!item.link) return
@@ -406,7 +416,7 @@ export function ItemRow(p: RowProps) {
     )
   } else if (layout === 'expanded') {
     body = (
-      <div className="irx">
+      <div className="irx" ref={expandedBox}>
         <button type="button" className="row-title ir-title irx-title" onClick={(e) => (stop(e), p.onOpen(e))}>
           {titleText}
         </button>
