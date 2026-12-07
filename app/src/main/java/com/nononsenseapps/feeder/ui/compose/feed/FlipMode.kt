@@ -219,10 +219,19 @@ fun FeedFlipContent(
     modifier: Modifier = Modifier,
     onDeleteItem: ((Long) -> Unit)? = null,
     snackbarHostState: SnackbarHostState? = null,
+    /**
+     * Leaving flip mode with these articles on screen, unread: they count as read. Null marks
+     * them read with [markAsUnread].
+     */
+    onLeaveReading: ((List<Long>) -> Unit)? = null,
 ) {
     // Full screen until the user leaves flip mode
     ImmersiveSystemBars()
-    BackHandler(onBack = onExit)
+    val exitEmpty: () -> Unit = {
+        onLeaveReading?.invoke(emptyList())
+        onExit()
+    }
+    BackHandler(onBack = exitEmpty)
 
     if (!viewState.haveVisibleFeedItems) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -232,7 +241,7 @@ fun FeedFlipContent(
                 onAddFeed = onAddFeed,
             )
             FlipCloseButton(
-                onExit = onExit,
+                onExit = exitEmpty,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.TopStart),
             )
@@ -330,6 +339,22 @@ fun FeedFlipContent(
     // Set while the pager is moved back to the anchor, which is not the user flipping
     val anchorCorrection = remember { AtomicBoolean(false) }
 
+    // Leaving flip mode: the article on screen was read too, like the ones flipped past
+    val exitFlip: () -> Unit = {
+        val onScreen =
+            idsOnPage(pagerState.settledPage)
+                .filter { it.unread && it.id !in keptUnread }
+                .map { it.id }
+        val leave = onLeaveReading
+        if (leave != null) {
+            leave(onScreen)
+        } else {
+            onScreen.forEach { markAsUnread(it, false) }
+        }
+        onExit()
+    }
+    BackHandler(onBack = exitFlip)
+
     LaunchedEffect(pagerState) {
         var previous = pagerState.settledPage
         snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -340,13 +365,13 @@ fun FeedFlipContent(
             if (page != previous) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
-            // Flipping forward marks the pages that were flipped past as read
-            if (page > previous) {
-                for (passed in previous until page) {
-                    idsOnPage(passed).forEach { item ->
-                        if (item.unread && item.id !in keptUnread) {
-                            markAsUnread(item.id, false)
-                        }
+            // Flipping forward marks the pages that were flipped past as read; flipping back
+            // marks the page that was left, since it was on screen too
+            val passedPages = if (page > previous) previous until page else if (page < previous) previous..previous else IntRange.EMPTY
+            for (passed in passedPages) {
+                idsOnPage(passed).forEach { item ->
+                    if (item.unread && item.id !in keptUnread) {
+                        markAsUnread(item.id, false)
                     }
                 }
             }
@@ -580,7 +605,7 @@ fun FeedFlipContent(
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top)),
         ) {
-            FlipCloseButton(onExit = onExit, tint = Color.White)
+            FlipCloseButton(onExit = exitFlip, tint = Color.White)
             Spacer(modifier = Modifier.weight(1f))
             // Always visible, so reading aloud is one tap to turn off or on
             FlipReadAloudToggle(

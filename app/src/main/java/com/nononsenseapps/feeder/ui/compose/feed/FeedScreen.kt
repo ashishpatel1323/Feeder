@@ -439,6 +439,7 @@ fun FeedScreen(
                 layout = feedListLayout,
                 onSelectLayout = viewModel::setFeedListLayout,
                 onListen = viewModel::listen,
+                onLeaveFlip = viewModel::leaveFlip,
                 paneItemId = paneItemId,
                 readerPane = readerPane,
                 onOpenInPane = { itemId ->
@@ -870,6 +871,7 @@ fun FeedScreen(
     layout: FeedListLayout = FeedListLayout.COLUMN,
     onSelectLayout: (FeedListLayout) -> Unit = {},
     onListen: (Long) -> Unit = onOpenFeedItemInReader,
+    onLeaveFlip: (readIds: List<Long>) -> Unit = {},
     paneItemId: Long = ID_UNSET,
     readerPane: (@Composable (Long, Modifier) -> Unit)? = null,
     onOpenInPane: (Long) -> Unit = onOpenFeedItem,
@@ -910,6 +912,7 @@ fun FeedScreen(
                 },
                 onAddFeed = onAddFeed,
                 onExit = { flipMode.set(false) },
+                onLeaveReading = onLeaveFlip,
                 onDeleteItem = onDeleteItem,
                 snackbarHostState = snackbarHostState,
                 modifier = modifier,
