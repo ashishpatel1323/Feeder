@@ -716,12 +716,15 @@ export default function App() {
   }, [settings.readAloudVoice, settings.readAloudRate, settings.readAloudKokoroUseGpu])
 
   const [groups, counts] = useMemo(() => {
-    // Keep the open article in the list even after it's marked read
-    const keep = openId ?? undefined
+    // Keep the open article in the list while it is on screen, even after it's marked read, so the
+    // list beside it doesn't jump. Once the reader is gone (Back from a full-width list, or a phone),
+    // read articles leave Unread.
+    const readerBeside = effectiveLayout(settings.layout, winWidth) === 'column' && winWidth > 720
+    const keep = openId && (pane === 'reader' || readerBeside) ? openId : undefined
     const base = applyToday(selectItems(items, feeds, selection), settings.today, keep)
     const filtered = applyShow(base, settings.show, keep)
     return [buildGroups(filtered, feeds, settings.grouping, settings.sorting), showCounts(base)] as const
-  }, [items, feeds, selection, settings.show, settings.today, settings.grouping, settings.sorting, openId])
+  }, [items, feeds, selection, settings.show, settings.today, settings.grouping, settings.sorting, openId, pane, settings.layout, winWidth])
 
   const visibleOrder = useMemo(() => {
     const collapsed = new Set(settings.collapsedGroups)

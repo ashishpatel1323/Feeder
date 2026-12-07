@@ -163,8 +163,9 @@ class Repository(
     /**
      * The user opened an article list (from Home, the drawer, a shortcut). Unlike
      * [setCurrentFeedAndTag], this starts a fresh list even when it is the same feed or folder as
-     * last time, so articles read earlier drop out of the Unread list. Articles read while the
-     * list stays open (opened and come back from) still stay, dimmed, until the list is left.
+     * last time, so articles read earlier drop out of the Unread list. The list calls it each
+     * time it is shown, coming back from an article too, so a read article stays (dimmed) only
+     * while it is the one open.
      */
     fun openFeedList(
         feedId: Long,

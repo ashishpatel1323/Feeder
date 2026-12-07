@@ -249,7 +249,11 @@ fun FeedScreen(
                 ReaderPane(
                     itemId = itemId,
                     mainActivityViewModel = mainVm,
-                    onClose = { paneItemId = ID_UNSET },
+                    onClose = {
+                        paneItemId = ID_UNSET
+                        // The article just read leaves Unread now the reader is gone
+                        viewModel.startReadCutoff()
+                    },
                     onOpenArticle = { paneItemId = it },
                     onOpenFeed = { feedId -> EditFeedDestination.navigate(navController, feedId = feedId) },
                     modifier = paneModifier,

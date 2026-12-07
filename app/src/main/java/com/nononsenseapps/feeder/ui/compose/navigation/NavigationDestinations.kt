@@ -1012,20 +1012,17 @@ data object FeedDestination : NavigationDestination(
         val navigationDeepLinkViewModel: NavigationDeepLinkViewModel =
             backStackEntry.diAwareViewModel()
 
-        // Saved with this back stack entry: false only the first time the list is shown, not
-        // when coming back to it from an article
-        var listOpened by rememberSaveable { mutableStateOf(false) }
-
         LaunchedEffect(feedId, tag) {
             logDebug(LOG_TAG, "FeedDestinationScreen setCurrent: $feedId, $tag")
             if (feedId != ID_UNSET || tag.isNotBlank()) {
                 navigationDeepLinkViewModel.setCurrentFeedAndTag(
                     feedId = feedId,
                     tag = tag,
-                    freshList = !listOpened,
+                    // Fresh every time the list is shown, also coming back from an article:
+                    // articles read by then leave the Unread list instead of staying dimmed
+                    freshList = true,
                 )
             }
-            listOpened = true
         }
         FeedScreen(
             navController = navController,
