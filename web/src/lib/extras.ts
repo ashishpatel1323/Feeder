@@ -90,7 +90,7 @@ export async function fetchOgImages(items: Item[], limit = 12): Promise<void> {
 }
 
 /**
- * Picture layouts (Magazine, Card, Column): a row with no picture asks for its page's og:image when
+ * Every layout that shows pictures (Column, Expanded, Card, Magazine): a row with no picture asks for its page's og:image when
  * it scrolls into view, whatever the feed's "Enhance thumbnails" switch says. Feeds like TechCrunch
  * put no pictures in their RSS at all. A few pages at a time, each article once (ogChecked).
  */
