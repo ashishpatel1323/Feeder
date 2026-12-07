@@ -416,8 +416,11 @@ class FeedItemStore(
         dao.markAsNotified(itemIds)
     }
 
-    suspend fun markAsRead(itemIds: List<Long>) {
-        dao.markAsRead(itemIds)
+    suspend fun markAsRead(
+        itemIds: List<Long>,
+        readTime: Instant = Instant.now(),
+    ) {
+        dao.markAsRead(itemIds, readTime.coerceAtLeast(Instant.EPOCH))
     }
 
     suspend fun markAsReadAndNotified(
