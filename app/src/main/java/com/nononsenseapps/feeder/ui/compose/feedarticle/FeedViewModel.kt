@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import org.kodein.di.DI
 import org.kodein.di.instance
 import java.io.FileNotFoundException
+import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -487,6 +488,7 @@ class FeedViewModel(
         openInBrowser: (String) -> Unit,
         navigateToArticle: () -> Unit,
     ) = viewModelScope.launch {
+        startReadCutoff()
         val itemOpener = repository.getArticleOpener(itemId = itemId)
         val articleLink = repository.getLink(itemId)
         when {
@@ -539,11 +541,33 @@ class FeedViewModel(
         itemId: Long,
         navigateToArticle: () -> Unit,
     ) = viewModelScope.launch {
+        startReadCutoff()
         repository.captureArticleSwipeList(itemId)
         setCurrentArticle(itemId)
         navigateToArticle()
         markAsRead(itemId)
     }
+
+    /**
+     * Articles read before now leave the Unread list. Called when an article is opened (before
+     * it is marked read, so the open one stays listed, dimmed) and when the reader pane closes,
+     * so only the article on screen is kept in Unread after it has been read.
+     */
+    fun startReadCutoff() {
+        repository.setMinReadTime(Instant.now())
+    }
+
+    /**
+     * Leaving flip mode: [readIds] (the articles on screen) are marked read first, then the read
+     * cutoff restarts, so everything read in flip mode leaves the Unread list.
+     */
+    fun leaveFlip(readIds: List<Long>) =
+        applicationCoroutineScope.launch {
+            for (id in readIds) {
+                repository.markAsReadAndNotified(id)
+            }
+            startReadCutoff()
+        }
 
     val viewState: StateFlow<FeedScreenViewState> =
         combine(

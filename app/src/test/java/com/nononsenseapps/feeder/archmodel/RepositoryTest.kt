@@ -518,7 +518,7 @@ class RepositoryTest : DIAware {
 
         coVerify {
             syncRemoteStore.getRemoteReadMarksReadyToBeApplied()
-            feedItemStore.markAsRead(listOf(2L, 4L))
+            feedItemStore.markAsRead(listOf(2L, 4L), any())
             syncRemoteStore.setSynced(2L)
             syncRemoteStore.setSynced(4L)
             syncRemoteStore.deleteAppliedRemoteReadMarks(listOf(1L, 3L))
@@ -537,7 +537,7 @@ class RepositoryTest : DIAware {
 
         coVerify {
             syncRemoteStore.getRemoteReadMarksReadyToBeApplied()
-            feedItemStore.markAsRead(emptyList())
+            feedItemStore.markAsRead(emptyList(), any())
             syncRemoteStore.deleteAppliedRemoteReadMarks(emptyList())
             syncRemoteStore.deleteRemoteReadMarksForReadItems()
         }
@@ -559,6 +559,23 @@ class RepositoryTest : DIAware {
             feedItemStore.markAsReadAndNotified(5L, any())
         }
         confirmVerified(feedItemStore, syncRemoteStore)
+    }
+
+    @Test
+    fun remoteMarkAsReadLeavesUnreadListAtOnce() {
+        val cutoff = Instant.now().minusSeconds(60)
+        every { settingsStore.minReadTime } returns MutableStateFlow(cutoff)
+        coEvery { feedItemStore.getFeedItemId(URL("https://foo"), "guid") } returns 5L
+
+        runBlocking {
+            repository.remoteMarkAsRead(URL("https://foo"), "guid")
+        }
+
+        // Read on another device while the list is open: read time before the list's cutoff,
+        // so it is not kept in Unread like an article read here
+        coVerify {
+            feedItemStore.markAsReadAndNotified(5L, cutoff.minusSeconds(1))
+        }
     }
 
     @Test

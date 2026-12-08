@@ -163,8 +163,9 @@ class Repository(
     /**
      * The user opened an article list (from Home, the drawer, a shortcut). Unlike
      * [setCurrentFeedAndTag], this starts a fresh list even when it is the same feed or folder as
-     * last time, so articles read earlier drop out of the Unread list. Articles read while the
-     * list stays open (opened and come back from) still stay, dimmed, until the list is left.
+     * last time, so articles read earlier drop out of the Unread list. The list calls it each
+     * time it is shown, coming back from an article too, so a read article stays (dimmed) only
+     * while it is the one open.
      */
     fun openFeedList(
         feedId: Long,
@@ -947,9 +948,19 @@ class Repository(
         // But also try to get an existing ID and set
         feedItemStore.getFeedItemId(feedUrl = feedUrl, articleGuid = articleGuid)?.let { itemId ->
             syncRemoteStore.setSynced(itemId)
-            feedItemStore.markAsReadAndNotified(itemId = itemId)
+            feedItemStore.markAsReadAndNotified(itemId = itemId, readTime = remoteReadTime())
         }
     }
+
+    /**
+     * Read time for an article read on another device. Just before [minReadTime], so it leaves
+     * the Unread list at once instead of staying there, dimmed, as if it had been read here
+     * while the list was open.
+     */
+    private fun remoteReadTime(): Instant =
+        minReadTime.value.let { cutoff ->
+            if (cutoff.isAfter(Instant.EPOCH)) minOf(cutoff.minusSeconds(1), Instant.now()) else Instant.now()
+        }
 
     fun getSyncRemoteFlow(): Flow<SyncRemote?> = syncRemoteStore.getSyncRemoteFlow()
 
@@ -1027,7 +1038,7 @@ class Repository(
     suspend fun applyRemoteReadMarks() {
         val toBeApplied = syncRemoteStore.getRemoteReadMarksReadyToBeApplied()
         val itemIds = toBeApplied.map { it.feedItemId }
-        feedItemStore.markAsRead(itemIds)
+        feedItemStore.markAsRead(itemIds, readTime = remoteReadTime())
         for (itemId in itemIds) {
             syncRemoteStore.setSynced(itemId)
         }
