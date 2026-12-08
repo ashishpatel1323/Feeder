@@ -13,6 +13,8 @@ import com.nononsenseapps.feeder.ui.MainActivityViewModel
 import com.nononsenseapps.feeder.ui.compose.youtube.ShortsPlayerScreen
 import com.nononsenseapps.feeder.ui.compose.youtube.SubscriptionsManagerScreen
 import com.nononsenseapps.feeder.ui.compose.youtube.SubscriptionsScreen
+import com.nononsenseapps.feeder.ui.compose.youtube.YouTubeChannelScreen
+import com.nononsenseapps.feeder.ui.compose.youtube.YouTubeSearchScreen
 import com.nononsenseapps.feeder.ui.compose.youtube.YouTubeVideoPage
 import com.nononsenseapps.feeder.util.DEEP_LINK_BASE_URI
 
@@ -34,6 +36,70 @@ data object YouTubeDestination : NavigationDestination(
             onOpenVideo = { YouTubeVideoDestination.navigate(navController, it.item.id, it.videoId) },
             onOpenShorts = { YouTubeShortsDestination.navigate(navController, it.item.id) },
             onManage = { YouTubeManageDestination.navigate(navController) },
+            onSearch = { YouTubeSearchDestination.navigate(navController) },
+        )
+    }
+}
+
+/** Search all of YouTube for videos and channels (Flow's and NewPipe's search). */
+data object YouTubeSearchDestination : NavigationDestination(
+    path = "youtube/search",
+    navArguments = emptyList(),
+    deepLinks = emptyList(),
+) {
+    fun navigate(navController: NavController) {
+        navController.navigate(path) { launchSingleTop = true }
+    }
+
+    @Composable
+    override fun RegisterScreen(
+        navController: NavController,
+        backStackEntry: NavBackStackEntry,
+        navDrawerListState: LazyListState,
+        mainActivityViewModel: MainActivityViewModel,
+    ) {
+        YouTubeSearchScreen(
+            viewModel = backStackEntry.diAwareViewModel(),
+            subscriptions = backStackEntry.diAwareViewModel(),
+            onBack = { navController.popBackStack() },
+            onOpenVideo = { YouTubeVideoDestination.navigate(navController, 0L, it) },
+            onOpenChannel = { YouTubeChannelDestination.navigate(navController, it) },
+        )
+    }
+}
+
+/** A YouTube channel's page, from search results or a video page: header, Subscribe and its videos. */
+data object YouTubeChannelDestination : NavigationDestination(
+    path = "youtube/channel",
+    navArguments =
+        listOf(
+            QueryParamArgument("id") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+        ),
+    deepLinks = emptyList(),
+) {
+    fun navigate(
+        navController: NavController,
+        channelId: String,
+    ) {
+        navController.navigate("$path?id=$channelId")
+    }
+
+    @Composable
+    override fun RegisterScreen(
+        navController: NavController,
+        backStackEntry: NavBackStackEntry,
+        navDrawerListState: LazyListState,
+        mainActivityViewModel: MainActivityViewModel,
+    ) {
+        YouTubeChannelScreen(
+            channelId = backStackEntry.arguments?.getString("id").orEmpty(),
+            viewModel = backStackEntry.diAwareViewModel(),
+            subscriptions = backStackEntry.diAwareViewModel(),
+            onBack = { navController.popBackStack() },
+            onOpenVideo = { YouTubeVideoDestination.navigate(navController, 0L, it) },
         )
     }
 }
@@ -113,6 +179,7 @@ data object YouTubeVideoDestination : NavigationDestination(
             viewModel = backStackEntry.diAwareViewModel(),
             onCollapse = { navController.popBackStack() },
             onOpenVideo = { item, video -> navigate(navController, item, video) },
+            onOpenChannel = { YouTubeChannelDestination.navigate(navController, it) },
         )
     }
 }

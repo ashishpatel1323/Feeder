@@ -122,4 +122,6 @@ val archModelModule =
         bindWithComposableViewModelScope<com.nononsenseapps.feeder.ui.compose.playlists.PlaylistsViewModel>()
         bindWithComposableViewModelScope<com.nononsenseapps.feeder.ui.compose.managefeeds.ManageFeedsViewModel>()
         bindWithComposableViewModelScope<com.nononsenseapps.feeder.ui.compose.youtube.YouTubeViewModel>()
+        bindWithComposableViewModelScope<com.nononsenseapps.feeder.ui.compose.youtube.YouTubeSearchViewModel>()
+        bindWithComposableViewModelScope<com.nononsenseapps.feeder.ui.compose.youtube.YouTubeChannelViewModel>()
     }

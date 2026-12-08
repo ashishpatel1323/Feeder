@@ -5,6 +5,9 @@
  *  - /api/youtube/next?v=<id>          channel, likes, description, comments token, related videos
  *  - /api/youtube/comments?token=<t>   one page of comments
  *  - /api/youtube/meta?ids=<id,id,…>   length, views, live and Shorts flag for list rows
+ *  - /api/youtube/search?q=<query>&filter=all|videos|channels   search all of YouTube
+ *  - /api/youtube/channel?id=<UC…>     a channel's header and newest videos
+ *  - /api/youtube/more?token=<t>&channel=1   the next page of results or of a channel's videos
  * Answers are trimmed JSON. Every call may fail; the page hides what is missing.
  */
 
@@ -15,6 +18,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 /** At most this many videos per meta call. */
 export const META_BATCH = 20
+const CHANNEL_ID = /^UC[-_a-zA-Z0-9]{22}$/
 
 export interface VideoMeta {
   videoId: string
@@ -38,6 +42,8 @@ export interface RelatedVideo {
   viewsText: string
   /** "3 weeks ago". */
   ageText: string
+  /** The channel's id (UC…), when the answer gives it */
+  channelId?: string | null
 }
 
 export interface Comment {
@@ -69,6 +75,46 @@ export interface WatchNext {
   commentsToken: string | null
   related: RelatedVideo[]
 }
+
+export interface SearchChannel {
+  channelId: string
+  title: string
+  avatar: string | null
+  /** "@veritasium" */
+  handle: string | null
+  /** "21.5M subscribers" */
+  subscribersText: string | null
+}
+
+/** One search result, in YouTube's order */
+export type SearchItem = { kind: 'video'; video: RelatedVideo } | { kind: 'channel'; channel: SearchChannel }
+
+/** One page of results (or of a channel's videos); next continues it (null at the end) */
+export interface SearchPage {
+  items: SearchItem[]
+  next: string | null
+}
+
+export type SearchFilter = 'all' | 'videos' | 'channels'
+const FILTER_PARAMS: Record<SearchFilter, string | null> = { all: null, videos: 'EgIQAQ==', channels: 'EgIQAg==' }
+/** The Videos tab of a channel page */
+const CHANNEL_VIDEOS_TAB = 'EgZ2aWRlb3PyBgQKAjoA'
+
+export interface ChannelPage {
+  channelId: string
+  title: string
+  avatar: string | null
+  banner: string | null
+  handle: string | null
+  subscribersText: string | null
+  /** "558 videos" */
+  videosText: string | null
+  description: string | null
+  videos: RelatedVideo[]
+  next: string | null
+}
+
+export const searchItemKey = (i: SearchItem) => (i.kind === 'video' ? `v:${i.video.videoId}` : `c:${i.channel.channelId}`)
 
 // ---------------------------------------------------------------- JSON helpers
 
@@ -247,7 +293,8 @@ function parseLockup(o: J): RelatedVideo | null {
       .map((p) => str(obj(p, 'text'), 'content'))
       .filter((s): s is string => s != null),
   )
-  const second = rows[1] ?? []
+  // A channel's own videos have one row (views, age); elsewhere the channel comes first
+  const second = (rows.length === 1 ? rows[0] : rows[1]) ?? []
   const views = second[0]
   const avatarSources = findSources(obj(meta, 'image'))
   return {
@@ -255,7 +302,7 @@ function parseLockup(o: J): RelatedVideo | null {
     title,
     thumbnail: bestOf(arr(obj(thumb, 'image'), 'sources')),
     durationText: (thumb && findString(thumb, 'text')) ?? '',
-    channel: rows[0]?.[0] ?? '',
+    channel: rows.length === 1 ? '' : (rows[0]?.[0] ?? ''),
     channelAvatar: avatarSources ? bestOf(avatarSources) : null,
     viewsText: views ? (views.endsWith('views') || views.endsWith('watching') ? views : `${views} views`) : '',
     ageText: second[1] ?? '',
@@ -279,9 +326,122 @@ function parseCompactVideo(o: J): RelatedVideo | null {
   }
 }
 
+/** Shelves (Shorts, "People also watched") are left out of results */
+const SKIPPED_SHELVES = new Set(['shelfRenderer', 'gridShelfViewModel', 'reelShelfRenderer', 'horizontalCardListRenderer', 'richShelfRenderer', 'richSectionRenderer'])
+
+/** Search results, a channel's videos, or a next page of either */
+export function parseSearch(o: J): SearchPage {
+  const items: SearchItem[] = []
+  const tokens: string[] = []
+  const collect = (e: unknown): void => {
+    if (Array.isArray(e)) return e.forEach(collect)
+    if (!isObj(e)) return
+    const v = obj(e, 'videoRenderer')
+    if (v) {
+      const video = parseVideoRenderer(v)
+      if (video) items.push({ kind: 'video', video })
+      return
+    }
+    const c = obj(e, 'channelRenderer')
+    if (c) {
+      const channel = parseChannelRenderer(c)
+      if (channel) items.push({ kind: 'channel', channel })
+      return
+    }
+    if (obj(e, 'lockupViewModel')) {
+      const video = parseLockup(e)
+      if (video) items.push({ kind: 'video', video })
+      return
+    }
+    const cont = obj(e, 'continuationItemRenderer')
+    if (cont) {
+      const t = findContinuation(cont)
+      if (t) tokens.push(t)
+      return
+    }
+    for (const [k, x] of Object.entries(e)) if (!SKIPPED_SHELVES.has(k)) collect(x)
+  }
+  for (const key of ['contents', 'onResponseReceivedCommands', 'onResponseReceivedActions']) if (o[key] != null) collect(o[key])
+  const seen = new Set<string>()
+  return { items: items.filter((i) => !seen.has(searchItemKey(i)) && !!seen.add(searchItemKey(i))), next: tokens[tokens.length - 1] ?? null }
+}
+
+const browseId = (o: unknown): string | null => {
+  for (const r of objs(arr(o, 'runs'))) {
+    const id = str(obj(obj(r, 'navigationEndpoint'), 'browseEndpoint'), 'browseId')
+    if (id) return id
+  }
+  return null
+}
+
+function parseVideoRenderer(v: J): RelatedVideo | null {
+  const id = str(v, 'videoId')
+  const title = text(obj(v, 'title'))
+  if (!id || !title) return null
+  const owner = obj(v, 'ownerText') ?? obj(v, 'longBylineText')
+  const live = objs(arr(v, 'badges')).some((b) => str(obj(b, 'metadataBadgeRenderer'), 'style') === 'BADGE_STYLE_TYPE_LIVE_NOW')
+  return {
+    videoId: id,
+    title,
+    thumbnail: bestThumbnail(obj(v, 'thumbnail')),
+    durationText: text(obj(v, 'lengthText')) ?? (live ? 'LIVE' : ''),
+    channel: text(owner) ?? '',
+    channelAvatar: bestThumbnail(obj(obj(obj(v, 'channelThumbnailSupportedRenderers'), 'channelThumbnailWithLinkRenderer'), 'thumbnail')),
+    viewsText: text(obj(v, 'shortViewCountText')) ?? text(obj(v, 'viewCountText')) ?? '',
+    ageText: text(obj(v, 'publishedTimeText')) ?? '',
+    channelId: browseId(owner),
+  }
+}
+
+function parseChannelRenderer(c: J): SearchChannel | null {
+  const channelId = str(c, 'channelId')
+  const title = text(obj(c, 'title'))
+  if (!channelId || !title) return null
+  // YouTube moved the handle into subscriberCountText and the subscribers into videoCountText
+  const texts = [text(obj(c, 'subscriberCountText')), text(obj(c, 'videoCountText'))].filter((t): t is string => !!t)
+  return {
+    channelId,
+    title,
+    avatar: bestThumbnail(obj(c, 'thumbnail')),
+    handle: texts.find((t) => t.startsWith('@')) ?? null,
+    subscribersText: texts.find((t) => t.includes('subscriber')) ?? null,
+  }
+}
+
+export function parseChannel(channelId: string, o: J): ChannelPage | null {
+  const header = obj(obj(o, 'header'), 'pageHeaderRenderer')
+  const view = obj(obj(header, 'content'), 'pageHeaderViewModel')
+  const meta = obj(obj(o, 'metadata'), 'channelMetadataRenderer')
+  const parts = objs(arr(obj(obj(view, 'metadata'), 'contentMetadataViewModel'), 'metadataRows'))
+    .flatMap((row) => objs(arr(row, 'metadataParts')))
+    .map((p) => str(obj(p, 'text'), 'content'))
+    .filter((t): t is string => !!t)
+  const title = (obj(view, 'title') && findString(obj(view, 'title'), 'content')) || str(header, 'pageTitle') || str(meta, 'title')
+  if (!title) return null
+  const avatarSources = findSources(obj(view, 'image'))
+  const bannerSources = findSources(obj(view, 'banner'))
+  const page = parseSearch(o)
+  return {
+    channelId,
+    title,
+    avatar: (avatarSources && bestOf(avatarSources)) || bestThumbnail(obj(meta, 'avatar')),
+    banner: bannerSources ? bestOf(bannerSources) : null,
+    handle: parts.find((t) => t.startsWith('@')) ?? null,
+    subscribersText: parts.find((t) => t.includes('subscriber')) ?? null,
+    videosText: parts.find((t) => /videos?$/.test(t)) ?? null,
+    description: str(obj(obj(obj(view, 'description'), 'descriptionPreviewViewModel'), 'description'), 'content') ?? str(meta, 'description'),
+    videos: channelVideos(page, channelId, title),
+    next: page.next,
+  }
+}
+
+/** The videos of a channel page (or its next page), with the channel filled in */
+export const channelVideos = (page: SearchPage, channelId: string, title: string): RelatedVideo[] =>
+  page.items.flatMap((i) => (i.kind === 'video' ? [{ ...i.video, channel: i.video.channel || title, channelId }] : []))
+
 // ---------------------------------------------------------------- calls
 
-async function post(endpoint: 'player' | 'next', body: J, signal?: AbortSignal): Promise<J | null> {
+async function post(endpoint: 'player' | 'next' | 'search' | 'browse', body: J, signal?: AbortSignal): Promise<J | null> {
   try {
     const res = await fetch(`https://www.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
       method: 'POST',
@@ -355,6 +515,27 @@ export async function handleYouTube(request: Request, sub: string): Promise<Resp
       }),
     )
     return reply(200, { items }, 3600)
+  }
+  if (sub === 'search') {
+    const query = (q.get('q') ?? '').trim()
+    const filter = (q.get('filter') ?? 'all') as SearchFilter
+    if (!query || query.length > 200 || !(filter in FILTER_PARAMS)) return reply(400, { error: 'Bad query' }, 0)
+    const params = FILTER_PARAMS[filter]
+    const o = await post('search', params ? { query, params } : { query })
+    return o ? reply(200, parseSearch(o), 600) : reply(502, { error: 'YouTube did not answer' }, 0)
+  }
+  if (sub === 'more') {
+    const token = q.get('token') ?? ''
+    if (!token || token.length > 4000) return reply(400, { error: 'Bad token' }, 0)
+    const o = await post(q.get('channel') === '1' ? 'browse' : 'search', { continuation: token })
+    return o ? reply(200, parseSearch(o), 600) : reply(502, { error: 'YouTube did not answer' }, 0)
+  }
+  if (sub === 'channel') {
+    const id = q.get('id') ?? ''
+    if (!CHANNEL_ID.test(id)) return reply(400, { error: 'Bad channel id' }, 0)
+    const o = await post('browse', { browseId: id, params: CHANNEL_VIDEOS_TAB })
+    const page = o ? parseChannel(id, o) : null
+    return page ? reply(200, page, 1800) : reply(502, { error: 'YouTube did not answer' }, 0)
   }
   return reply(404, { error: 'Not found' }, 0)
 }

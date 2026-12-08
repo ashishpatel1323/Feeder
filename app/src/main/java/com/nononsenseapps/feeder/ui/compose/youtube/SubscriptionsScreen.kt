@@ -116,6 +116,7 @@ fun SubscriptionsScreen(
     onOpenShorts: (VideoRow) -> Unit,
     onManage: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearch: () -> Unit = onManage,
 ) {
     val state by viewModel.viewState.collectAsState()
     val streams: YouTubeStreams by LocalDI.current.instance()
@@ -165,7 +166,8 @@ fun SubscriptionsScreen(
             SubscriptionsTopBar(
                 grid = state.grid,
                 onToggleGrid = viewModel::toggleGrid,
-                onSearch = onManage,
+                onSearch = onSearch,
+                onManage = onManage,
             )
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -238,6 +240,7 @@ private fun SubscriptionsTopBar(
     grid: Boolean,
     onToggleGrid: () -> Unit,
     onSearch: () -> Unit,
+    onManage: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +263,10 @@ private fun SubscriptionsTopBar(
             )
         }
         IconButton(onClick = onSearch) {
-            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.youtube_search_subscriptions))
+            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.youtube_search_youtube))
+        }
+        IconButton(onClick = onManage) {
+            Icon(Icons.Outlined.Subscriptions, contentDescription = stringResource(R.string.youtube_manage_subscriptions))
         }
     }
 }

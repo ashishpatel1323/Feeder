@@ -86,6 +86,9 @@ data class YouTubeViewState(
 ) {
     val hasChannels: Boolean get() = channels.isNotEmpty()
 
+    /** The feed that follows the channel [channelId] (UC…), or null when not subscribed. */
+    fun feedIdForChannel(channelId: String): Long? = channels.firstOrNull { it.url.query?.contains("channel_id=$channelId") == true }?.id
+
     fun channelsShown(
         query: String,
         music: Boolean,

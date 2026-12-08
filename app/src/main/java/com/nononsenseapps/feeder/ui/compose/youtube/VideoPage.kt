@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -75,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -152,6 +154,7 @@ fun YouTubeVideoPage(
     onCollapse: () -> Unit,
     onOpenVideo: (itemId: Long, videoId: String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenChannel: (channelId: String) -> Unit = {},
 ) {
     HideMainBar()
     val di = LocalDI.current
@@ -328,6 +331,8 @@ fun YouTubeVideoPage(
                             next = next,
                             onUnsubscribe = { viewModel.unsubscribe(it) },
                             onSubscribe = { channelId -> viewModel.addChannel(channelId) },
+                            onOpenChannel = onOpenChannel,
+                            subscribedFeedId = next?.channelId?.let { state.feedIdForChannel(it) },
                             statsFor = viewModel::statsFor,
                             onToggleSave = {
                                 item?.let { i -> scope.launch { repository.setBookmarked(i.id, !i.bookmarked) } }
@@ -393,6 +398,8 @@ private fun VideoInfoSection(
     next: WatchNext?,
     onUnsubscribe: (Long) -> Unit,
     onSubscribe: (String) -> Unit,
+    onOpenChannel: (String) -> Unit,
+    subscribedFeedId: Long?,
     statsFor: suspend (Long) -> FeedStats,
     onToggleSave: () -> Unit,
     videoId: String,
@@ -450,10 +457,11 @@ private fun VideoInfoSection(
                 name = channelName,
                 avatar = next?.channelAvatar ?: item?.feedImageUrl?.toString(),
                 subscribers = next?.subscribersText ?: details?.channelFollowers?.let { stringResource(R.string.video_subscribers, VideoDetails.compactCount(it)) },
-                feedId = item?.feedId,
+                feedId = item?.feedId ?: subscribedFeedId,
                 onUnsubscribe = onUnsubscribe,
                 onSubscribe = next?.channelId?.let { id -> { onSubscribe(id) } },
                 statsFor = statsFor,
+                onOpenChannel = next?.channelId?.let { id -> { onOpenChannel(id) } },
             )
         }
 
@@ -554,42 +562,71 @@ private fun ChannelRow(
     onUnsubscribe: (Long) -> Unit,
     onSubscribe: (() -> Unit)?,
     statsFor: suspend (Long) -> FeedStats,
+    onOpenChannel: (() -> Unit)?,
 ) {
-    val currentStatsFor by rememberUpdatedState(statsFor)
-    var menu by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
         modifier = Modifier.fillMaxWidth().padding(horizontal = FeederTokens.Space.lg),
     ) {
-        ChannelAvatar(name, avatar, 40.dp)
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subscribers != null) {
-                Text(subscribers, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (feedId != null) {
-            Box {
-                FilledTonalButton(onClick = { menu = true }) {
-                    Text(stringResource(R.string.youtube_subscribed))
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.youtube_unsubscribe), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = {
-                            menu = false
-                            confirm = true
-                        },
-                    )
+        // Tap the channel for its page, like YouTube
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(FeederTokens.Radius.md))
+                    .then(if (onOpenChannel != null) Modifier.clickable(onClick = onOpenChannel) else Modifier),
+        ) {
+            ChannelAvatar(name, avatar, 40.dp)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subscribers != null) {
+                    Text(subscribers, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        } else if (onSubscribe != null) {
-            Button(onClick = onSubscribe) { Text(stringResource(R.string.youtube_subscribe)) }
         }
+        SubscribeButton(name, feedId, onUnsubscribe, onSubscribe, statsFor)
+    }
+}
+
+/**
+ * Subscribe, or Subscribed ▾ with Unsubscribe (which deletes the channel's feed, after the same
+ * confirmation as deleting a feed). Shared by the video page, search results and channel pages.
+ */
+@Composable
+internal fun SubscribeButton(
+    name: String,
+    feedId: Long?,
+    onUnsubscribe: (Long) -> Unit,
+    onSubscribe: (() -> Unit)?,
+    statsFor: suspend (Long) -> FeedStats,
+    compact: Boolean = false,
+) {
+    val currentStatsFor by rememberUpdatedState(statsFor)
+    var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val padding = if (compact) PaddingValues(horizontal = 14.dp) else ButtonDefaults.ContentPadding
+    if (feedId != null) {
+        Box {
+            FilledTonalButton(onClick = { menu = true }, contentPadding = padding) {
+                Text(stringResource(R.string.youtube_subscribed))
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.youtube_unsubscribe), color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menu = false
+                        confirm = true
+                    },
+                )
+            }
+        }
+    } else if (onSubscribe != null) {
+        Button(onClick = onSubscribe, contentPadding = padding) { Text(stringResource(R.string.youtube_subscribe)) }
     }
     if (confirm && feedId != null) {
         val stats by produceState<FeedStats?>(null, feedId) { value = currentStatsFor(feedId) }

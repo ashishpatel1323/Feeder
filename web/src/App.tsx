@@ -136,7 +136,18 @@ const playerHash = (page: string) => (page ? `${PLAYER_HASH}/${page[0]}/${encode
 /** The YouTube tab: #/youtube (Subscriptions), #/youtube/channels (the channel manager). */
 const YOUTUBE_HASH = '#/youtube'
 const YOUTUBE_CHANNELS_HASH = '#/youtube/channels'
-const youtubeFromHash = (): YouTubeView | null => (window.location.hash === YOUTUBE_HASH ? 'subs' : window.location.hash === YOUTUBE_CHANNELS_HASH ? 'channels' : null)
+const YOUTUBE_SEARCH_HASH = '#/youtube/search'
+const YOUTUBE_CHANNEL_PREFIX = '#/youtube/channel/'
+const youtubeFromHash = (): YouTubeView | null => {
+  const h = window.location.hash
+  if (h === YOUTUBE_HASH) return 'subs'
+  if (h === YOUTUBE_CHANNELS_HASH) return 'channels'
+  if (h === YOUTUBE_SEARCH_HASH) return 'search'
+  if (h.startsWith(YOUTUBE_CHANNEL_PREFIX)) return `channel:${decodeURIComponent(h.slice(YOUTUBE_CHANNEL_PREFIX.length))}`
+  return null
+}
+const youtubeHash = (view: YouTubeView): string =>
+  view === 'subs' ? YOUTUBE_HASH : view === 'channels' ? YOUTUBE_CHANNELS_HASH : view === 'search' ? YOUTUBE_SEARCH_HASH : YOUTUBE_CHANNEL_PREFIX + encodeURIComponent(view.slice('channel:'.length))
 /** The video page: #/watch/<video id> or #/watch/<video id>/<article id>. */
 const WATCH_HASH = '#/watch/'
 const watchHash = (t: WatchTarget) => WATCH_HASH + t.videoId + (t.itemId ? `/${encodeURIComponent(t.itemId)}` : '')
@@ -586,7 +597,7 @@ export default function App() {
   }, [])
   /** Opens the YouTube tab (Subscriptions or the channel manager); null leaves it. */
   const showYouTube = useCallback((view: YouTubeView | null) => {
-    const want = view === 'subs' ? YOUTUBE_HASH : view === 'channels' ? YOUTUBE_CHANNELS_HASH : null
+    const want = view ? youtubeHash(view) : null
     if (want && window.location.hash !== want) window.location.hash = want
     else if (!want && youtubeFromHash() !== null) history.pushState(null, '', window.location.pathname + window.location.search)
     setYoutubePage(view)
@@ -1577,6 +1588,10 @@ export default function App() {
             setWatchOrder(order)
             openWatch({ videoId: row.videoId, itemId: row.item.id })
           }}
+          onPlay={(videoId) => {
+            setWatchOrder([])
+            openWatch({ videoId, itemId: null })
+          }}
           onMenu={openFeedsPanel}
           toast={toast}
           onSetRead={setReadFromList}
@@ -1831,6 +1846,7 @@ export default function App() {
             if (!watchFromHash()) openWatch(watch)
           }}
           onClose={closeWatch}
+          onOpenChannel={(id) => showYouTube(`channel:${id}`)}
           toast={toast}
         />
       ) : null}

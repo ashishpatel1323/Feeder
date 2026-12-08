@@ -39,6 +39,8 @@ export function YouTubeWatch(p: {
   onCollapse: () => void
   onExpand: () => void
   onClose: () => void
+  /** Opens the channel's page (from its name on the video page) */
+  onOpenChannel?: (channelId: string) => void
   toast: (m: string) => void
 }) {
   const { videoId, itemId } = p.target
@@ -186,11 +188,19 @@ export function YouTubeWatch(p: {
               {more && next?.description ? <p className="ytw-desc">{next.description}</p> : null}
               {channel ? (
                 <div className="ytw-channel">
-                  <ChannelAvatar src={next?.channelAvatar ?? feed?.imageUrl ?? null} name={channel} size={40} />
-                  <span className="ytw-channel-text">
-                    <span className="ytw-channel-name">{channel}</span>
-                    {next?.subscribersText ? <span className="ytw-sub-count">{next.subscribersText}</span> : null}
-                  </span>
+                  <button
+                    type="button"
+                    className="ytw-channel-open"
+                    disabled={!next?.channelId || !p.onOpenChannel}
+                    title={next?.channelId ? `Open ${channel}` : undefined}
+                    onClick={() => next?.channelId && p.onOpenChannel?.(next.channelId)}
+                  >
+                    <ChannelAvatar src={next?.channelAvatar ?? feed?.imageUrl ?? null} name={channel} size={40} />
+                    <span className="ytw-channel-text">
+                      <span className="ytw-channel-name">{channel}</span>
+                      {next?.subscribersText ? <span className="ytw-sub-count">{next.subscribersText}</span> : null}
+                    </span>
+                  </button>
                   {feed ? (
                     <MoreMenu
                       label={`Subscribed to ${channel}`}

@@ -45,6 +45,71 @@ data class RelatedVideo(
     val viewsText: String,
     /** "3 weeks ago". */
     val ageText: String,
+    /** The channel's id (UC…), when the answer gives it. */
+    val channelId: String? = null,
+)
+
+/** A channel in search results. */
+@Immutable
+data class SearchChannel(
+    val channelId: String,
+    val title: String,
+    val avatar: String?,
+    /** "@veritasium". */
+    val handle: String?,
+    /** "21.5M subscribers". */
+    val subscribersText: String?,
+)
+
+/** One search result: a video or a channel, in the order YouTube ranks them. */
+sealed interface SearchItem {
+    val key: String
+
+    @Immutable
+    data class Video(
+        val video: RelatedVideo,
+    ) : SearchItem {
+        override val key: String get() = "v:${video.videoId}"
+    }
+
+    @Immutable
+    data class Channel(
+        val channel: SearchChannel,
+    ) : SearchItem {
+        override val key: String get() = "c:${channel.channelId}"
+    }
+}
+
+/** One page of search results (or of a channel's videos); [next] continues it (null at the end). */
+@Immutable
+data class SearchPage(
+    val items: List<SearchItem>,
+    val next: String?,
+)
+
+/** What to search for: YouTube's own filter parameters. */
+enum class SearchFilter(
+    val params: String?,
+) {
+    ALL(null),
+    VIDEOS("EgIQAQ=="),
+    CHANNELS("EgIQAg=="),
+}
+
+/** A channel's page: its header and newest videos. */
+@Immutable
+data class ChannelPage(
+    val channelId: String,
+    val title: String,
+    val avatar: String?,
+    val banner: String?,
+    val handle: String?,
+    val subscribersText: String?,
+    /** "558 videos". */
+    val videosText: String?,
+    val description: String?,
+    val videos: List<RelatedVideo>,
+    val next: String?,
 )
 
 @Immutable
@@ -110,6 +175,35 @@ class InnerTube(
 
     suspend fun comments(token: String): CommentPage? = post("next", buildJsonObject { put("continuation", token) })?.let(::parseComments)
 
+    /** Searches all of YouTube, like youtube.com/results (Shorts and other shelves left out). */
+    suspend fun search(
+        query: String,
+        filter: SearchFilter,
+    ): SearchPage? =
+        post(
+            "search",
+            buildJsonObject {
+                put("query", query)
+                filter.params?.let { put("params", it) }
+            },
+        )?.let(::parseSearch)
+
+    /** The next page of results, or of a channel's videos ([SearchPage.next]). */
+    suspend fun more(
+        token: String,
+        channel: Boolean,
+    ): SearchPage? = post(if (channel) "browse" else "search", buildJsonObject { put("continuation", token) })?.let(::parseSearch)
+
+    /** A channel's header and its Videos tab, newest first. */
+    suspend fun channel(channelId: String): ChannelPage? =
+        post(
+            "browse",
+            buildJsonObject {
+                put("browseId", channelId)
+                put("params", CHANNEL_VIDEOS_TAB)
+            },
+        )?.let { parseChannel(channelId, it) }
+
     /** A Short: youtube.com/shorts/<id> answers itself instead of redirecting to the watch page. */
     suspend fun isShort(videoId: String): Boolean =
         withContext(Dispatchers.IO) {
@@ -172,6 +266,130 @@ class InnerTube(
         private const val CLIENT_VERSION = "2.20251120.01.00"
         private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val json = Json { ignoreUnknownKeys = true }
+
+        /** The Videos tab of a channel page. */
+        private const val CHANNEL_VIDEOS_TAB = "EgZ2aWRlb3PyBgQKAjoA"
+
+        /** Shelves (Shorts, "People also watched") are left out of results. */
+        private val SKIPPED_SHELVES =
+            setOf("shelfRenderer", "gridShelfViewModel", "reelShelfRenderer", "horizontalCardListRenderer", "richShelfRenderer", "richSectionRenderer")
+
+        /** Search results, a channel's videos, or a next page of either. */
+        fun parseSearch(o: JsonObject): SearchPage {
+            val items = mutableListOf<SearchItem>()
+            val tokens = mutableListOf<String>()
+            listOfNotNull(o["contents"], o["onResponseReceivedCommands"], o["onResponseReceivedActions"]).forEach { collect(it, items, tokens) }
+            return SearchPage(items.distinctBy { it.key }, tokens.lastOrNull())
+        }
+
+        private fun collect(
+            e: JsonElement,
+            items: MutableList<SearchItem>,
+            tokens: MutableList<String>,
+        ) {
+            when (e) {
+                is JsonArray -> e.forEach { collect(it, items, tokens) }
+                is JsonObject -> {
+                    e.obj("videoRenderer")?.let { v ->
+                        parseVideoRenderer(v)?.let { items += SearchItem.Video(it) }
+                        return
+                    }
+                    e.obj("channelRenderer")?.let { c ->
+                        parseChannelRenderer(c)?.let { items += SearchItem.Channel(it) }
+                        return
+                    }
+                    if (e.obj("lockupViewModel") != null) {
+                        parseLockup(e)?.let { items += SearchItem.Video(it) }
+                        return
+                    }
+                    e.obj("continuationItemRenderer")?.let { c ->
+                        findContinuation(c)?.let { tokens += it }
+                        return
+                    }
+                    e.forEach { (k, v) -> if (k !in SKIPPED_SHELVES) collect(v, items, tokens) }
+                }
+                else -> Unit
+            }
+        }
+
+        private fun parseVideoRenderer(v: JsonObject): RelatedVideo? {
+            val owner = v.obj("ownerText") ?: v.obj("longBylineText")
+            val live = v.arr("badges").orEmpty().any { (it as? JsonObject)?.obj("metadataBadgeRenderer")?.str("style") == "BADGE_STYLE_TYPE_LIVE_NOW" }
+            return RelatedVideo(
+                videoId = v.str("videoId") ?: return null,
+                title = v.obj("title")?.let(::text) ?: return null,
+                thumbnail = v.obj("thumbnail")?.let(::bestThumbnail),
+                durationText = v.obj("lengthText")?.let(::text) ?: if (live) "LIVE" else "",
+                channel = owner?.let(::text) ?: "",
+                channelAvatar =
+                    v
+                        .obj("channelThumbnailSupportedRenderers")
+                        ?.obj("channelThumbnailWithLinkRenderer")
+                        ?.obj("thumbnail")
+                        ?.let(::bestThumbnail),
+                viewsText = v.obj("shortViewCountText")?.let(::text) ?: v.obj("viewCountText")?.let(::text) ?: "",
+                ageText = v.obj("publishedTimeText")?.let(::text) ?: "",
+                channelId = owner?.let(::browseId),
+            )
+        }
+
+        private fun parseChannelRenderer(c: JsonObject): SearchChannel? {
+            // YouTube moved the handle into subscriberCountText and the subscribers into videoCountText
+            val texts = listOfNotNull(c.obj("subscriberCountText")?.let(::text), c.obj("videoCountText")?.let(::text))
+            return SearchChannel(
+                channelId = c.str("channelId") ?: return null,
+                title = c.obj("title")?.let(::text) ?: return null,
+                avatar = c.obj("thumbnail")?.let(::bestThumbnail),
+                handle = texts.firstOrNull { it.startsWith("@") },
+                subscribersText = texts.firstOrNull { it.contains("subscriber") },
+            )
+        }
+
+        fun parseChannel(
+            channelId: String,
+            o: JsonObject,
+        ): ChannelPage? {
+            val header = o.obj("header")?.obj("pageHeaderRenderer")
+            val view = header?.obj("content")?.obj("pageHeaderViewModel")
+            val meta = o.obj("metadata")?.obj("channelMetadataRenderer")
+            val parts =
+                view
+                    ?.obj("metadata")
+                    ?.obj("contentMetadataViewModel")
+                    ?.arr("metadataRows")
+                    .orEmpty()
+                    .flatMap { row -> (row as? JsonObject)?.arr("metadataParts").orEmpty() }
+                    .mapNotNull { (it as? JsonObject)?.obj("text")?.str("content") }
+            val title =
+                view?.obj("title")?.let { findString(it, "content") }
+                    ?: header?.str("pageTitle")
+                    ?: meta?.str("title")
+                    ?: return null
+            val videos = parseSearch(o)
+            return ChannelPage(
+                channelId = channelId,
+                title = title,
+                avatar = view?.obj("image")?.let(::findSources)?.let(::bestSourceOf) ?: meta?.obj("avatar")?.let(::bestThumbnail),
+                banner = view?.obj("banner")?.let(::findSources)?.let(::bestSourceOf),
+                handle = parts.firstOrNull { it.startsWith("@") },
+                subscribersText = parts.firstOrNull { it.contains("subscriber") },
+                videosText = parts.firstOrNull { it.endsWith("videos") || it.endsWith("video") },
+                description =
+                    view
+                        ?.obj("description")
+                        ?.obj("descriptionPreviewViewModel")
+                        ?.obj("description")
+                        ?.str("content")
+                        ?: meta?.str("description"),
+                videos = videos.items.filterIsInstance<SearchItem.Video>().map { it.video.copy(channel = it.video.channel.ifBlank { title }, channelId = channelId) },
+                next = videos.next,
+            )
+        }
+
+        private fun browseId(o: JsonObject): String? =
+            o
+                .arr("runs")
+                ?.firstNotNullOfOrNull { (it as? JsonObject)?.obj("navigationEndpoint")?.obj("browseEndpoint")?.str("browseId") }
 
         fun parsePlayer(
             videoId: String,
@@ -298,13 +516,14 @@ class InnerTube(
                     .mapNotNull { row ->
                         (row as? JsonObject)?.arr("metadataParts")?.mapNotNull { (it as? JsonObject)?.obj("text")?.str("content") }
                     }
-            val second = rows.getOrNull(1).orEmpty()
+            // A channel's own videos have one row (views, age); elsewhere the channel comes first
+            val second = if (rows.size == 1) rows[0] else rows.getOrNull(1).orEmpty()
             return RelatedVideo(
                 videoId = id,
                 title = meta?.obj("title")?.str("content") ?: return null,
                 thumbnail = thumb?.obj("image")?.let(::bestSource),
                 durationText = findString(thumb ?: JsonObject(emptyMap()), "text") ?: "",
-                channel = rows.firstOrNull()?.firstOrNull() ?: "",
+                channel = if (rows.size == 1) "" else rows.firstOrNull()?.firstOrNull() ?: "",
                 channelAvatar = meta.obj("image")?.let { findSources(it) }?.let(::bestSourceOf),
                 viewsText = second.getOrNull(0)?.let { if (it.endsWith("views") || it.endsWith("watching")) it else "$it views" } ?: "",
                 ageText = second.getOrNull(1) ?: "",
