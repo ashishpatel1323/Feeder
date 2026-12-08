@@ -78,8 +78,8 @@ Follow the Material 3 media pattern, as Google Podcasts / YouTube Music do:
   inverting (black fill, white text), no animation (check `LocalPaperMode` on Android before any
   wavy/infinite animation; web Paper turns off all transitions), images greyscale, nothing that relies
   on colour alone. Screenshot Paper alongside light and dark.
-- App icon: "Page and play" (web `public/icon.svg`, `icon-maskable.svg`, Mac `mac/assets/icon.icns`,
-  Android `drawable/ic_launcher_page_play_*`). Keep all four in step.
+- App icon: "Read to listen", two text lines turning into a sound wave (web `public/icon.svg`, `icon-maskable.svg`, Mac `mac/assets/icon.icns`,
+  Android `drawable/ic_launcher_read_listen_*`). Keep all four in step.
 
 ## Web tokens (`web/src/styles.css`, top of `:root`)
 
