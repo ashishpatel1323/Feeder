@@ -355,6 +355,25 @@ export function ItemRow(p: RowProps) {
       <Icon name={item.saved ? 'bookmarkFilled' : 'bookmark'} size={18} />
     </button>
   )
+  // Mark read / Mark unread, next to Save on every layout: outline check, filled green once read
+  const readBtn = (
+    <button
+      type="button"
+      className={`ir-save ir-read${item.read ? ' on' : ''}`}
+      aria-pressed={!!item.read}
+      aria-label={`${facts.readLabel}: ${item.title}`}
+      title={`${facts.readLabel} (M)`}
+      onClick={(e) => (stop(e), setRead(!item.read))}
+    >
+      <Icon name={item.read ? 'checkCircleFilled' : 'checkCircle'} size={18} />
+    </button>
+  )
+  const rowActs = (
+    <>
+      {readBtn}
+      {saveBtn}
+    </>
+  )
   const feedEl = isShared(item) ? (
     <span className="row-feed shared" title="Added by sharing a link">
       {siteOf(item.link) || 'Shared link'}
@@ -392,7 +411,6 @@ export function ItemRow(p: RowProps) {
       <div className="irl">
         {p.leading}
         <span className={`ir-dot${item.read ? '' : ' on'}`} aria-hidden="true" />
-        {saveBtn}
         <span className="irl-feed">
           {p.feed && !isShared(item) ? <FeedIcon feed={p.feed} /> : null}
           {feedEl}
@@ -410,6 +428,7 @@ export function ItemRow(p: RowProps) {
           <span className="irl-time" title={new Date(item.sortTime).toLocaleString()}>
             {relativeTime(item.sortTime)}
           </span>
+          {rowActs}
           {moreBtn}
         </span>
       </div>
@@ -457,7 +476,7 @@ export function ItemRow(p: RowProps) {
             Open
           </button>
           <span className="mf-sp" />
-          {saveBtn}
+          {rowActs}
           {moreBtn}
         </div>
         {extrasEl}
@@ -480,6 +499,7 @@ export function ItemRow(p: RowProps) {
             </span>
             <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
               {playBtn}
+              {rowActs}
               {moreBtn}
             </span>
           </div>
@@ -511,6 +531,7 @@ export function ItemRow(p: RowProps) {
             </span>
             <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
               {playBtn}
+              {rowActs}
               {moreBtn}
             </span>
           </div>
@@ -550,6 +571,8 @@ export function ItemRow(p: RowProps) {
           {/* Material 3 list row: at most one action (Play/Pause for episodes and videos), the rest in ⋮ */}
           <span className="ir-trail" ref={trail} onClick={stop} onPointerDown={stop}>
             {playBtn}
+            {/* Feed lists (a layout picked): Mark read and Save beside ⋮, as in every layout */}
+            {layout ? rowActs : null}
             {moreBtn}
           </span>
         </div>
