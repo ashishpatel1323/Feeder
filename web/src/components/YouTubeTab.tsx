@@ -38,12 +38,14 @@ import { FolderFilter } from './FolderFilter'
 import { preloadYouTubePlayer } from './YouTubeFrame'
 import { ShortsPlayer } from './ShortsPlayer'
 import { confirmDelete, itemCount } from '../lib/confirmDelete'
+import { YouTubeChannel, YouTubeSearch } from './YouTubeSearch'
 
 const sync = () => syncNow().catch(() => undefined)
 /** Rows drawn at first; more as the list is scrolled. */
 const PAGE = 40
 
-export type YouTubeView = 'subs' | 'channels'
+/** Subscriptions, the channel manager, search, or a channel's page (channel:<UC…>) */
+export type YouTubeView = 'subs' | 'channels' | 'search' | `channel:${string}`
 
 /** The tab's data, shared by the screens and the video page (prev/next, Subscribe). */
 export function useYouTubeData(feeds: Feed[], items: Item[], groups: readonly string[]) {
@@ -72,6 +74,8 @@ export function YouTubeTab(p: {
   items: Item[]
   onView: (v: YouTubeView) => void
   onOpenVideo: (row: VideoRow, order: VideoRow[]) => void
+  /** Plays a video from search or a channel page (not one of the feeds' articles) */
+  onPlay: (videoId: string) => void
   onMenu?: () => void
   toast: (m: string) => void
   /** Feeds' own handlers (the videos are articles): synced, with the same delete confirmation and Undo */
@@ -80,6 +84,9 @@ export function YouTubeTab(p: {
 }) {
   const [prefs, setPrefs] = useTabPrefs()
   const state = useYouTubeData(p.feeds, p.items, prefs.groups)
+  if (p.view === 'search') return <YouTubeSearch feeds={p.feeds} onBack={() => p.onView('subs')} onPlay={p.onPlay} onOpenChannel={(id) => p.onView(`channel:${id}`)} toast={p.toast} />
+  if (p.view.startsWith('channel:'))
+    return <YouTubeChannel channelId={p.view.slice('channel:'.length)} feeds={p.feeds} onBack={() => (history.length > 1 ? history.back() : p.onView('subs'))} onPlay={p.onPlay} toast={p.toast} />
   if (p.view === 'channels') return <ChannelManager channels={state.channels} groups={state.groups} prefs={prefs} setPrefs={setPrefs} onBack={() => p.onView('subs')} toast={p.toast} />
   return <Subscriptions state={state} prefs={prefs} setPrefs={setPrefs} {...p} />
 }
@@ -98,8 +105,8 @@ function Subscriptions(p: {
   onDelete: (items: Item[]) => void
 }) {
   const { state, prefs } = p
-  const [query, setQuery] = useState('')
-  const [searching, setSearching] = useState(false)
+  // Searching moved to all of YouTube (YouTubeSearch); the list itself is not filtered
+  const query = ''
   const [shown, setShown] = useState(PAGE)
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [editGroups, setEditGroups] = useState(false)
@@ -255,18 +262,12 @@ function Subscriptions(p: {
         </span>
         <h1>Subscriptions</h1>
         <span className="yt-head-actions">
-          <IconButton icon="search" label="Search subscriptions" active={searching} onClick={() => (searching ? (setSearching(false), setQuery('')) : setSearching(true))} />
+          <IconButton icon="search" label="Search YouTube" onClick={() => p.onView('search')} />
           <IconButton icon={prefs.grid ? 'viewAgenda' : 'gridView'} label={prefs.grid ? 'Show as list' : 'Show as cards'} onClick={() => p.setPrefs({ grid: !prefs.grid })} />
           <IconButton icon="refresh" label={refreshing ? `Refreshing ${refreshing}` : 'Refresh YouTube feeds'} disabled={!!refreshing} onClick={() => void refresh()} />
           <IconButton icon="tune" label="Manage subscriptions" onClick={() => p.onView('channels')} />
         </span>
       </div>
-      {searching ? (
-        <div className="yt-search">
-          <Icon name="search" size={18} />
-          <input autoFocus type="search" placeholder="Search subscriptions…" aria-label="Search subscriptions" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setSearching(false), setQuery(''))} />
-        </div>
-      ) : null}
       {state.channels.length ? (
         <>
           <div className="yt-chips">

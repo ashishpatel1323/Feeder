@@ -10,9 +10,9 @@ import { compactNumber } from './discover'
 import { pickedFolders, readPicked } from './folderFilter'
 import { isWatched } from './videopos'
 import { youtubeVideoId } from './youtube'
-import type { CommentPage, VideoMeta, WatchNext } from '../../server/youtube'
+import type { ChannelPage, CommentPage, RelatedVideo, SearchFilter, SearchItem, SearchPage, VideoMeta, WatchNext } from '../../server/youtube'
 
-export type { Comment, CommentPage, RelatedVideo, WatchNext } from '../../server/youtube'
+export type { ChannelPage, Comment, CommentPage, RelatedVideo, SearchChannel, SearchFilter, SearchItem, SearchPage, WatchNext } from '../../server/youtube'
 
 /** A YouTube channel or playlist feed (youtube.com/feeds/videos.xml?…). */
 export function isYouTubeFeed(url: string): boolean {
@@ -314,6 +314,49 @@ export function fetchNext(videoId: string): Promise<WatchNext | null> {
     nextCache.set(videoId, p)
   }
   return p
+}
+
+/** Searches all of YouTube (videos and channels, Shorts left out); null when it could not be reached. */
+export const searchYouTube = (query: string, filter: SearchFilter) =>
+  getJson<SearchPage>(`/api/youtube/search?q=${encodeURIComponent(query)}&filter=${filter}`)
+
+/** The next page of results ([channel] = of a channel's videos). */
+export const fetchMore = (token: string, channel: boolean) =>
+  getJson<SearchPage>(`/api/youtube/more?token=${encodeURIComponent(token)}${channel ? '&channel=1' : ''}`)
+
+/** A channel's header and newest videos. */
+export const fetchChannel = (id: string) => getJson<ChannelPage>(`/api/youtube/channel?id=${encodeURIComponent(id)}`)
+
+export const searchItemKey = (i: SearchItem) => (i.kind === 'video' ? `v:${i.video.videoId}` : `c:${i.channel.channelId}`)
+
+/** A next page of a channel's videos, with the channel filled in. */
+export const channelVideos = (page: SearchPage, channelId: string, title: string): RelatedVideo[] =>
+  page.items.flatMap((i) => (i.kind === 'video' ? [{ ...i.video, channel: i.video.channel || title, channelId }] : []))
+
+const RECENT_KEY = 'feeder.ytSearchRecent'
+const MAX_RECENT = 12
+
+/** Recent YouTube searches on this device, newest first. */
+export function loadRecentSearches(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): string[] {
+  try {
+    const v: unknown = JSON.parse(storage?.getItem(RECENT_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** Puts [query] first (once, whatever its case); returns the new list. */
+export function rememberSearch(query: string, storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage): string[] {
+  const list = [query, ...loadRecentSearches(storage).filter((q) => q.toLowerCase() !== query.toLowerCase())].slice(0, MAX_RECENT)
+  storage?.setItem(RECENT_KEY, JSON.stringify(list))
+  return list
+}
+
+export function forgetSearch(query: string, storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage): string[] {
+  const list = loadRecentSearches(storage).filter((q) => q !== query)
+  storage?.setItem(RECENT_KEY, JSON.stringify(list))
+  return list
 }
 
 export const fetchComments = (token: string) => getJson<CommentPage>(`/api/youtube/comments?token=${encodeURIComponent(token)}`)
