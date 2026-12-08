@@ -276,6 +276,7 @@ fun SwipeableFeedItemPreview(
                 onPrimary = onPrimary,
                 onListen = { if (selectionMode && onToggleSelect != null) onToggleSelect() else onListen() },
                 onToggleSave = { if (selectionMode && onToggleSelect != null) onToggleSelect() else onToggleBookmark() },
+                onToggleRead = { if (selectionMode && onToggleSelect != null) onToggleSelect() else onSwipe(item.unread) },
                 onMore = { if (selectionMode && onToggleSelect != null) onToggleSelect() else showActions = true },
                 primaryLabel = pauseLabel,
                 primaryIcon = pauseIcon,
@@ -313,6 +314,11 @@ fun SwipeableFeedItemPreview(
                         primaryLabel = pauseLabel,
                         primaryIcon = pauseIcon,
                         onContentLayout = onContentLayout,
+                        // Mark read and Save, as on every other layout
+                        trailing = {
+                            ReadButton(model.kind, model.read, buttons.onToggleRead)
+                            SaveButton(model.saved, buttons.onToggleSave)
+                        },
                         // The parent above offers them (with Share, Read above/below…)
                         accessibilityActions = false,
                         modifier = rowModifier,

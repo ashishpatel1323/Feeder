@@ -19,10 +19,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +74,7 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 
 /**
  * What a row in the List, Expanded, Card and Magazine layouts can do from its own buttons. The
- * rest (Mark read, Share, Delete…) is in the ⋮ sheet ([onMore]), the swipes and TalkBack actions.
+ * rest (Share, Delete…) is in the ⋮ sheet ([onMore]), the swipes and TalkBack actions.
  */
 @Immutable
 class FeedRowButtons(
@@ -81,6 +83,7 @@ class FeedRowButtons(
     // Read aloud, for articles (Expanded's main button)
     val onListen: () -> Unit,
     val onToggleSave: () -> Unit,
+    val onToggleRead: () -> Unit,
     val onMore: () -> Unit,
     // "Pause" while this one plays
     val primaryLabel: String? = null,
@@ -152,9 +155,31 @@ private fun Snippet(
     }
 }
 
+/**
+ * The quick Mark read button, beside Save: an outlined check, a filled green check once read
+ * (tapping it again marks it unread).
+ */
+@Composable
+internal fun ReadButton(
+    kind: ItemKind,
+    read: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = markReadLabel(kind, read)
+    PlainTooltipBox(tooltip = { Text(label) }) {
+        IconButton(onClick = onClick) {
+            Icon(
+                if (read) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                contentDescription = label,
+                tint = if (read) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 /** The quick Save button: an outlined bookmark, filled once saved. */
 @Composable
-private fun SaveButton(
+internal fun SaveButton(
     saved: Boolean,
     onClick: () -> Unit,
 ) {
@@ -268,6 +293,7 @@ fun FeedListRow(
             }
         }
         PlayButton(model, buttons)
+        ReadButton(model.kind, model.read, buttons.onToggleRead)
         SaveButton(model.saved, buttons.onToggleSave)
         MoreButton(model.title, buttons.onMore)
     }
@@ -323,6 +349,7 @@ fun FeedExpandedCard(
                     Text(label)
                 }
                 Spacer(Modifier.weight(1f))
+                ReadButton(model.kind, model.read, buttons.onToggleRead)
                 SaveButton(model.saved, buttons.onToggleSave)
                 MoreButton(model.title, buttons.onMore)
             }
@@ -370,6 +397,7 @@ fun FeedMagazineRow(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Meta(metaText(model), modifier = Modifier.weight(1f))
             PlayButton(model, buttons)
+            ReadButton(model.kind, model.read, buttons.onToggleRead)
             SaveButton(model.saved, buttons.onToggleSave)
             MoreButton(model.title, buttons.onMore)
         }
@@ -423,6 +451,7 @@ fun FeedGridCard(
             }
             Spacer(Modifier.weight(1f))
             PlayButton(model, buttons)
+            ReadButton(model.kind, model.read, buttons.onToggleRead)
             SaveButton(model.saved, buttons.onToggleSave)
             MoreButton(model.title, buttons.onMore)
         }

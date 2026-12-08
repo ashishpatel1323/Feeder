@@ -13539,7 +13539,7 @@ span.pl-brief-title {
 
 /* ---------------------------------------------------------------- list layouts (View chip, keys 1-5) */
 
-/* Quick Save at the row start (List, Expanded): filled and green when saved */
+/* Row Mark read and Save buttons (every layout): filled and green when on */
 .ir-save {
   display: grid;
   place-items: center;
@@ -13652,7 +13652,6 @@ span.pl-brief-title {
 }
 @media (max-width: 720px) {
   .irl-feed,
-  .row.ir.lay-list .ir-save,
   .irl-snip {
     display: none;
   }
