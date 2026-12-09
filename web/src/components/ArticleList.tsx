@@ -4,6 +4,7 @@ import type { Group } from '../lib/listquery'
 import { updateSettings, type Grouping, type Settings, type ShowFilter, type Sorting } from '../lib/settings'
 import { useNetwork } from '../lib/offline'
 import { Icon, IconButton } from './Icon'
+import { PanelShowButton } from './PanelShowButton'
 import { MoreMenu, type MoreMenuEntry } from './MoreMenu'
 import type { Toast } from '../lib/toast'
 import { effectiveLayout, layoutForKey, LAYOUTS, OLDER_THAN, cutoffDaysAgo, type ListLayout } from '../lib/listLayout'
@@ -23,6 +24,8 @@ interface Props {
   selectedId: string | null
   onOpen: (item: Item) => void
   onMenu?: () => void
+  /** Wide screens with the docked Feeds panel hidden: shows it again. */
+  onShowPanel?: () => void
   onMarkAllRead: () => void
   onDeleteRead: () => void
   /** From the right-click menu and the selection bar: one article or all selected ones. */
@@ -413,6 +416,7 @@ export function ArticleList(p: Props) {
         <span className="only-narrow">
           {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
         </span>
+        <PanelShowButton onShow={p.onShowPanel} />
         <h1 className="pane-title" title={p.title}>
           {p.title}
         </h1>
@@ -472,7 +476,6 @@ export function ArticleList(p: Props) {
                   'separator' as const,
                 ]
               : []),
-            { icon: 'bookmark', label: 'Show saved only', checked: s.show === 'saved', onClick: () => updateSettings({ show: s.show === 'saved' ? 'unread' : 'saved' }) },
             { icon: 'download', label: 'Show downloaded only', checked: s.show === 'downloaded', onClick: () => updateSettings({ show: s.show === 'downloaded' ? 'unread' : 'downloaded' }) },
             'separator',
             { icon: 'download', label: s.offlineMode ? 'Go online' : 'Go offline', checked: s.offlineMode, onClick: () => updateSettings({ offlineMode: !s.offlineMode }), hidden: !network },
@@ -496,10 +499,9 @@ export function ArticleList(p: Props) {
           <IconButton icon="delete" label="Delete" onClick={() => remove(selected)} />
         </div>
       ) : null}
-      {p.onAddLink ? <AddLinkBar onAdd={p.onAddLink} kind={savedKind} onKind={setSavedKind} /> : null}
       <div className="list-filters">
         <div className="filter-row">
-          {/* Unread | All articles; Saved and Downloaded are in ⋮ (and Saved has its own place in the rail) */}
+          {/* Unread | All articles | Saved (Saved replaced its own tab); Downloaded is in ⋮ */}
           <span className="show-switch" role="radiogroup" aria-label="Show">
             <button type="button" role="radio" aria-checked={s.show === 'unread'} className={s.show === 'unread' ? 'on' : ''} onClick={() => updateSettings({ show: 'unread' })}>
               {p.counts.unread ? <b className="show-n">{p.counts.unread}</b> : null}
@@ -508,11 +510,16 @@ export function ArticleList(p: Props) {
             <button type="button" role="radio" aria-checked={s.show === 'all'} className={s.show === 'all' ? 'on' : ''} onClick={() => updateSettings({ show: 'all' })}>
               All articles
             </button>
+            <button type="button" role="radio" aria-checked={s.show === 'saved'} className={s.show === 'saved' ? 'on' : ''} onClick={() => updateSettings({ show: 'saved' })} title="Saved articles, shared links and videos (G then V)">
+              <Icon name={s.show === 'saved' ? 'bookmarkFilled' : 'bookmark'} size={16} />
+              Saved
+              {s.show === 'saved' && countOf('saved') ? <b className="show-n">{countOf('saved')}</b> : null}
+            </button>
           </span>
-          {s.show === 'saved' || s.show === 'downloaded' ? (
+          {s.show === 'downloaded' ? (
             <button className="chip on" aria-pressed onClick={() => updateSettings({ show: 'unread' })} title="Show unread again">
-              <Icon name={s.show === 'saved' ? 'bookmarkFilled' : 'download'} size={16} />
-              {s.show === 'saved' ? `Saved (${countOf('saved')})` : `Downloaded (${countOf('downloaded')})`}
+              <Icon name="download" size={16} />
+              {`Downloaded (${countOf('downloaded')})`}
               <Icon name="close" size={16} />
             </button>
           ) : null}
@@ -542,6 +549,8 @@ export function ArticleList(p: Props) {
           </span>
         </div>
       </div>
+      {/* Saved: paste a link to save it, below the switch so the switch stays put */}
+      {p.onAddLink ? <AddLinkBar onAdd={p.onAddLink} kind={savedKind} onKind={setSavedKind} /> : null}
       {sheet ? <SortGroupSheet s={s} onClose={() => setSheet(false)} /> : null}
       <div className={`list-scroll ls-${layout}`}>
         {total === 0 ? <p className="empty">Nothing here. Try another tab, turn off Today, or refresh.</p> : null}

@@ -14364,3 +14364,20 @@ span.pl-brief-title {
 .ytw-channel-open:disabled {
   cursor: default;
 }
+
+/* ---------------------------------------------------------------- hide/show the docked Feeds panel */
+/* Only where the panel docks beside the rail (over 1100px); below that it is the ☰ drawer */
+.panel-hide,
+.panel-show {
+  display: none;
+}
+@media (min-width: 1101px) {
+  .panel-hide {
+    display: inline-flex;
+    margin-left: -6px;
+  }
+  .app.nav-collapsed .panel-show {
+    display: inline-flex;
+    margin-left: -8px;
+  }
+}
