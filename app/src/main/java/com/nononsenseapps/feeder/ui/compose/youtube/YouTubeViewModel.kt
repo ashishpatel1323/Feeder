@@ -65,6 +65,8 @@ data class VideoRow(
     val isLive: Boolean,
     /** 0..1 watched, 0 when not started. */
     val progress: Float,
+    /** The channel's folder ("" = none). */
+    val folder: String = "",
 ) {
     val articleKey: String get() = VideoPositions.articleKey(item.feedUrl.toString(), item.guid)
 }
@@ -78,13 +80,21 @@ data class YouTubeViewState(
     /** Groups picked in the filter that still exist; empty = All. */
     val picked: List<String> = emptyList(),
     val grid: Boolean = false,
+    /** What the filters leave in: regular videos, and Shorts (all of them when Type is Shorts, else the newest 30). */
     val videos: List<VideoRow> = emptyList(),
     val shorts: List<VideoRow> = emptyList(),
+    val status: WatchStatus = WatchStatus.ALL,
+    val kind: VideoKind = VideoKind.ALL,
+    /** The filter panel's counts and the Shorts that pass the filters (before the shelf's cap). */
+    val listing: VideoListing = VideoListing(),
     val refreshing: Boolean = false,
     val lastRefreshed: Instant? = null,
     val sort: ChannelSort = ChannelSort.NAME,
 ) {
     val hasChannels: Boolean get() = channels.isNotEmpty()
+
+    /** Filters other than "everything": the Filter button's badge. */
+    val activeFilters: Int get() = (if (status != WatchStatus.ALL) 1 else 0) + (if (kind != VideoKind.ALL) 1 else 0) + (if (picked.isNotEmpty()) 1 else 0)
 
     /** The feed that follows the channel [channelId] (UC…), or null when not subscribed. */
     fun feedIdForChannel(channelId: String): Long? = channels.firstOrNull { it.url.query?.contains("channel_id=$channelId") == true }?.id
@@ -132,6 +142,8 @@ class YouTubeViewModel(
             Local(
                 groups = loadGroups(),
                 grid = prefs.getBoolean(KEY_GRID, false),
+                status = prefs.getString(KEY_STATUS, null)?.let { s -> WatchStatus.entries.firstOrNull { it.name == s } } ?: WatchStatus.ALL,
+                kind = prefs.getString(KEY_KIND, null)?.let { s -> VideoKind.entries.firstOrNull { it.name == s } } ?: VideoKind.ALL,
                 sort = prefs.getString(KEY_SORT, null)?.let { s -> ChannelSort.entries.firstOrNull { it.name == s } } ?: ChannelSort.NAME,
             ),
         )
@@ -142,6 +154,8 @@ class YouTubeViewModel(
     private data class Local(
         val groups: Set<String>,
         val grid: Boolean,
+        val status: WatchStatus,
+        val kind: VideoKind,
         val sort: ChannelSort,
         val refreshing: Boolean = false,
     )
@@ -173,11 +187,9 @@ class YouTubeViewModel(
                 .distinct()
                 .sortedWith(String.CASE_INSENSITIVE_ORDER)
         val picked = pickedFolders(l.groups, groups)
-        val inGroup = if (picked.isEmpty()) null else channels.filter { it.tag in picked }.map { it.id }.toSet()
         val byId = channels.associateBy { it.id }
         val rows =
             items
-                .filter { inGroup == null || it.feedId in inGroup }
                 .mapNotNull { item ->
                     val id = youtubeVideoId(item.link) ?: return@mapNotNull null
                     val m = meta[id]
@@ -198,16 +210,21 @@ class YouTubeViewModel(
                             } else {
                                 0f
                             },
+                        folder = byId[item.feedId]?.tag ?: "",
                     )
                 }
+        val listing = videoListing(rows, picked, l.status, l.kind)
         return YouTubeViewState(
             loaded = true,
             channels = channels,
             groups = groups,
             picked = picked,
             grid = l.grid,
-            videos = rows.filterNot { it.isShort },
-            shorts = rows.filter { it.isShort }.take(MAX_SHORTS),
+            videos = listing.videos,
+            shorts = if (l.kind == VideoKind.SHORTS) listing.shorts else listing.shorts.take(MAX_SHORTS),
+            status = l.status,
+            kind = l.kind,
+            listing = listing,
             refreshing = l.refreshing,
             lastRefreshed = channels.maxOfOrNull { it.lastSync }?.takeIf { it.isAfter(Instant.EPOCH) },
             sort = l.sort,
@@ -233,6 +250,23 @@ class YouTubeViewModel(
         prefs.getStringSet(KEY_GROUPS, null)?.toSet()
             ?: prefs.getString(KEY_GROUP, null)?.let { setOf(it) }
             ?: emptySet()
+
+    fun setStatus(status: WatchStatus) {
+        prefs.edit { putString(KEY_STATUS, status.name) }
+        local.value = local.value.copy(status = status)
+    }
+
+    fun setKind(kind: VideoKind) {
+        prefs.edit { putString(KEY_KIND, kind.name) }
+        local.value = local.value.copy(kind = kind)
+    }
+
+    /** Reset in the filter sheet: every video of every folder. */
+    fun resetFilters() {
+        setStatus(WatchStatus.ALL)
+        setKind(VideoKind.ALL)
+        selectGroups(emptySet())
+    }
 
     fun toggleGrid() {
         val grid = !local.value.grid
@@ -474,6 +508,8 @@ class YouTubeViewModel(
         private const val KEY_GROUP = "group"
         private const val KEY_GROUPS = "groups"
         private const val KEY_GRID = "grid"
+        private const val KEY_STATUS = "status"
+        private const val KEY_KIND = "kind"
         private const val KEY_SORT = "channel_sort"
         private const val MAX_ITEMS = 1500
         private const val MAX_SHORTS = 30
