@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Settings
@@ -41,7 +40,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Settings
@@ -74,7 +72,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.db.room.ID_ALL_FEEDS
-import com.nononsenseapps.feeder.db.room.ID_SAVED_ARTICLES
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,7 +89,6 @@ enum class MainTab {
 
     /** Ebooks, Audiobooks, ZIM and Player, as subtabs of one destination */
     BOOKS,
-    SAVED,
     HIGHLIGHTS,
     DOWNLOADS,
     HISTORY,
@@ -107,8 +103,8 @@ enum class MainTab {
 /** Bar tab names saved before Books existed: each of them is Books now. */
 private val OLD_BOOK_TABS = setOf("EBOOKS", "AUDIOBOOKS", "ZIM")
 
-/** Library (gone) was mostly Saved. */
-private const val OLD_LIBRARY_TAB = "LIBRARY"
+/** Library and Saved (both gone): Saved is the Show switch's third choice in Feeds now. */
+private val OLD_SAVED_TABS = setOf("LIBRARY", "SAVED")
 
 /**
  * Which tabs the bottom bar shows, in order (Customize tab bar). At most [MAX] tabs, at least one,
@@ -121,7 +117,7 @@ object BottomBarTabs {
 
     /** At most this many tabs in the bar, not counting More. */
     const val MAX = 4
-    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.SAVED, MainTab.SEARCH)
+    val DEFAULT = listOf(MainTab.HOME, MainTab.FEEDS, MainTab.PLAYLISTS, MainTab.SEARCH)
 
     private val _tabs = MutableStateFlow<List<MainTab>?>(null)
 
@@ -152,7 +148,7 @@ object BottomBarTabs {
                     val name = raw.trim()
                     when (name) {
                         in OLD_BOOK_TABS -> MainTab.BOOKS
-                        OLD_LIBRARY_TAB -> MainTab.SAVED
+                        in OLD_SAVED_TABS -> MainTab.FEEDS
                         else -> MainTab.entries.firstOrNull { it.name == name }
                     }
                 },
@@ -205,8 +201,7 @@ fun mainTabOf(
 ): MainTab? {
     return when (route) {
         HomeDestination.route -> MainTab.FEEDS
-        FeedDestination.route ->
-            if (feedId == ID_SAVED_ARTICLES) MainTab.SAVED else MainTab.FEEDS
+        FeedDestination.route -> MainTab.FEEDS
         DiscoverDestination.route -> MainTab.FEEDS
         PlaylistsDestination.route -> MainTab.PLAYLISTS
         DownloadsDestination.route -> MainTab.DOWNLOADS
@@ -252,7 +247,6 @@ object FeedsViewPreference {
 }
 
 private val latestRoute = "feed?id=$ID_ALL_FEEDS&tag="
-private val savedRoute = "feed?id=$ID_SAVED_ARTICLES&tag="
 
 /**
  * Switches the Feeds tab between Latest, By feed and Discover. Home stays under the other two, so
@@ -300,7 +294,6 @@ fun NavController.openTab(
         when (tab) {
             MainTab.YOUTUBE -> YouTubeDestination.route
             MainTab.PLAYLISTS -> "playlists"
-            MainTab.SAVED -> savedRoute
             MainTab.HIGHLIGHTS -> HighlightsDestination.route
             MainTab.DOWNLOADS -> DownloadsDestination.route
             MainTab.SETTINGS -> SettingsDestination.route
@@ -410,7 +403,6 @@ internal fun MainTab.look(): Triple<ImageVector, ImageVector, Int> =
         MainTab.PLAYLISTS -> Triple(Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic, R.string.playlists)
         MainTab.YOUTUBE -> Triple(Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions, R.string.tab_youtube)
         MainTab.BOOKS -> Triple(Icons.Filled.AutoStories, Icons.Outlined.AutoStories, R.string.tab_books)
-        MainTab.SAVED -> Triple(Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, R.string.tab_saved)
         MainTab.HIGHLIGHTS -> Triple(Icons.Filled.BorderColor, Icons.Outlined.BorderColor, R.string.highlights)
         MainTab.DOWNLOADS -> Triple(Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline, R.string.downloads)
         MainTab.HISTORY -> Triple(Icons.Filled.History, Icons.Outlined.History, R.string.tab_history)

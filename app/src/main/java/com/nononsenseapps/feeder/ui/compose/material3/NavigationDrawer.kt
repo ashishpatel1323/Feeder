@@ -363,6 +363,11 @@ fun DismissibleNavigationDrawer(
     modifier: Modifier = Modifier,
     drawerState: DrawerState = rememberDrawerState(DrawerValue.Closed),
     gesturesEnabled: Boolean = true,
+    /**
+     * Docked panel (Feeder, tablets): the content narrows to the room the open drawer leaves,
+     * instead of sliding off the screen's edge.
+     */
+    shrinkContent: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val drawerWidth = getContainerWidth()
@@ -411,8 +416,24 @@ fun DismissibleNavigationDrawer(
             }
         }) { measurables, constraints ->
             val sheetPlaceable = measurables[0].measure(constraints)
-            val contentPlaceable = measurables[1].measure(constraints)
-            layout(contentPlaceable.width, contentPlaceable.height) {
+            val contentConstraints =
+                if (shrinkContent && constraints.hasBoundedWidth) {
+                    // While settled, go by open/closed: the offset isn't set yet on the first pass
+                    // when the drawer starts open
+                    val offset =
+                        when {
+                            drawerState.isAnimationRunning -> drawerState.offset.value.roundToInt()
+                            drawerState.isOpen -> 0
+                            else -> -sheetPlaceable.width
+                        }
+                    val shown = (sheetPlaceable.width + offset).coerceIn(0, constraints.maxWidth)
+                    val width = constraints.maxWidth - shown
+                    constraints.copy(minWidth = minOf(constraints.minWidth, width), maxWidth = width)
+                } else {
+                    constraints
+                }
+            val contentPlaceable = measurables[1].measure(contentConstraints)
+            layout(if (shrinkContent) constraints.maxWidth else contentPlaceable.width, contentPlaceable.height) {
                 contentPlaceable.placeRelative(
                     sheetPlaceable.width + drawerState.offset.value.roundToInt(),
                     0,
