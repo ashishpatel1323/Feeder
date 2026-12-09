@@ -13,7 +13,6 @@
   <string name="show_switch_label">Show</string>
   <string name="show_unread_count">%1$d Unread</string>
   <string name="show_all_articles">All articles</string>
-  <string name="show_saved_only">Show saved only</string>
   <string name="show_downloaded_only">Show downloaded only</string>
   <string name="clear_filter">Clear %1$s filter</string>
   <!-- Row actions -->

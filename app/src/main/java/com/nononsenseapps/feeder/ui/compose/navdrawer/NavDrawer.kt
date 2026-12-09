@@ -89,6 +89,8 @@ fun ScreenWithNavDrawer(
     showFolderControls: Boolean = false,
     onExpandAllTags: () -> Unit = {},
     onCollapseAllTags: () -> Unit = {},
+    /** Tablets: the drawer is a docked panel that stays open when a feed is picked. */
+    docked: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -103,11 +105,14 @@ fun ScreenWithNavDrawer(
         modifier =
             modifier
                 .onKeyEventLikeEscape {
-                    coroutineScope.launch {
-                        drawerState.close()
+                    if (!docked) {
+                        coroutineScope.launch {
+                            drawerState.close()
+                        }
                     }
                 },
         drawerState = drawerState,
+        shrinkContent = docked,
         drawerContent = {
             DismissibleDrawerSheet {
                 ListOfFeedsAndTags(
@@ -117,7 +122,7 @@ fun ScreenWithNavDrawer(
                     { item ->
                         coroutineScope.launch {
                             onDrawerItemSelect(item.id, item.tag)
-                            drawerState.close()
+                            if (!docked) drawerState.close()
                         }
                     },
                     modifier =

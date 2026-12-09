@@ -28,6 +28,7 @@ import {
 import { updateSettings, type Settings } from '../lib/settings'
 import { syncNow } from '../lib/sync2'
 import { Icon, type IconName } from './Icon'
+import { PanelShowButton } from './PanelShowButton'
 import { MoreMenu } from './MoreMenu'
 
 interface Props {
@@ -49,6 +50,8 @@ interface Props {
   /** Latest | By feed */
   feedsSwitch: ReactNode
   onMenu?: () => void
+  /** Wide screens with the docked Feeds panel hidden: shows it again. */
+  onShowPanel?: () => void
   toast: (m: string) => void
 }
 
@@ -424,6 +427,7 @@ export function HomePage(p: Props) {
               </button>
             ) : null}
           </span>
+          <PanelShowButton onShow={p.onShowPanel} />
           {openFolder !== null ? (
             <>
               <button type="button" className="mf-ib" title="Back to Home (Esc)" aria-label="Back to Home" onClick={() => setOpenFolder(null)}>

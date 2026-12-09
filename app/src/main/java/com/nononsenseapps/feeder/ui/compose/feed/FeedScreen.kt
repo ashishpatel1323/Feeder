@@ -110,6 +110,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -207,6 +208,7 @@ import com.nononsenseapps.feeder.util.logDebug
 import com.nononsenseapps.feeder.util.stripTrackingParameters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.compose.instance
@@ -323,7 +325,21 @@ fun FeedScreen(
 
     val toolbarColor = MaterialTheme.colorScheme.surface.toArgb()
 
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    // Tablets (840dp and wider): the folders drawer is a docked panel that stays open while you
+    // pick feeds, until ☰ hides it (remembered). Phones keep the drawer that closes on pick.
+    val context = LocalContext.current
+    val dockedPanel = LocalConfiguration.current.screenWidthDp >= DOCKED_PANEL_MIN_WIDTH_DP
+    val drawerState =
+        rememberDrawerState(
+            initialValue = if (dockedPanel && FeedsPanelPreference.isOpen(context)) DrawerValue.Open else DrawerValue.Closed,
+        )
+    if (dockedPanel) {
+        LaunchedEffect(drawerState) {
+            snapshotFlow { drawerState.currentValue }
+                .drop(1)
+                .collect { FeedsPanelPreference.setOpen(context, it == DrawerValue.Open) }
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val undoText = stringResource(R.string.undo_delete_article)
@@ -373,7 +389,8 @@ fun FeedScreen(
     val focusNavDrawer = remember { FocusRequester() }
 
     BackHandler(
-        enabled = drawerState.isOpen,
+        // A docked panel is part of the screen: Back leaves the screen as usual
+        enabled = drawerState.isOpen && !dockedPanel,
         onBack = {
             if (drawerState.isOpen) {
                 coroutineScope.launch {
@@ -415,6 +432,7 @@ fun FeedScreen(
             focusRequester = focusNavDrawer,
             drawerState = drawerState,
             navDrawerListState = navDrawerListStateToUse,
+            docked = dockedPanel,
         ) {
             FeedScreen(
                 viewState = viewState,
@@ -1079,10 +1097,9 @@ fun FeedScreen(
                                     Text(stringResource(if (viewState.offlineMode) R.string.go_online else R.string.go_offline))
                                 },
                             )
-                            // Saved and Downloaded moved here from the Show filter; a chip shows while one is on
+                            // Downloaded lives here (Saved is in the Show switch); a chip shows while it is on
                             if (viewState.currentFeedOrTag.isNotSavedArticles) {
                                 listOf(
-                                    FeedListShow.SAVED to R.string.show_saved_only,
                                     FeedListShow.DOWNLOADED to R.string.show_downloaded_only,
                                 ).forEach { (option, label) ->
                                     val on = viewState.filter.show == option
@@ -1093,7 +1110,7 @@ fun FeedScreen(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                if (option == FeedListShow.SAVED) Icons.Outlined.BookmarkBorder else Icons.Outlined.DownloadForOffline,
+                                                Icons.Outlined.DownloadForOffline,
                                                 contentDescription = null,
                                             )
                                         },
@@ -2421,4 +2438,20 @@ fun PlainTooltipBox(
         modifier = modifier,
         content = content,
     )
+}
+
+/** From this width (Material's Expanded window class) the Feeds drawer is a docked panel. */
+private const val DOCKED_PANEL_MIN_WIDTH_DP = 840
+
+/** Whether the docked Feeds panel (tablets) is shown: hidden with ☰, remembered on this device. */
+private object FeedsPanelPreference {
+    private const val PREFS = "main_tabs"
+    private const val KEY = "feeds_panel_open"
+
+    fun isOpen(context: android.content.Context): Boolean = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY, true)
+
+    fun setOpen(
+        context: android.content.Context,
+        open: Boolean,
+    ) = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY, open).apply()
 }
