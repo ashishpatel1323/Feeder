@@ -18,6 +18,10 @@ const SWIPE_PX = 60
 /** One wheel gesture moves one Short, however many wheel events it sends. */
 const WHEEL_GAP_MS = 450
 const PLAYING = 1
+/** How long a Short may take to start before YouTube's own player is uncovered. */
+const STALL_MS = 3500
+/** How long the "won't play here" note shows before the next Short. */
+const SKIP_MS = 1800
 
 export function ShortsPlayer(p: {
   /** The shelf as it is now: deleted Shorts drop out, an Undo brings them back in place */
@@ -96,6 +100,23 @@ export function ShortsPlayer(p: {
   // Progress line at the bottom; the thumbnail shows until it plays
   const [progress, setProgress] = useState(0)
   const [started, setStarted] = useState(false)
+  // Not playing after a few seconds (autoplay blocked, the player script blocked by an extension,
+  // or a video YouTube won't embed): the thumbnail and tap layer step aside so YouTube's own play
+  // button or message shows and can be pressed
+  const [stalled, setStalled] = useState(false)
+  // YouTube refused this one (not available in this country, embedding off): say so, move on
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    if (!unavailable || index >= rows.length - 1) return
+    const t = window.setTimeout(() => go(1), SKIP_MS)
+    return () => clearTimeout(t)
+  }, [unavailable]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setStalled(false)
+    setUnavailable(false)
+    const t = window.setTimeout(() => setStalled(true), STALL_MS)
+    return () => clearTimeout(t)
+  }, [row?.item.id])
   useEffect(() => {
     setProgress(0)
     setStarted(false)
@@ -168,6 +189,7 @@ export function ShortsPlayer(p: {
           autoplay
           fromStart
           onPlayer={(pl) => (player.current = pl)}
+          onError={() => setUnavailable(true)}
           onEnded={() => {
             // On to the next Short; the last one loops
             if (index < rows.length - 1) return go(1)
@@ -179,11 +201,18 @@ export function ShortsPlayer(p: {
             }
           }}
         />
+        {unavailable ? (
+          <div className="shorts-unavailable" role="status">
+            <p>YouTube won't play this Short here (not available in your country, or embedding is off).</p>
+            {index < rows.length - 1 ? <p className="shorts-unavailable-next">Skipping to the next one…</p> : null}
+          </div>
+        ) : null}
         {/* The picture until the video plays */}
-        {started ? null : <img className="shorts-thumb" src={thumbUrl(row.videoId, true)} alt="" referrerPolicy="no-referrer" />}
+        {started || stalled ? null : <img className="shorts-thumb" src={thumbUrl(row.videoId, true)} alt="" referrerPolicy="no-referrer" />}
         {/* Over the video: taps pause, swipes move; YouTube's own controls stay out of the way */}
         <div
           className="shorts-touch"
+          style={stalled && !started ? { pointerEvents: 'none' } : undefined}
           aria-hidden="true"
           onClick={() => {
             if (touch.current?.moved) return
