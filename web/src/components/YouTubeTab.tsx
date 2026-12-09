@@ -16,7 +16,7 @@ import {
   channelInputToUrl,
   channelsShown,
   durationText,
-  filterRows,
+  listing,
   loadPrefs,
   parseTakeoutCsv,
   savePrefs,
@@ -26,6 +26,8 @@ import {
   type Channel,
   type ChannelSort,
   type TabPrefs,
+  type VideoKind,
+  type WatchStatus,
   type VideoRow,
 } from '../lib/youtubeTab'
 import { timeAgo } from '../lib/feedstats'
@@ -34,7 +36,7 @@ import { Icon, IconButton } from './Icon'
 import { MoreMenu, type MoreMenuEntry } from './MoreMenu'
 import { toggleSaved } from './ItemRow'
 import { Modal } from './Dialogs'
-import { FolderFilter } from './FolderFilter'
+import { folderFilterLabel, toggleFolder } from '../lib/folderFilter'
 import { preloadYouTubePlayer } from './YouTubeFrame'
 import { ShortsPlayer } from './ShortsPlayer'
 import { confirmDelete, itemCount } from '../lib/confirmDelete'
@@ -93,6 +95,138 @@ export function YouTubeTab(p: {
 
 // ---------------------------------------------------------------- Subscriptions
 
+/** Below this width the filter panel is a sheet over the list instead of a column beside it. */
+const NARROW = '(max-width: 760px)'
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW).matches)
+  useEffect(() => {
+    const m = window.matchMedia(NARROW)
+    const on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+const KINDS: { kind: VideoKind; label: string }[] = [
+  { kind: 'all', label: 'Videos and Shorts' },
+  { kind: 'videos', label: 'Videos' },
+  { kind: 'shorts', label: 'Shorts' },
+]
+const STATUSES: { status: WatchStatus; label: string }[] = [
+  { status: 'all', label: 'All' },
+  { status: 'unwatched', label: 'Unwatched' },
+  { status: 'progress', label: 'In progress' },
+  { status: 'watched', label: 'Watched' },
+]
+
+/** "In progress · Shorts · 2 folders": what the filters leave in, for the list header. */
+function filterSummary(prefs: TabPrefs, picked: string[]): string {
+  const parts: string[] = []
+  if (prefs.status !== 'all') parts.push(STATUSES.find((s) => s.status === prefs.status)!.label)
+  if (prefs.kind !== 'all') parts.push(prefs.kind === 'shorts' ? 'Shorts' : 'Videos only')
+  if (picked.length) parts.push(folderFilterLabel(picked))
+  return parts.join(' · ')
+}
+
+/**
+ * The filters: type (videos, Shorts), watch status and folders, each choice with how many videos it
+ * would show. A column beside the list that folds away on wide windows, a sheet on narrow ones.
+ */
+function FilterPanel(p: {
+  prefs: TabPrefs
+  setPrefs: (p: Partial<TabPrefs>) => void
+  groups: string[]
+  picked: string[]
+  counts: ReturnType<typeof listing>
+  lastRefreshed: string
+  onEditFolders: () => void
+  onClose: () => void
+  sheet: boolean
+  shown: number
+}) {
+  const { prefs, counts, picked } = p
+  const n = (x: number | undefined) => <span className="ytf-n">{x ?? 0}</span>
+  return (
+    <aside className={`ytf${p.sheet ? ' sheet' : ''}`} aria-label="Filters">
+      <div className="ytf-head">
+        <h2>Filters</h2>
+        {prefs.status !== 'all' || prefs.kind !== 'all' || picked.length ? (
+          <button type="button" className="ytf-reset" onClick={() => p.setPrefs({ status: 'all', kind: 'all', groups: [] })}>
+            Reset
+          </button>
+        ) : null}
+        <IconButton icon={p.sheet ? 'close' : 'panelClose'} label={p.sheet ? 'Close filters' : 'Hide filters'} onClick={p.onClose} />
+      </div>
+      <div className="ytf-scroll">
+        <fieldset className="ytf-group">
+          <legend>Type</legend>
+          {KINDS.map((k) => (
+            <label key={k.kind} className={`ytf-opt${prefs.kind === k.kind ? ' on' : ''}`}>
+              <input type="radio" name="yt-kind" checked={prefs.kind === k.kind} onChange={() => p.setPrefs({ kind: k.kind })} />
+              <span className="ytf-label">{k.label}</span>
+              {n(counts.kindCounts[k.kind])}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="ytf-group">
+          <legend>Status</legend>
+          {STATUSES.map((s) => (
+            <label key={s.status} className={`ytf-opt${prefs.status === s.status ? ' on' : ''}`}>
+              <input type="radio" name="yt-status" checked={prefs.status === s.status} onChange={() => p.setPrefs({ status: s.status })} />
+              <span className="ytf-label">{s.label}</span>
+              {n(counts.statusCounts[s.status])}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="ytf-group">
+          <legend>
+            Folders
+            <button type="button" className="ytf-edit" onClick={p.onEditFolders}>
+              Edit
+            </button>
+          </legend>
+          <label className={`ytf-opt${picked.length ? '' : ' on'}`}>
+            <input type="checkbox" checked={!picked.length} onChange={() => p.setPrefs({ groups: [] })} />
+            <span className="ytf-label">All folders</span>
+            {n(counts.folderCounts.get(''))}
+          </label>
+          {p.groups.map((g) => {
+            const on = picked.includes(g)
+            return (
+              <label key={g} className={`ytf-opt${on ? ' on' : ''}`}>
+                <input type="checkbox" checked={on} onChange={() => p.setPrefs({ groups: toggleFolder(picked, g, p.groups) })} />
+                <span className="ytf-label" title={g}>
+                  {g}
+                </span>
+                {n(counts.folderCounts.get(g))}
+              </label>
+            )
+          })}
+        </fieldset>
+        <p className="ytf-status">{p.lastRefreshed}</p>
+      </div>
+      {p.sheet ? (
+        <div className="ytf-foot">
+          <button type="button" className="mf-btn primary" onClick={p.onClose}>
+            Show {p.shown} video{p.shown === 1 ? '' : 's'}
+          </button>
+        </div>
+      ) : null}
+    </aside>
+  )
+}
+
+/** A check box that can also show "some" (Select all with part of the list picked). */
+function TriCheck(p: { checked: boolean; mixed: boolean; label: string; onChange: () => void; className?: string }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = p.mixed
+  }, [p.mixed])
+  return <input ref={ref} type="checkbox" className={p.className} aria-label={p.label} checked={p.checked} onChange={p.onChange} />
+}
+
 function Subscriptions(p: {
   state: ReturnType<typeof useYouTubeData>
   prefs: TabPrefs
@@ -105,19 +239,25 @@ function Subscriptions(p: {
   onDelete: (items: Item[]) => void
 }) {
   const { state, prefs } = p
-  // Searching moved to all of YouTube (YouTubeSearch); the list itself is not filtered
-  const query = ''
+  const narrow = useNarrow()
+  const [sheet, setSheet] = useState(false)
+  const panelOpen = narrow ? sheet : prefs.panel
   const [shown, setShown] = useState(PAGE)
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [editGroups, setEditGroups] = useState(false)
   const meta = useLiveQuery(() => db.ytMeta.toArray(), [])
-  const videos = useMemo(() => filterRows(state.videos, query), [state.videos, query])
-  const shorts = useMemo(() => (query ? [] : state.shorts), [state.shorts, query])
+  const counts = useMemo(() => listing(state.all, { folders: state.picked, status: prefs.status, kind: prefs.kind }), [state.all, state.picked, prefs.status, prefs.kind])
+  const videos = counts.videos
+  // Videos and Shorts: the Shorts shelf on top (newest 30); Shorts only: every Short, as a grid
+  const shortsGrid = prefs.kind === 'shorts'
+  const shorts = useMemo(() => (shortsGrid ? counts.shorts : counts.shorts.slice(0, 30)), [counts.shorts, shortsGrid])
   const page = videos.slice(0, shown)
+  const gridPage = shorts.slice(0, shortsGrid ? shown : shorts.length)
   const more = useRef<HTMLDivElement>(null)
+  const total = shortsGrid ? shorts.length : videos.length
 
   // Lengths, views and Shorts flags for the rows on screen (and the next few)
-  const wanted = useMemo(() => [...shorts.slice(0, 10), ...videos.slice(0, shown + 10)].map((r) => r.videoId), [shorts, videos, shown])
+  const wanted = useMemo(() => [...shorts.slice(0, shortsGrid ? shown + 10 : 10), ...videos.slice(0, shown + 10)].map((r) => r.videoId), [shorts, videos, shown, shortsGrid])
   useEffect(() => {
     if (!meta) return
     void wantMeta(wanted, new Map(meta.map((m) => [m.id, m])))
@@ -127,19 +267,20 @@ function Subscriptions(p: {
   // Draws more rows when the end of the list comes into view
   useEffect(() => {
     const el = more.current
-    if (!el || shown >= videos.length) return
+    if (!el || shown >= total) return
     const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setShown((n) => n + PAGE), { rootMargin: '600px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [shown, videos.length])
+  }, [shown, total])
 
-  useEffect(() => setShown(PAGE), [state.picked.join('\n'), query])
+  const filterKey = `${state.picked.join('\n')}|${prefs.status}|${prefs.kind}`
+  useEffect(() => setShown(PAGE), [filterKey])
 
   // YouTube's player script loads while the list shows, so the first video starts sooner
   useEffect(() => preloadYouTubePlayer(), [])
 
-  // Multi-select, as in Feeds: Ctrl/Cmd-click adds or removes one video, Shift-click a range,
-  // long press (touch) starts it; then a tap picks more
+  // Selection: every row has a check box; Select all above the list takes everything the filters
+  // show (loaded or not). Ctrl/Cmd-click adds one, Shift-click a range, long press (touch) starts it.
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   const anchor = useRef<string | null>(null)
   const all = useMemo(() => [...shorts, ...videos], [shorts, videos])
@@ -148,7 +289,7 @@ function Subscriptions(p: {
     setPicked(new Set())
     anchor.current = null
   }
-  useEffect(() => clearSelection(), [state.picked.join('\n'), query])
+  useEffect(() => clearSelection(), [filterKey])
   const toggle = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev)
@@ -156,18 +297,29 @@ function Subscriptions(p: {
       else next.add(id)
       return next
     })
-  // The Shorts shelf in full screen, from this Short (null = closed)
-  const [shortsFrom, setShortsFrom] = useState<string | null>(null)
+  const pickRange = (r: VideoRow): boolean => {
+    if (!anchor.current) return false
+    const a = all.findIndex((x) => x.item.id === anchor.current)
+    const b = all.findIndex((x) => x.item.id === r.item.id)
+    if (a < 0 || b < 0) return false
+    const [from, to] = a < b ? [a, b] : [b, a]
+    setPicked(new Set([...picked, ...all.slice(from, to + 1).map((x) => x.item.id)]))
+    return true
+  }
+  const check = (e: React.MouseEvent | React.ChangeEvent, r: VideoRow) => {
+    if ('shiftKey' in e && e.shiftKey && pickRange(r)) return
+    anchor.current = r.item.id
+    toggle(r.item.id)
+  }
+  const allPicked = all.length > 0 && selected.length === all.length
+  const selectAll = () => (allPicked ? clearSelection() : setPicked(new Set(all.map((r) => r.item.id))))
+  // The Shorts in full screen, from this Short (null = closed)
+  const [shortsFrom, setShortsFromState] = useState<{ id: string; order: string[] } | null>(null)
+  const setShortsFrom = (id: string | null) => setShortsFromState(id ? { id, order: shorts.map((r) => r.item.id) } : null)
+  // Every Short (not only those the filters show), so one watched while playing doesn't drop out
+  const liveShorts = useMemo(() => state.all.filter((r) => r.isShort), [state.all])
   const clickTile = (e: React.MouseEvent, r: VideoRow, order: VideoRow[]) => {
-    if (e.shiftKey && anchor.current) {
-      const a = all.findIndex((x) => x.item.id === anchor.current)
-      const b = all.findIndex((x) => x.item.id === r.item.id)
-      if (a >= 0 && b >= 0) {
-        const [from, to] = a < b ? [a, b] : [b, a]
-        setPicked(new Set([...picked, ...all.slice(from, to + 1).map((x) => x.item.id)]))
-        return
-      }
-    }
+    if (e.shiftKey && pickRange(r)) return
     if (e.metaKey || e.ctrlKey || e.shiftKey || picked.size) {
       anchor.current = r.item.id
       toggle(r.item.id)
@@ -213,7 +365,7 @@ function Subscriptions(p: {
     if (!picked.size) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (t?.closest('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (t?.closest('input:not([type=checkbox]), textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return
       const rows = all.filter((r) => picked.has(r.item.id))
       if (e.key === 'Escape') clearSelection()
       else if (e.key === 's') void setSaved(rows, !rows.every((r) => r.item.saved))
@@ -229,12 +381,14 @@ function Subscriptions(p: {
     picking: picked.size > 0,
     onClick: clickTile,
     onLongPress: pressStart,
+    onCheck: check,
+    onToggleRead: (r) => p.onSetRead([r.item], !r.item.read),
+    onToggleSaved: (r) => void toggleSaved(r.item).then(() => syncNow().catch(() => undefined)),
     menu: (r) => [
       { icon: r.item.saved ? 'bookmarkFilled' : 'bookmark', label: r.item.saved ? 'Saved' : 'Save', checked: !!r.item.saved, kbd: 'S', onClick: () => void toggleSaved(r.item).then(() => syncNow().catch(() => undefined)) },
-      { icon: r.item.read ? 'unread' : 'read', label: r.item.read ? 'Mark unread' : 'Mark watched', kbd: 'M', onClick: () => p.onSetRead([r.item], !r.item.read) },
+      { icon: r.item.read ? 'unread' : 'read', label: r.item.read ? 'Mark unwatched' : 'Mark watched', kbd: 'M', onClick: () => p.onSetRead([r.item], !r.item.read) },
       { icon: 'share', label: 'Share', onClick: () => void share(r) },
       { icon: 'open', label: 'Open in YouTube', onClick: () => openInYouTube(r) },
-      { icon: 'check', label: 'Select', onClick: () => pressStart(r) },
       'separator',
       { icon: 'delete', label: 'Delete', danger: true, onClick: () => p.onDelete([r.item]) },
     ],
@@ -253,86 +407,141 @@ function Subscriptions(p: {
     }
   }
 
-  const checked = state.videos.length + state.shorts.length
+  const activeFilters = (prefs.status !== 'all' ? 1 : 0) + (prefs.kind !== 'all' ? 1 : 0) + (state.picked.length ? 1 : 0)
+  const summary = filterSummary(prefs, state.picked)
+  const refreshedText = refreshing ? `Refreshing ${refreshing}` : `Last refreshed ${timeAgo(state.lastRefreshed)}`
+  const closePanel = () => (narrow ? setSheet(false) : p.setPrefs({ panel: false }))
+  const togglePanel = () => (narrow ? setSheet(!sheet) : p.setPrefs({ panel: !prefs.panel }))
+  const noun = shortsGrid ? 'Short' : 'video'
+  const allCount = all.length
   return (
     <section className="manage-pane yt-page" aria-label="YouTube subscriptions">
       <div className="yt-head">
-        <span className="only-narrow">
-          {p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}
-        </span>
+        <span className="only-narrow">{p.onMenu ? <IconButton icon="menu" label="Feeds and folders" onClick={p.onMenu} /> : null}</span>
         <h1>Subscriptions</h1>
         <span className="yt-head-actions">
           <IconButton icon="search" label="Search YouTube" onClick={() => p.onView('search')} />
-          <IconButton icon={prefs.grid ? 'viewAgenda' : 'gridView'} label={prefs.grid ? 'Show as list' : 'Show as cards'} onClick={() => p.setPrefs({ grid: !prefs.grid })} />
-          <IconButton icon="refresh" label={refreshing ? `Refreshing ${refreshing}` : 'Refresh YouTube feeds'} disabled={!!refreshing} onClick={() => void refresh()} />
-          <IconButton icon="tune" label="Manage subscriptions" onClick={() => p.onView('channels')} />
+          {state.channels.length ? (
+            <button type="button" className={`yt-filter-btn${panelOpen ? ' on' : ''}`} aria-pressed={panelOpen} aria-label={panelOpen ? 'Hide filters' : 'Show filters'} title={panelOpen ? 'Hide filters' : 'Show filters'} onClick={togglePanel}>
+              <Icon name="filter" size={18} />
+              <span className="yt-btn-text">Filters</span>
+              {activeFilters ? <span className="yt-filter-badge">{activeFilters}</span> : null}
+            </button>
+          ) : null}
+          <MoreMenu
+            label="More"
+            entries={[
+              { icon: prefs.grid ? 'viewAgenda' : 'gridView', label: prefs.grid ? 'Show as list' : 'Show as cards', onClick: () => p.setPrefs({ grid: !prefs.grid }) },
+              { icon: 'refresh', label: refreshing ? `Refreshing ${refreshing}` : 'Refresh', disabled: !!refreshing, onClick: () => void refresh() },
+              { icon: 'folder', label: 'Edit folders', onClick: () => setEditGroups(true) },
+              { icon: 'subscriptions', label: 'Manage subscriptions', onClick: () => p.onView('channels') },
+            ]}
+          />
         </span>
       </div>
       {state.channels.length ? (
-        <>
-          <div className="yt-chips">
-            <FolderFilter folders={state.groups} picked={state.picked} onChange={(groups) => p.setPrefs({ groups })} label="Filter by group" allLabel="All groups" noun="group" />
-            <IconButton icon="edit" label="Edit groups" onClick={() => setEditGroups(true)} />
-          </div>
-          <p className="yt-status">
-            {refreshing ? `Refreshing ${refreshing}` : `Last refreshed ${timeAgo(state.lastRefreshed)}`} · {checked} video{checked === 1 ? '' : 's'} checked
-          </p>
-          {shorts.length ? (
-            <div className="yt-shorts">
-              <div className="yt-shorts-head">
-                <h2 className="yt-section">
-                  <Icon name="bolt" size={20} /> Shorts
-                </h2>
-                {/* Full screen, swiping up and down through the shelf like YouTube Shorts */}
-                <button type="button" className="yt-shorts-play" onClick={() => setShortsFrom(shorts[0].item.id)}>
-                  <Icon name="play" size={18} /> Play all
-                </button>
+        <div className={`yt-body${panelOpen && !narrow ? ' with-panel' : ''}`}>
+          {panelOpen ? (
+            <>
+              {narrow ? <div className="ytf-backdrop" onClick={() => setSheet(false)} aria-hidden="true" /> : null}
+              <FilterPanel
+                prefs={prefs}
+                setPrefs={p.setPrefs}
+                groups={state.groups}
+                picked={state.picked}
+                counts={counts}
+                lastRefreshed={refreshedText}
+                onEditFolders={() => setEditGroups(true)}
+                onClose={closePanel}
+                sheet={narrow}
+                shown={total + (shortsGrid ? 0 : shorts.length)}
+              />
+            </>
+          ) : null}
+          <div className={`yt-main${picked.size ? ' yt-picking' : ''}`}>
+            {/* Select all and, once something is picked, what to do with it: sticks to the top */}
+            <div className={`yt-listhead${selected.length ? ' picking' : ''}`} role="toolbar" aria-label={selected.length ? 'Selected videos' : 'Videos'}>
+              <label className="yt-listhead-all">
+                <TriCheck checked={allPicked} mixed={selected.length > 0 && !allPicked} label={allPicked ? 'Clear selection' : `Select all ${allCount}`} onChange={selectAll} className="yt-check" />
+                <span className="yt-listhead-text">{selected.length ? `${selected.length} selected` : `Select all ${allCount}`}</span>
+              </label>
+              {selected.length ? (
+                <>
+                  <span className="select-spacer" />
+                  {selected.some((r) => !r.item.read) ? <IconButton icon="checkCircle" label="Mark watched (M)" onClick={() => setRead(selected, true)} /> : null}
+                  {selected.some((r) => r.item.read) ? <IconButton icon="unread" label="Mark unwatched (M)" onClick={() => setRead(selected, false)} /> : null}
+                  <IconButton icon={allSaved ? 'bookmarkFilled' : 'bookmark'} label={allSaved ? 'Unsave (S)' : 'Save (S)'} onClick={() => void setSaved(selected, !allSaved)} />
+                  {selected.length === 1 ? <IconButton icon="share" label="Share" onClick={() => void share(selected[0])} /> : null}
+                  {selected.length === 1 ? <IconButton icon="open" label="Open in YouTube" onClick={() => openInYouTube(selected[0])} /> : null}
+                  <IconButton icon="delete" label="Delete" onClick={() => remove(selected)} />
+                  <IconButton icon="close" label="Clear selection (Esc)" onClick={clearSelection} />
+                </>
+              ) : (
+                <>
+                  <span className="select-spacer" />
+                  {summary ? (
+                    <button type="button" className="yt-listhead-summary" onClick={togglePanel} title="Change filters">
+                      {summary}
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </div>
+            {shorts.length ? (
+              <div className={`yt-shorts${shortsGrid ? ' grid' : ''}`}>
+                <div className="yt-shorts-head">
+                  <h2 className="yt-section">
+                    <Icon name="bolt" size={20} /> Shorts
+                  </h2>
+                  {!shortsGrid && counts.shorts.length > shorts.length ? (
+                    <button type="button" className="yt-shorts-all" onClick={() => p.setPrefs({ kind: 'shorts' })}>
+                      {shorts.length} of {counts.shorts.length} · See all
+                    </button>
+                  ) : null}
+                  {/* Full screen, swiping up and down through these Shorts like YouTube Shorts */}
+                  <button type="button" className="yt-shorts-play" onClick={() => setShortsFrom(shorts[0].item.id)}>
+                    <Icon name="play" size={18} /> Play all
+                  </button>
+                </div>
+                <div className={shortsGrid ? 'yt-shorts-grid' : 'yt-shorts-row'}>
+                  {gridPage.map((r) => (
+                    <Tile key={r.item.id} row={r} order={shorts} actions={tileActions} picked={picked.has(r.item.id)} className="yt-short-tile">
+                      {(press) => (
+                        <button type="button" className="yt-short" title={r.item.title} {...press}>
+                          <img src={thumbUrl(r.videoId, true)} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                          <span className="yt-short-title">{r.item.title}</span>
+                          {r.views != null ? <span className="yt-short-views">{viewsText(r.views)}</span> : null}
+                        </button>
+                      )}
+                    </Tile>
+                  ))}
+                </div>
               </div>
-              <div className="yt-shorts-row">
-                {shorts.map((r) => (
-                  <Tile key={r.item.id} row={r} order={shorts} actions={tileActions} picked={picked.has(r.item.id)} className="yt-short-tile">
-                    {(press) => (
-                      <button type="button" className="yt-short" title={r.item.title} {...press}>
-                        <img src={thumbUrl(r.videoId, true)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                        <span className="yt-short-title">{r.item.title}</span>
-                        {r.views != null ? <span className="yt-short-views">{viewsText(r.views)}</span> : null}
-                      </button>
-                    )}
-                  </Tile>
+            ) : null}
+            {shortsFrom ? <ShortsPlayer live={liveShorts} order={shortsFrom.order} startId={shortsFrom.id} onClose={() => setShortsFrom(null)} onSetRead={p.onSetRead} onDelete={p.onDelete} /> : null}
+            {shortsGrid ? null : videos.length ? (
+              <div className={prefs.grid ? 'yt-grid' : 'yt-list'}>
+                {page.map((r) => (
+                  <VideoTile key={r.item.id} row={r} grid={prefs.grid} order={videos} actions={tileActions} picked={picked.has(r.item.id)} />
                 ))}
               </div>
-            </div>
-          ) : null}
-          {shortsFrom ? <ShortsPlayer live={state.shorts} startId={shortsFrom} onClose={() => setShortsFrom(null)} onSetRead={p.onSetRead} onDelete={p.onDelete} /> : null}
-          {selected.length ? (
-            <div className="select-bar yt-select-bar" role="toolbar" aria-label="Selected videos">
-              <IconButton icon="close" label="Clear selection (Esc)" onClick={clearSelection} />
-              <span className="select-count">{selected.length} selected</span>
-              {selected.length < all.length ? (
-                <button className="select-all" onClick={() => setPicked(new Set(all.map((r) => r.item.id)))}>
-                  Select all
-                </button>
-              ) : null}
-              <span className="select-spacer" />
-              {selected.some((r) => !r.item.read) ? <IconButton icon="read" label="Mark watched (M)" onClick={() => setRead(selected, true)} /> : null}
-              {selected.some((r) => r.item.read) ? <IconButton icon="unread" label="Mark unread (M)" onClick={() => setRead(selected, false)} /> : null}
-              <IconButton icon={allSaved ? 'bookmarkFilled' : 'bookmark'} label={allSaved ? 'Unsave (S)' : 'Save (S)'} onClick={() => void setSaved(selected, !allSaved)} />
-              {selected.length === 1 ? <IconButton icon="share" label="Share" onClick={() => void share(selected[0])} /> : null}
-              {selected.length === 1 ? <IconButton icon="open" label="Open in YouTube" onClick={() => openInYouTube(selected[0])} /> : null}
-              <IconButton icon="delete" label="Delete" onClick={() => remove(selected)} />
-            </div>
-          ) : null}
-          {videos.length ? (
-            <div className={prefs.grid ? 'yt-grid' : 'yt-list'}>
-              {page.map((r) => (
-                <VideoTile key={r.item.id} row={r} grid={prefs.grid} order={videos} actions={tileActions} picked={picked.has(r.item.id)} />
-              ))}
-            </div>
-          ) : (
-            <p className="yt-empty-line">{query ? 'No videos match.' : 'No videos yet. Refresh to fetch the newest.'}</p>
-          )}
-          {shown < videos.length ? <div ref={more} className="yt-more" aria-hidden="true" /> : null}
-        </>
+            ) : null}
+            {!all.length ? (
+              <p className="yt-empty-line">
+                {activeFilters ? `No ${noun}s match these filters.` : 'No videos yet. Refresh to fetch the newest.'}
+                {activeFilters ? (
+                  <>
+                    {' '}
+                    <button type="button" className="link-btn" onClick={() => p.setPrefs({ status: 'all', kind: 'all', groups: [] })}>
+                      Reset filters
+                    </button>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+            {shown < total ? <div ref={more} className="yt-more" aria-hidden="true" /> : null}
+          </div>
+        </div>
       ) : (
         <div className="yt-empty">
           <Icon name="subscriptions" size={48} />
@@ -348,17 +557,44 @@ function Subscriptions(p: {
   )
 }
 
-/** What a video tile can do: open (or pick, while picking), long press to pick, and its ⋮ menu. */
+/** What a video tile can do: open (or pick, while picking), its check box, Mark watched, Save and ⋮. */
 interface TileActions {
   picking: boolean
   onClick: (e: React.MouseEvent, r: VideoRow, order: VideoRow[]) => void
   onLongPress: (r: VideoRow) => void
+  onCheck: (e: React.MouseEvent, r: VideoRow) => void
+  onToggleRead: (r: VideoRow) => void
+  onToggleSaved: (r: VideoRow) => void
   menu: (r: VideoRow) => MoreMenuEntry[]
 }
 
+/** Mark watched (check, green once watched) and Save, as on every Feeds row, then ⋮. */
+function TileButtons({ row: r, actions }: { row: VideoRow; actions: TileActions }) {
+  const read = !!r.item.read
+  const saved = !!r.item.saved
+  return (
+    <span className="yt-tile-btns">
+      <button
+        type="button"
+        className={`ir-save ir-read${read ? ' on' : ''}`}
+        aria-pressed={read}
+        aria-label={`${read ? 'Mark unwatched' : 'Mark watched'}: ${r.item.title}`}
+        title={`${read ? 'Mark unwatched' : 'Mark watched'} (M)`}
+        onClick={() => actions.onToggleRead(r)}
+      >
+        <Icon name={read ? 'checkCircleFilled' : 'checkCircle'} size={18} />
+      </button>
+      <button type="button" className={`ir-save${saved ? ' on' : ''}`} aria-pressed={saved} aria-label={`${saved ? 'Saved' : 'Save'}: ${r.item.title}`} title={`${saved ? 'Unsave' : 'Save'} (S)`} onClick={() => actions.onToggleSaved(r)}>
+        <Icon name={saved ? 'bookmarkFilled' : 'bookmark'} size={18} />
+      </button>
+      <MoreMenu label={r.item.title ? `More for ${r.item.title}` : 'More'} entries={actions.menu(r)} />
+    </span>
+  )
+}
+
 /**
- * One video with Feeds' actions: tap opens it, Ctrl/Cmd/Shift-click or a long press picks it, and
- * the ⋮ menu has Save, Mark watched, Share, Open in YouTube, Select and Delete. [children] gets the
+ * One video with Feeds' actions: a check box, tap opens it (or picks it, while picking),
+ * Ctrl/Cmd/Shift-click or a long press picks it, then Mark watched, Save and ⋮. [children] gets the
  * press handlers for its main button.
  */
 function Tile(p: {
@@ -398,18 +634,35 @@ function Tile(p: {
       p.actions.onClick(e, r, p.order)
     },
   }
+  const short = p.className === 'yt-short-tile'
   return (
     <div className={`yt-tile ${p.className}${r.item.read ? ' read' : ''}${p.picked ? ' picked' : ''}`}>
+      <input
+        type="checkbox"
+        className="yt-check yt-tile-check"
+        aria-label={`Select ${r.item.title}`}
+        checked={p.picked}
+        onChange={() => undefined}
+        onClick={(e) => {
+          e.stopPropagation()
+          p.actions.onCheck(e, r)
+        }}
+      />
       {p.children(press)}
-      <span className="yt-tile-more">
-        <MoreMenu label={r.item.title ? `More for ${r.item.title}` : 'More'} entries={p.actions.menu(r)} />
-      </span>
+      {short ? (
+        <span className="yt-tile-more">
+          <MoreMenu label={r.item.title ? `More for ${r.item.title}` : 'More'} entries={p.actions.menu(r)} />
+        </span>
+      ) : (
+        <TileButtons row={r} actions={p.actions} />
+      )}
     </div>
   )
 }
 
 export function VideoTile({ row: r, grid, order, actions, picked }: { row: VideoRow; grid: boolean; order: VideoRow[]; actions: TileActions; picked: boolean }) {
   const meta = [viewsText(r.views), ageText(r.item.sortTime)].filter(Boolean).join(' · ')
+  const progress = r.progress > 0 && r.progress < 1 ? `${Math.round(r.progress * 100)}% watched` : ''
   return (
     <Tile row={r} order={order} actions={actions} picked={picked} className={grid ? 'yt-card-tile' : 'yt-row-tile'}>
       {(press) => (
@@ -429,6 +682,7 @@ export function VideoTile({ row: r, grid, order, actions, picked }: { row: Video
               <span className="yt-title">{r.item.title}</span>
               <span className="yt-meta">{grid ? [r.channel, meta].filter(Boolean).join(' · ') : r.channel}</span>
               {grid ? null : <span className="yt-meta">{meta}</span>}
+              {progress ? <span className="yt-meta yt-progress-text">{progress}</span> : null}
             </span>
           </span>
         </button>

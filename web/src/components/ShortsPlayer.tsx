@@ -22,13 +22,15 @@ const PLAYING = 1
 export function ShortsPlayer(p: {
   /** The shelf as it is now: deleted Shorts drop out, an Undo brings them back in place */
   live: VideoRow[]
+  /** The Shorts to swipe through, in order (default: all of `live`), e.g. only the filtered ones */
+  order?: string[]
   startId: string
   onClose: () => void
   onSetRead: (items: Item[], read: boolean) => void
   onDelete: (items: Item[]) => void
 }) {
   // The order when it opened, so Shorts found meanwhile don't move the one playing
-  const [order] = useState(() => p.live.map((r) => r.item.id))
+  const [order] = useState(() => p.order ?? p.live.map((r) => r.item.id))
   const rows = useMemo(() => {
     const byId = new Map(p.live.map((r) => [r.item.id, r]))
     return order.map((id) => byId.get(id)).filter((r): r is VideoRow => !!r)

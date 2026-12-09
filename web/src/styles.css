@@ -10860,12 +10860,6 @@ mark.sr-mark {
   flex: 1;
   min-width: 0;
 }
-.yt-row-tile > .yt-row {
-  padding-right: calc(var(--sp-2) + 40px);
-}
-.yt-card-tile > .yt-card .yt-text {
-  padding-right: 40px;
-}
 .yt-tile-more {
   position: absolute;
   top: var(--sp-1);
@@ -14363,4 +14357,335 @@ span.pl-brief-title {
 }
 .ytw-channel-open:disabled {
   cursor: default;
+}
+
+/* ---------------------------------------------------------------- YouTube tab filters + selection (option C) */
+.yt-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--chip-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.yt-filter-btn:hover {
+  background: var(--surface-2);
+}
+.yt-filter-btn.on {
+  border-color: transparent;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.yt-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+}
+.yt-body {
+  display: block;
+}
+.yt-body.with-panel {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+}
+.yt-main {
+  min-width: 0;
+}
+/* The panel: sticks beside the list on wide windows */
+.ytf {
+  position: sticky;
+  top: var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 96px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ytf-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-1) var(--sp-1) var(--sp-4);
+}
+.ytf-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+.ytf-reset,
+.ytf-edit {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+}
+.ytf-reset:hover,
+.ytf-edit:hover {
+  background: var(--surface-2);
+}
+.ytf-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 var(--sp-2) var(--sp-3);
+}
+.ytf-group {
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-2) 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.ytf-group:first-child {
+  border-top: 0;
+}
+.ytf-group legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.ytf-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.ytf-opt:hover {
+  background: var(--surface-2);
+}
+.ytf-opt.on {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.ytf-opt input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ytf-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ytf-n {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ytf-status {
+  margin: var(--sp-2) var(--sp-2) 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+/* Narrow windows: a bottom sheet over the list */
+.ytf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.4);
+}
+.ytf.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  z-index: 41;
+  max-height: 85vh;
+  border: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.2);
+}
+.ytf-foot {
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+}
+.ytf-foot .mf-btn {
+  width: 100%;
+}
+/* Select all above the list; turns into the selection bar once something is picked */
+.yt-listhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 48px;
+  margin: 0 0 var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.yt-listhead.picking {
+  border-bottom-color: transparent;
+  background: var(--accent-soft);
+}
+.yt-listhead-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+.yt-listhead-summary {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  height: 28px;
+  padding: 0 var(--sp-3);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.yt-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+/* Every tile: check box, then the video, then Mark watched + Save + ⋮ */
+.yt-row-tile {
+  align-items: center;
+  gap: var(--sp-1);
+}
+.yt-row-tile > .yt-tile-check {
+  margin-left: var(--sp-2);
+}
+.yt-tile-btns {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding-right: var(--sp-1);
+}
+.yt-row-tile > .yt-tile-btns {
+  align-self: center;
+}
+.yt-card-tile {
+  flex-direction: column;
+}
+.yt-card-tile > .yt-tile-check {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.yt-card-tile:hover > .yt-tile-check,
+.yt-card-tile > .yt-tile-check:focus-visible,
+.yt-card-tile.picked > .yt-tile-check,
+.yt-picking .yt-card-tile > .yt-tile-check {
+  opacity: 1;
+}
+.yt-card-tile > .yt-tile-btns {
+  justify-content: flex-end;
+  padding: var(--sp-1) 0 0;
+}
+.yt-short-tile > .yt-tile-check {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  z-index: 2;
+}
+.yt-progress-text {
+  color: var(--accent);
+  font-weight: 600;
+}
+.yt-shorts.grid .yt-shorts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-3);
+}
+.yt-shorts-grid .yt-short {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .yt-btn-text {
+    display: none;
+  }
+  .yt-filter-btn {
+    padding: 0 var(--sp-2);
+  }
+  .yt-row-tile > .yt-tile-check {
+    margin-left: 0;
+  }
+  .yt-row-tile .yt-thumb {
+    width: 128px;
+  }
+  .yt-card-tile > .yt-tile-check {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .yt-card-tile > .yt-tile-check {
+    opacity: 1;
+  }
+}
+
+.yt-shorts-all {
+  margin-right: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm);
+}
+.yt-shorts-all:hover {
+  background: var(--surface-2);
 }
