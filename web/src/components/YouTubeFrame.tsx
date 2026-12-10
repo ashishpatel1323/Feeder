@@ -84,6 +84,7 @@ export function YouTubeFrame({
   videoId,
   title,
   onEnded,
+  onError,
   autoplay,
   onPlayer,
   fromStart,
@@ -93,6 +94,8 @@ export function YouTubeFrame({
   videoId: string
   title: string
   onEnded?: () => void
+  /** YouTube won't play it here (blocked in this country, embedding off, removed): its error code */
+  onError?: (code: number) => void
   autoplay?: boolean
   /** The ready player (null when it goes), for a transcript to follow and move it */
   onPlayer?: (player: YTPlayer | null) => void
@@ -103,6 +106,8 @@ export function YouTubeFrame({
   onPlayerRef.current = onPlayer
   const endedRef = useRef(onEnded)
   endedRef.current = onEnded
+  const errorRef = useRef(onError)
+  errorRef.current = onError
   // The first video's start goes in the embed URL, so wait for it before showing the player
   const [initial, setInitial] = useState<{ videoId: string; start: number } | null>(null)
   const frame = useRef<HTMLIFrameElement>(null)
@@ -212,6 +217,7 @@ export function YouTubeFrame({
               queued.current = null
               if (next) switchTo(e.target, next)
             },
+            onError: (e) => errorRef.current?.(e.data),
             onStateChange: (e) => {
               if (e.data !== PAUSED && e.data !== ENDED) return void read()
               // Paused or ended: write down where it stopped and send it

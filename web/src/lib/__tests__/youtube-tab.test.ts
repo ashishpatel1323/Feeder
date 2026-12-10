@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newFeed, type Item, type VideoPos, type YouTubeMeta } from '../db'
-import { ageText, buildTab, channelFeedUrl, channelInputToUrl, channelsShown, channelsOf, durationText, filterRows, isYouTubeFeed, loadPrefs, parseTakeoutCsv } from '../youtubeTab'
+import { ageText, buildTab, channelFeedUrl, channelInputToUrl, channelsShown, channelsOf, durationText, filterRows, isYouTubeFeed, listing, loadPrefs, statusOf, parseTakeoutCsv } from '../youtubeTab'
 import { addBarTab, moreTabs, normalizeBarTabs, removeBarTab, shownBarTabs, shownTab, sidebarTabs } from '../../components/Tabs'
 
 const A = channelFeedUrl('UCaaaaaaaaaaaaaaaaaaaaaa')
@@ -58,6 +58,53 @@ describe('YouTube tab (youtubeTab.ts)', () => {
     expect(buildTab(feeds, items, meta, pos, ['Gone']).picked).toEqual([])
     expect(buildTab(feeds, items, meta, pos, ['Gone', 'Science']).picked).toEqual(['Science'])
     expect(filterRows(s.videos, 'beta').map((r) => r.videoId)).toEqual(['bbbbbbbbbb1'])
+  })
+
+  it('filters by type, status and folders, and counts each choice', () => {
+    const C = channelFeedUrl('UCcccccccccccccccccccccc')
+    const fs = [newFeed(A, { title: 'Alpha', tag: 'Science' }), newFeed(B, { title: 'Beta', tag: 'Health' }), newFeed(C, { title: 'Gamma' })]
+    const its = [
+      item(A, 'aaaaaaaaaa1', now - 1000), // in progress
+      item(A, 'aaaaaaaaaa2', now - 900, { read: 1 }), // watched (marked)
+      item(B, 'bbbbbbbbbb1', now - 800), // unwatched
+      item(B, 'bbbbbbbbbb2', now - 700, { link: 'https://www.youtube.com/shorts/bbbbbbbbbb2' }), // unwatched Short
+      item(C, 'cccccccccc1', now - 600), // played to the end, channel in no folder
+    ]
+    const pos = new Map<string, VideoPos>([
+      [`${A}\naaaaaaaaaa1`, { id: `${A}\naaaaaaaaaa1`, t: 30, d: 120, ts: now }],
+      [`${C}\ncccccccccc1`, { id: `${C}\ncccccccccc1`, t: 119, d: 120, ts: now }],
+    ])
+    const tab = buildTab(fs, its, new Map(), pos, ['Science'])
+    // `all` ignores the folder pick, `videos` keeps it
+    expect(tab.all).toHaveLength(5)
+    expect(tab.videos.map((r) => r.videoId)).toEqual(['aaaaaaaaaa2', 'aaaaaaaaaa1'])
+    const by = (id: string) => tab.all.find((r) => r.videoId === id)!
+    expect(statusOf(by('aaaaaaaaaa1'))).toBe('progress')
+    expect(statusOf(by('aaaaaaaaaa2'))).toBe('watched')
+    expect(statusOf(by('cccccccccc1'))).toBe('watched')
+    expect(statusOf(by('bbbbbbbbbb1'))).toBe('unwatched')
+
+    const everything = listing(tab.all, { folders: [], status: 'all', kind: 'all' })
+    expect(everything.videos).toHaveLength(4)
+    expect(everything.shorts.map((r) => r.videoId)).toEqual(['bbbbbbbbbb2'])
+    expect(everything.statusCounts).toEqual({ all: 5, unwatched: 2, progress: 1, watched: 2 })
+    expect(everything.kindCounts).toEqual({ all: 5, videos: 4, shorts: 1 })
+    expect(everything.folderCounts.get('')).toBe(5)
+    expect(everything.folderCounts.get('Science')).toBe(2)
+
+    const progress = listing(tab.all, { folders: [], status: 'progress', kind: 'all' })
+    expect(progress.videos.map((r) => r.videoId)).toEqual(['aaaaaaaaaa1'])
+    // Folder counts follow the status filter; status counts don't follow themselves
+    expect(progress.folderCounts.get('Health')).toBeUndefined()
+    expect(progress.statusCounts.unwatched).toBe(2)
+
+    const shorts = listing(tab.all, { folders: ['Health'], status: 'unwatched', kind: 'shorts' })
+    expect(shorts.videos).toEqual([])
+    expect(shorts.shorts.map((r) => r.videoId)).toEqual(['bbbbbbbbbb2'])
+    expect(shorts.kindCounts).toEqual({ all: 2, videos: 1, shorts: 1 })
+
+    // Picking folders leaves out channels in none
+    expect(listing(tab.all, { folders: ['Science', 'Health'], status: 'all', kind: 'videos' }).videos).toHaveLength(3)
   })
 
   it('splits video and music channels and sorts them', () => {
@@ -136,5 +183,8 @@ describe('YouTube tab prefs', () => {
     expect(loadPrefs(store({ group: 'Science' })).groups).toEqual(['Science'])
     expect(loadPrefs(store({ group: null })).groups).toEqual([])
     expect(loadPrefs(store({})).groups).toEqual([])
+    expect(loadPrefs(store({}))).toMatchObject({ status: 'all', kind: 'all', panel: true })
+    expect(loadPrefs(store({ status: 'progress', kind: 'shorts', panel: false }))).toMatchObject({ status: 'progress', kind: 'shorts', panel: false })
+    expect(loadPrefs(store({ status: 'bogus', kind: 7 }))).toMatchObject({ status: 'all', kind: 'all' })
   })
 })

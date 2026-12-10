@@ -52,6 +52,8 @@ export interface VideoRow {
   isLive: boolean
   /** 0..1 watched, 0 when not started. */
   progress: number
+  /** The channel's folder ('' = none). */
+  folder: string
 }
 
 export interface TabState {
@@ -62,6 +64,8 @@ export interface TabState {
   picked: string[]
   videos: VideoRow[]
   shorts: VideoRow[]
+  /** Every video and Short of every channel, newest first, before the folder filter. */
+  all: VideoRow[]
   lastRefreshed: number | null
 }
 
@@ -117,16 +121,16 @@ export function buildTab(feeds: Feed[], items: Item[], meta: Map<string, YouTube
   const picked = pickedFolders(want, groups)
   const inPicked = picked.length ? new Set(picked) : null
   const byUrl = new Map(channels.map((c) => [c.url, c]))
-  const rows: VideoRow[] = []
+  const all: VideoRow[] = []
   for (const item of items) {
     const ch = byUrl.get(item.feedUrl)
-    if (!ch || (inPicked && !inPicked.has(ch.tag))) continue
+    if (!ch) continue
     const videoId = youtubeVideoId(item.link)
     if (!videoId) continue
     const m = meta.get(videoId)
     const pos = positions.get(item.id)
     const duration = (m?.duration || 0) || pos?.d || item.duration || 0
-    rows.push({
+    all.push({
       item,
       videoId,
       channel: ch.title,
@@ -137,9 +141,11 @@ export function buildTab(feeds: Feed[], items: Item[], meta: Map<string, YouTube
       isShort: !!m?.isShort || !!item.link?.includes('/shorts/'),
       isLive: !!m?.isLive,
       progress: pos && duration > 0 ? (isWatched(pos) ? 1 : Math.min(1, Math.max(0, pos.t / duration))) : 0,
+      folder: ch.tag,
     })
   }
-  rows.sort((a, b) => b.item.sortTime - a.item.sortTime)
+  all.sort((a, b) => b.item.sortTime - a.item.sortTime)
+  const rows = inPicked ? all.filter((r) => inPicked.has(r.folder)) : all
   const last = Math.max(0, ...channels.map((c) => c.feed.lastFetched ?? 0))
   return {
     channels,
@@ -147,8 +153,72 @@ export function buildTab(feeds: Feed[], items: Item[], meta: Map<string, YouTube
     picked,
     videos: rows.filter((r) => !r.isShort),
     shorts: rows.filter((r) => r.isShort).slice(0, MAX_SHORTS),
+    all,
     lastRefreshed: last || null,
   }
+}
+
+// ---------------------------------------------------------------- filters (type, status, folders)
+
+/** Videos and Shorts, regular videos only, or Shorts only. */
+export type VideoKind = 'all' | 'videos' | 'shorts'
+/** Watched = marked watched (read) or played to the end; in progress = started, not finished. */
+export type WatchStatus = 'all' | 'unwatched' | 'progress' | 'watched'
+
+export function statusOf(r: VideoRow): Exclude<WatchStatus, 'all'> {
+  if (r.item.read || r.progress >= 1) return 'watched'
+  return r.progress > 0 ? 'progress' : 'unwatched'
+}
+
+export interface ListFilter {
+  /** Folders picked; empty = all folders (and channels in none). */
+  folders: readonly string[]
+  status: WatchStatus
+  kind: VideoKind
+}
+
+export interface Listing {
+  /** Regular videos that pass every filter (none when kind is Shorts). */
+  videos: VideoRow[]
+  /** Shorts that pass every filter (none when kind is Videos). */
+  shorts: VideoRow[]
+  /** How many each choice would show with the other two filters as they are. */
+  kindCounts: Record<VideoKind, number>
+  statusCounts: Record<WatchStatus, number>
+  /** Per folder, and '' for All folders. */
+  folderCounts: Map<string, number>
+}
+
+/** The list for the filter panel's choices, with the counts it shows beside each choice. */
+export function listing(all: readonly VideoRow[], f: ListFilter): Listing {
+  const inFolders = f.folders.length ? new Set(f.folders) : null
+  const kindOk = (r: VideoRow, k: VideoKind) => k === 'all' || (k === 'shorts') === r.isShort
+  const statusOk = (r: VideoRow, st: WatchStatus) => st === 'all' || statusOf(r) === st
+  const folderOk = (r: VideoRow) => !inFolders || inFolders.has(r.folder)
+  const kindCounts: Record<VideoKind, number> = { all: 0, videos: 0, shorts: 0 }
+  const statusCounts: Record<WatchStatus, number> = { all: 0, unwatched: 0, progress: 0, watched: 0 }
+  const folderCounts = new Map<string, number>()
+  const videos: VideoRow[] = []
+  const shorts: VideoRow[] = []
+  for (const r of all) {
+    const fo = folderOk(r)
+    const so = statusOk(r, f.status)
+    const ko = kindOk(r, f.kind)
+    if (fo && so) {
+      kindCounts.all++
+      kindCounts[r.isShort ? 'shorts' : 'videos']++
+    }
+    if (fo && ko) {
+      statusCounts.all++
+      statusCounts[statusOf(r)]++
+    }
+    if (so && ko) {
+      folderCounts.set('', (folderCounts.get('') ?? 0) + 1)
+      if (r.folder) folderCounts.set(r.folder, (folderCounts.get(r.folder) ?? 0) + 1)
+    }
+    if (fo && so && ko) (r.isShort ? shorts : videos).push(r)
+  }
+  return { videos, shorts, kindCounts, statusCounts, folderCounts }
 }
 
 /** Search over the subscriptions list: title or channel. */
@@ -195,6 +265,10 @@ export interface TabPrefs {
   groups: string[]
   grid: boolean
   sort: ChannelSort
+  status: WatchStatus
+  kind: VideoKind
+  /** The filter panel beside the list is open (wide windows). */
+  panel: boolean
 }
 
 export function loadPrefs(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): TabPrefs {
@@ -205,9 +279,12 @@ export function loadPrefs(storage: Pick<Storage, 'getItem'> | undefined = global
       groups: readPicked(v.groups ?? v.group),
       grid: v.grid === true,
       sort: v.sort === 'recent' || v.sort === 'active' ? v.sort : 'name',
+      status: v.status === 'unwatched' || v.status === 'progress' || v.status === 'watched' ? v.status : 'all',
+      kind: v.kind === 'videos' || v.kind === 'shorts' ? v.kind : 'all',
+      panel: v.panel !== false,
     }
   } catch {
-    return { groups: [], grid: false, sort: 'name' }
+    return { groups: [], grid: false, sort: 'name', status: 'all', kind: 'all', panel: true }
   }
 }
 

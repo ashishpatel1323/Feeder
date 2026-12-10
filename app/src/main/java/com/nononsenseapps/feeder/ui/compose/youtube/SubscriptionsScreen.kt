@@ -1,12 +1,11 @@
 package com.nononsenseapps.feeder.ui.compose.youtube
 
-import com.nononsenseapps.feeder.ui.compose.components.FolderFilterChip
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +22,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Folder
+import com.nononsenseapps.feeder.model.playlists.ItemKind
+import com.nononsenseapps.feeder.ui.compose.feed.ReadButton
+import com.nononsenseapps.feeder.ui.compose.feed.SaveButton
+import com.nononsenseapps.feeder.ui.compose.utils.LocalWindowSizeMetrics
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -30,11 +39,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -76,7 +83,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -161,6 +167,15 @@ fun SubscriptionsScreen(
             }
     }
 
+    // Tablets: the filters in a column beside the list that folds away; phones: a bottom sheet
+    val wide = LocalWindowSizeMetrics.current.widthSizeClass == WindowWidthSizeClass.Expanded
+    var panel by rememberSaveable { mutableStateOf(true) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    val filtersOpen = if (wide) panel else sheet
+    val toggleFilters = { if (wide) panel = !panel else sheet = !sheet }
+    val shortsOnly = state.kind == VideoKind.SHORTS
+    val shown = state.shorts + state.videos
+
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SubscriptionsTopBar(
@@ -168,50 +183,79 @@ fun SubscriptionsScreen(
                 onToggleGrid = viewModel::toggleGrid,
                 onSearch = onSearch,
                 onManage = onManage,
-            )
-            PullToRefreshBox(
-                isRefreshing = state.refreshing,
                 onRefresh = viewModel::refresh,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if (state.loaded && !state.hasChannels) {
-                    EmptySubscriptions(onManage)
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(if (state.grid) 320.dp else 480.dp),
-                        state = gridState,
-                        // Room for the selection bar, so the last rows can still be picked
-                        contentPadding = PaddingValues(bottom = if (actions.selection.active) 200.dp else FeederTokens.Space.lg),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                            Column {
-                                GroupChips(
-                                    groups = state.groups,
-                                    picked = state.picked,
-                                    onChange = viewModel::selectGroups,
-                                    onEdit = { editGroups = true },
+                onEditFolders = { editGroups = true },
+                filter = {
+                    if (state.hasChannels) FilterButton(open = filtersOpen, active = state.activeFilters, onClick = toggleFilters)
+                },
+            )
+            Row(Modifier.fillMaxSize()) {
+                if (wide && panel && state.hasChannels) {
+                    FilterPanel(state, viewModel, onEditFolders = { editGroups = true }, onHide = { panel = false }, modifier = Modifier.fillMaxHeight())
+                    VerticalDivider()
+                }
+                PullToRefreshBox(
+                    isRefreshing = state.refreshing,
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                ) {
+                    if (state.loaded && !state.hasChannels) {
+                        EmptySubscriptions(onManage)
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(if (shortsOnly) 140.dp else if (state.grid) 320.dp else 480.dp),
+                            state = gridState,
+                            // Room for the selection bar, so the last rows can still be picked
+                            contentPadding = PaddingValues(bottom = if (actions.selection.active) 200.dp else FeederTokens.Space.lg),
+                            horizontalArrangement = if (shortsOnly) Arrangement.spacedBy(FeederTokens.Space.sm) else Arrangement.Start,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
+                                ListHeader(
+                                    state = state,
+                                    selected = actions.selection.ids.size,
+                                    onSelectAll = { actions.onSelectIds(shown.map { it.item.id }.toSet()) },
+                                    onClear = actions.selection.onClear,
+                                    onOpenFilters = { if (wide) panel = true else sheet = true },
                                 )
-                                RefreshStatus(state)
                             }
-                        }
-                        if (state.shorts.isNotEmpty()) {
-                            item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) {
-                                ShortsShelf(
-                                    shorts = state.shorts,
-                                    onOpen = { row ->
-                                        streams.prefetch(listOf(row.videoId))
-                                        onOpenShorts(row)
-                                    },
-                                    actions = actions,
-                                )
+                            if (shortsOnly) {
+                                items(state.shorts, key = { it.item.id }) { row ->
+                                    ShortTile(
+                                        row = row,
+                                        onOpen = {
+                                            streams.prefetch(listOf(row.videoId))
+                                            onOpenShorts(row)
+                                        },
+                                        actions = actions,
+                                        modifier = Modifier.padding(bottom = FeederTokens.Space.md),
+                                    )
+                                }
+                            } else if (state.shorts.isNotEmpty()) {
+                                item(key = "shorts", span = { GridItemSpan(maxLineSpan) }) {
+                                    ShortsShelf(
+                                        shorts = state.shorts,
+                                        total = state.listing.shorts.size,
+                                        onSeeAll = { viewModel.setKind(VideoKind.SHORTS) },
+                                        onOpen = { row ->
+                                            streams.prefetch(listOf(row.videoId))
+                                            onOpenShorts(row)
+                                        },
+                                        actions = actions,
+                                    )
+                                }
                             }
-                        }
-                        items(state.videos, key = { it.item.id }) { row ->
-                            if (state.grid) {
-                                VideoCard(row, onClick = { open(row) }, actions = actions)
-                            } else {
-                                VideoListRow(row, onClick = { open(row) }, actions = actions)
+                            if (!shortsOnly) {
+                                items(state.videos, key = { it.item.id }) { row ->
+                                    if (state.grid) {
+                                        VideoCard(row, onClick = { open(row) }, actions = actions)
+                                    } else {
+                                        VideoListRow(row, onClick = { open(row) }, actions = actions)
+                                    }
+                                }
+                            }
+                            if (state.loaded && shown.isEmpty()) {
+                                item(key = "none", span = { GridItemSpan(maxLineSpan) }) { NoMatch(viewModel::resetFilters) }
                             }
                         }
                     }
@@ -220,9 +264,13 @@ fun SubscriptionsScreen(
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(snackbar)
-            // Long press picks videos; the same bar as in Feeds, plus Save
+            // Long press or a check box picks videos; the same bar as in Feeds, plus Save
             if (actions.selection.active) FeedSelectionBar(actions.selection)
         }
+    }
+
+    if (sheet && !wide) {
+        FilterSheet(state, viewModel, onEditFolders = { editGroups = true }, onDismiss = { sheet = false })
     }
 
     if (editGroups) {
@@ -241,7 +289,11 @@ private fun SubscriptionsTopBar(
     onToggleGrid: () -> Unit,
     onSearch: () -> Unit,
     onManage: () -> Unit,
+    onRefresh: () -> Unit,
+    onEditFolders: () -> Unit,
+    filter: @Composable () -> Unit,
 ) {
+    var menu by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -256,78 +308,35 @@ private fun SubscriptionsTopBar(
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onToggleGrid) {
-            Icon(
-                if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                contentDescription = stringResource(if (grid) R.string.youtube_view_list else R.string.youtube_view_grid),
-            )
-        }
         IconButton(onClick = onSearch) {
             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.youtube_search_youtube))
         }
-        IconButton(onClick = onManage) {
-            Icon(Icons.Outlined.Subscriptions, contentDescription = stringResource(R.string.youtube_manage_subscriptions))
+        filter()
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                val close = { menu = false }
+                MenuEntry(
+                    stringResource(if (grid) R.string.youtube_view_list else R.string.youtube_view_grid),
+                    if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                    close,
+                    action = onToggleGrid,
+                )
+                MenuEntry(stringResource(R.string.youtube_refresh), Icons.Default.Refresh, close, action = onRefresh)
+                MenuEntry(stringResource(R.string.youtube_edit_folders), Icons.Outlined.Folder, close, action = onEditFolders)
+                MenuEntry(stringResource(R.string.youtube_manage_subscriptions), Icons.Outlined.Subscriptions, close, action = onManage)
+            }
         }
     }
-}
-
-@Composable
-private fun GroupChips(
-    groups: List<String>,
-    picked: List<String>,
-    onChange: (List<String>) -> Unit,
-    onEdit: () -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = FeederTokens.Space.md, vertical = FeederTokens.Space.xs),
-    ) {
-        val res = LocalContext.current.resources
-        FolderFilterChip(
-            folders = groups,
-            picked = picked,
-            onChange = onChange,
-            allLabel = stringResource(R.string.youtube_group_all),
-            several = { n -> res.getQuantityString(R.plurals.youtube_groups_picked, n, n) },
-            contentDescription = stringResource(R.string.youtube_filter_groups),
-        )
-        IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-            Icon(
-                Icons.Default.Edit,
-                contentDescription = stringResource(R.string.youtube_edit_groups),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun RefreshStatus(state: YouTubeViewState) {
-    val checked = state.videos.size + state.shorts.size
-    val text =
-        if (state.lastRefreshed != null) {
-            stringResource(R.string.youtube_last_refreshed, ageText(state.lastRefreshed)) + " · " +
-                pluralStringResource(R.plurals.youtube_videos_checked, checked, checked)
-        } else {
-            pluralStringResource(R.plurals.youtube_videos_checked, checked, checked)
-        }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = FeederTokens.Space.lg, vertical = FeederTokens.Space.xs),
-    )
 }
 
 @Composable
 private fun ShortsShelf(
     shorts: List<VideoRow>,
+    total: Int,
+    onSeeAll: () -> Unit,
     onOpen: (VideoRow) -> Unit,
     actions: VideoActions,
 ) {
@@ -339,8 +348,12 @@ private fun ShortsShelf(
             Text(
                 stringResource(R.string.youtube_shorts),
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(vertical = FeederTokens.Space.sm),
+                modifier = Modifier.padding(vertical = FeederTokens.Space.sm),
             )
+            if (total > shorts.size) {
+                TextButton(onClick = onSeeAll) { Text(stringResource(R.string.youtube_shorts_n_of_m, shorts.size, total)) }
+            }
+            Spacer(Modifier.weight(1f))
             // Full screen, swiping up and down through the shelf like YouTube Shorts
             TextButton(onClick = { shorts.firstOrNull()?.let(onOpen) }) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -353,35 +366,7 @@ private fun ShortsShelf(
             contentPadding = PaddingValues(horizontal = FeederTokens.Space.lg),
         ) {
             items(shorts, key = { it.item.id }) { row ->
-                VideoPressable(row, onClick = { onOpen(row) }, actions = actions, modifier = Modifier.width(132.dp)) { press, more ->
-                    Column(press) {
-                        VideoThumbnail(
-                            url = youtubeThumbnail(row.videoId, large = true),
-                            badge = null,
-                            progress = row.progress,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f),
-                        )
-                        Row {
-                            Column(Modifier.weight(1f).padding(top = FeederTokens.Space.xs)) {
-                                Text(
-                                    row.item.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = titleColor(row),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                row.views?.let {
-                                    Text(
-                                        stringResource(R.string.video_views, VideoDetails.compactCount(it)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            more()
-                        }
-                    }
-                }
+                ShortTile(row, onOpen = { onOpen(row) }, actions = actions, modifier = Modifier.width(132.dp))
             }
         }
         Spacer(Modifier.height(FeederTokens.Space.md))
@@ -389,7 +374,49 @@ private fun ShortsShelf(
     }
 }
 
-/** List mode: thumbnail on the left, title, channel and views · age on the right. */
+/** One Short: tall thumbnail with its check box, title, views and ⋮. */
+@Composable
+private fun ShortTile(
+    row: VideoRow,
+    onOpen: () -> Unit,
+    actions: VideoActions,
+    modifier: Modifier = Modifier,
+) {
+    VideoPressable(row, onClick = onOpen, actions = actions, modifier = modifier) { press, slots ->
+        Column(press) {
+            Box {
+                VideoThumbnail(
+                    url = youtubeThumbnail(row.videoId, large = true),
+                    badge = null,
+                    progress = row.progress,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(9f / 16f),
+                )
+                slots.check(Modifier.align(Alignment.TopStart))
+            }
+            Row {
+                Column(Modifier.weight(1f).padding(top = FeederTokens.Space.xs)) {
+                    Text(
+                        row.item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = titleColor(row),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    row.views?.let {
+                        Text(
+                            stringResource(R.string.video_views, VideoDetails.compactCount(it)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                slots.more()
+            }
+        }
+    }
+}
+
+/** List mode: check box, thumbnail, then title, channel and views · age, with Mark watched, Save and ⋮ under them. */
 @Composable
 fun VideoListRow(
     row: VideoRow,
@@ -397,20 +424,21 @@ fun VideoListRow(
     actions: VideoActions,
     modifier: Modifier = Modifier,
 ) {
-    VideoPressable(row, onClick, actions, modifier.fillMaxWidth()) { press, more ->
+    VideoPressable(row, onClick, actions, modifier.fillMaxWidth()) { press, slots ->
         Row(
-            horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
+            horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm),
             modifier =
                 press
                     .fillMaxWidth()
-                    .padding(start = FeederTokens.Space.lg, end = FeederTokens.Space.xs, top = FeederTokens.Space.sm, bottom = FeederTokens.Space.sm),
+                    .padding(start = FeederTokens.Space.xs, end = FeederTokens.Space.xs, top = FeederTokens.Space.sm),
         ) {
+            slots.check(Modifier.padding(top = FeederTokens.Space.md))
             VideoThumbnail(
                 url = youtubeThumbnail(row.videoId),
                 badge = durationBadge(row),
                 progress = row.progress,
                 corner = FeederTokens.Radius.sm,
-                modifier = Modifier.width(168.dp).aspectRatio(16f / 9f),
+                modifier = Modifier.width(144.dp).aspectRatio(16f / 9f),
             )
             Column(Modifier.weight(1f)) {
                 Text(
@@ -435,13 +463,16 @@ fun VideoListRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProgressText(row, Modifier.weight(1f))
+                    slots.buttons()
+                }
             }
-            more()
         }
     }
 }
 
-/** Grid mode: a big thumbnail, then the channel's avatar beside title and meta, like Flow's cards. */
+/** Grid mode: a big thumbnail (check box on it), then the avatar beside title and meta, then Mark watched, Save and ⋮. */
 @Composable
 fun VideoCard(
     row: VideoRow,
@@ -449,20 +480,23 @@ fun VideoCard(
     actions: VideoActions,
     modifier: Modifier = Modifier,
 ) {
-    VideoPressable(row, onClick, actions, modifier.fillMaxWidth()) { press, more ->
+    VideoPressable(row, onClick, actions, modifier.fillMaxWidth()) { press, slots ->
         Column(
             modifier =
                 press
                     .fillMaxWidth()
-                    .padding(bottom = FeederTokens.Space.lg),
+                    .padding(bottom = FeederTokens.Space.md),
         ) {
-            VideoThumbnail(
-                url = youtubeThumbnail(row.videoId, large = true),
-                badge = durationBadge(row),
-                progress = row.progress,
-                corner = 0.dp,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-            )
+            Box {
+                VideoThumbnail(
+                    url = youtubeThumbnail(row.videoId, large = true),
+                    badge = durationBadge(row),
+                    progress = row.progress,
+                    corner = 0.dp,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                )
+                slots.check(Modifier.align(Alignment.TopStart))
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
                 modifier = Modifier.padding(start = FeederTokens.Space.md, end = FeederTokens.Space.xs, top = FeederTokens.Space.md),
@@ -485,9 +519,29 @@ fun VideoCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProgressText(row, Modifier.weight(1f))
+                        slots.buttons()
+                    }
                 }
-                more()
             }
+        }
+    }
+}
+
+/** "42% watched" while a video is part watched. */
+@Composable
+private fun ProgressText(
+    row: VideoRow,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        if (row.progress > 0f && row.progress < 1f) {
+            Text(
+                stringResource(R.string.youtube_percent_watched, (row.progress * 100).toInt()),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -505,6 +559,8 @@ class VideoActions(
     val onShare: (VideoRow) -> Unit,
     val onOpenInYouTube: (VideoRow) -> Unit,
     val onDelete: (VideoRow) -> Unit,
+    /** Select all: replaces the selection with these. */
+    val onSelectIds: (Set<Long>) -> Unit,
 )
 
 /** The YouTube tab's [VideoActions], through the same repository calls (and delete confirmation) as Feeds. */
@@ -520,7 +576,7 @@ private fun rememberVideoActions(
     val undoText = stringResource(R.string.undo_delete_article)
     val deleteConfirmer = rememberDeleteConfirmer()
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
-    LaunchedEffect(state.picked) { selectedIds = emptySet() }
+    LaunchedEffect(state.picked, state.status, state.kind) { selectedIds = emptySet() }
     BackHandler(enabled = selectedIds.isNotEmpty()) { selectedIds = emptySet() }
 
     val rows = state.videos + state.shorts
@@ -601,6 +657,7 @@ private fun rememberVideoActions(
         onShare = ::share,
         onOpenInYouTube = { row -> openInYouTubeApp(context, youtubeWatchUrl(row.videoId)) },
         onDelete = { row -> delete(listOf(row.item.id)) },
+        onSelectIds = { ids -> selectedIds = ids },
     )
 }
 
@@ -622,7 +679,7 @@ private fun VideoPressable(
     onClick: () -> Unit,
     actions: VideoActions,
     modifier: Modifier = Modifier,
-    content: @Composable (press: Modifier, more: @Composable () -> Unit) -> Unit,
+    content: @Composable (press: Modifier, slots: TileSlots) -> Unit,
 ) {
     val selection = actions.selection
     val selected = row.item.id in selection.ids
@@ -651,6 +708,17 @@ private fun VideoPressable(
                 MenuEntry(deleteLabel, Icons.Outlined.Delete, close, danger = true) { actions.onDelete(row) }
             }
         }
+    }
+    val check: @Composable (Modifier) -> Unit = { m ->
+        // On a thumbnail it sits on a light disc so it shows on dark pictures too
+        Box(m.padding(FeederTokens.Space.xs).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)) {
+            Checkbox(checked = selected, onCheckedChange = { selection.onToggle(row.item.id) })
+        }
+    }
+    val buttons: @Composable () -> Unit = {
+        ReadButton(ItemKind.YOUTUBE, read) { actions.onToggleRead(row) }
+        SaveButton(saved) { actions.onToggleSave(row) }
+        more()
     }
     Box(modifier) {
         content(
@@ -685,10 +753,18 @@ private fun VideoPressable(
                     onClick = { if (selection.active) selection.onToggle(row.item.id) else onClick() },
                     onLongClick = { selection.onToggle(row.item.id) },
                 ),
-            more,
+            TileSlots(check, buttons, more),
         )
     }
 }
+
+/** What a tile places: its check box, Mark watched + Save + ⋮, or ⋮ alone (Shorts). */
+@Immutable
+private class TileSlots(
+    val check: @Composable (Modifier) -> Unit,
+    val buttons: @Composable () -> Unit,
+    val more: @Composable () -> Unit,
+)
 
 @Composable
 private fun MenuEntry(

@@ -663,6 +663,37 @@
     <item quantity="one">%d video checked</item>
     <item quantity="other">%d videos checked</item>
   </plurals>
+  <string name="youtube_filters">Filters</string>
+  <string name="youtube_show_filters">Show filters</string>
+  <string name="youtube_hide_filters">Hide filters</string>
+  <string name="youtube_filters_reset">Reset</string>
+  <string name="youtube_filter_type">Type</string>
+  <string name="youtube_kind_all">Videos and Shorts</string>
+  <string name="youtube_kind_videos">Videos</string>
+  <string name="youtube_kind_shorts">Shorts</string>
+  <string name="youtube_filter_status">Status</string>
+  <string name="youtube_status_all">All</string>
+  <string name="youtube_status_unwatched">Unwatched</string>
+  <string name="youtube_status_in_progress">In progress</string>
+  <string name="youtube_status_watched">Watched</string>
+  <string name="youtube_filter_folders">Folders</string>
+  <string name="youtube_all_folders">All folders</string>
+  <string name="youtube_edit_folders">Edit folders</string>
+  <plurals name="youtube_folders_picked">
+    <item quantity="one">%d folder</item>
+    <item quantity="other">%d folders</item>
+  </plurals>
+  <string name="youtube_select_all_n">Select all %1$d</string>
+  <string name="youtube_clear_selection">Clear selection</string>
+  <plurals name="youtube_show_n_videos">
+    <item quantity="one">Show %d video</item>
+    <item quantity="other">Show %d videos</item>
+  </plurals>
+  <string name="youtube_no_match">No videos match these filters.</string>
+  <string name="youtube_reset_filters">Reset filters</string>
+  <string name="youtube_shorts_n_of_m">%1$d of %2$d · See all</string>
+  <string name="youtube_percent_watched">%1$d%% watched</string>
+  <string name="youtube_refresh">Refresh</string>
   <string name="youtube_shorts">Shorts</string>
   <string name="youtube_shorts_play_all">Play all</string>
   <string name="youtube_shorts_none_left">No Shorts left</string>
