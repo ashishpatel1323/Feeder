@@ -3,16 +3,16 @@ import { Icon, IconButton, type IconName } from './Icon'
 
 /**
  * The places, as on Android: Home, Feeds (Latest, By feed or Discover), YouTube, Playlists, Books
- * (Ebooks, Audiobooks, ZIM and Player as subtabs), Saved, Highlights, Downloads, History, Search and
+ * (Ebooks, Audiobooks, ZIM and Player as subtabs), Highlights, Downloads, History, Search and
  * Settings. There is no Library: each of its parts is a tab of its own. Search is not a tab: ⌘K, /, and the
- * "Search everything" bars open it. Discover lives inside Feeds and the Books subtabs inside Books;
- * they are Tab values only for their G shortcuts.
+ * "Search everything" bars open it. Discover and Saved live inside Feeds (Saved is the Show switch's
+ * third choice) and the Books subtabs inside Books; they are Tab values only for their G shortcuts.
  * Which tabs the bottom bar shows is picked in Customize tab bar (More sheet, or Settings): up to
  * four, then More, whose sheet holds the rest. The sidebar on wide screens always shows every tab
  * (sidebarTabs).
  */
 export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'books' | BookTab | 'saved' | 'highlights' | 'downloads' | 'history' | 'search' | 'settings'
-export type BarTab = Exclude<Tab, 'discover' | BookTab>
+export type BarTab = Exclude<Tab, 'discover' | 'saved' | BookTab>
 /** The subtabs of Books. */
 export type BookTab = 'ebooks' | 'audiobooks' | 'zim' | 'player'
 
@@ -22,7 +22,6 @@ export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hi
   { tab: 'youtube', label: 'YouTube', icon: 'subscriptions', key: 'y', hint: 'Your YouTube subscriptions' },
   { tab: 'playlists', label: 'Playlists', icon: 'queue', key: 'p', hint: 'Smart and hand-made playlists' },
   { tab: 'books', label: 'Books', icon: 'book', key: 'b', hint: 'Ebooks, audiobooks, offline websites and Player' },
-  { tab: 'saved', label: 'Saved', icon: 'bookmark', key: 'v', hint: 'Read later and shared links' },
   { tab: 'highlights', label: 'Highlights', icon: 'highlight', key: 'i', hint: 'Notes and quotes' },
   { tab: 'downloads', label: 'Downloads', icon: 'download', key: 'w', hint: 'Videos and episodes saved for offline' },
   { tab: 'history', label: 'History', icon: 'history', key: 'h', hint: 'Everything you opened, on all your devices' },
@@ -33,6 +32,7 @@ export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hi
 /** Shortcuts to places that are not tabs of their own. */
 const EXTRA_KEYS: { tab: Tab; key: string }[] = [
   { tab: 'discover', key: 'd' },
+  { tab: 'saved', key: 'v' },
   { tab: 'ebooks', key: 'e' },
   { tab: 'audiobooks', key: 'a' },
   { tab: 'zim', key: 'z' },
@@ -112,16 +112,17 @@ export function rememberFeedsView(latest: boolean) {
 const BAR_KEY = 'feeder.barTabs.v2'
 /** At most this many tabs in the bottom bar, not counting More (as Android's BottomBarTabs.MAX). */
 export const MAX_BAR_TABS = 4
-export const DEFAULT_BAR_TABS: BarTab[] = ['home', 'feeds', 'saved', 'search']
+export const DEFAULT_BAR_TABS: BarTab[] = ['home', 'feeds', 'playlists', 'search']
 
 /**
  * Saved order without unknown names, at most four (a fifth saved before More existed moves to
  * More). Every tab is optional, but nothing picked means the default. Audiobooks and ZIM tabs saved
- * before Books existed become Books, in the first one's place; Library (gone) becomes Saved.
+ * before Books existed become Books, in the first one's place; Saved and Library (both gone, Saved is
+ * inside Feeds now) become Feeds.
  */
 export function normalizeBarTabs(tabs: string[]): BarTab[] {
   const known = new Set<string>(TABS.map((t) => t.tab))
-  const out = [...new Set(tabs.map((t) => (t === 'audiobooks' || t === 'zim' ? 'books' : t === 'library' ? 'saved' : t)).filter((t) => known.has(t)))] as BarTab[]
+  const out = [...new Set(tabs.map((t) => (t === 'audiobooks' || t === 'zim' ? 'books' : t === 'library' || t === 'saved' ? 'feeds' : t)).filter((t) => known.has(t)))] as BarTab[]
   if (!out.length) return DEFAULT_BAR_TABS
   return out.slice(0, MAX_BAR_TABS)
 }
@@ -192,10 +193,10 @@ export function useBarTabs(): BarTab[] {
   )
 }
 
-/** The tab to light up: Discover is Feeds, Books' subtabs are Books. One not in the bar lights More (TabBar). */
+/** The tab to light up: Discover and Saved are Feeds, Books' subtabs are Books. One not in the bar lights More (TabBar). */
 export function shownTab(current: Tab | null): BarTab | null {
   if (!current) return null
-  return current === 'discover' ? 'feeds' : current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
+  return current === 'discover' || current === 'saved' ? 'feeds' : current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
 }
 
 /**

@@ -14714,3 +14714,20 @@ span.pl-brief-title {
   color: rgba(255, 255, 255, 0.7);
   font-size: var(--fs-sm);
 }
+
+/* ---------------------------------------------------------------- hide/show the docked Feeds panel */
+/* Only where the panel docks beside the rail (over 1100px); below that it is the ☰ drawer */
+.panel-hide,
+.panel-show {
+  display: none;
+}
+@media (min-width: 1101px) {
+  .panel-hide {
+    display: inline-flex;
+    margin-left: -6px;
+  }
+  .app.nav-collapsed .panel-show {
+    display: inline-flex;
+    margin-left: -8px;
+  }
+}

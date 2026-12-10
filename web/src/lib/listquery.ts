@@ -9,7 +9,7 @@ import type { Grouping, ShowFilter, Sorting } from './settings'
 export const SHORT_READ_MAX_WORDS = 660
 export const MEDIUM_READ_MAX_WORDS = 2200
 
-export type Selection = { kind: 'all' } | { kind: 'saved' } | { kind: 'tag'; tag: string } | { kind: 'feed'; url: string }
+export type Selection = { kind: 'all' } | { kind: 'tag'; tag: string } | { kind: 'feed'; url: string }
 
 export interface Group {
   key: string
@@ -111,8 +111,6 @@ export function selectItems(items: Item[], feeds: Map<string, Feed>, selection: 
   switch (selection.kind) {
     case 'all':
       return items
-    case 'saved':
-      return items.filter((i) => i.saved)
     case 'tag':
       return items.filter((i) => (feeds.get(i.feedUrl)?.tag ?? '') === selection.tag)
     case 'feed':

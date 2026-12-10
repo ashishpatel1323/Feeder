@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -298,8 +299,8 @@ private val GROUPING_ORDER =
     )
 
 /**
- * The one line of filters under the top bar: the "N Unread | All articles" switch, a removable
- * Saved or Downloaded chip while one of those is shown (picked in ⋮), the Offline chip while
+ * The one line of filters under the top bar: the "N Unread | All | Saved" switch (Saved replaced
+ * its own tab), a removable Downloaded chip while that is shown (picked in ⋮), the Offline chip while
  * offline, Today, and the View chip that opens the View sheet (layout, sort and group).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -335,7 +336,7 @@ fun FeedListFilterBar(
                 unreadCount = unreadCount,
                 onSelect = filterCallback::setShow,
             )
-            if (filter.show == FeedListShow.SAVED || filter.show == FeedListShow.DOWNLOADED) {
+            if (filter.show == FeedListShow.DOWNLOADED) {
                 val label = stringResource(filter.show.stringId)
                 val clear = stringResource(R.string.clear_filter, label)
                 FilterChip(
@@ -462,13 +463,15 @@ private fun UnreadAllSwitch(
                 .height(FeederTokens.chipHeight)
                 .safeSemantics { contentDescription = label },
     ) {
-        val options = listOf(FeedListShow.UNREAD, FeedListShow.ALL)
+        val options = listOf(FeedListShow.UNREAD, FeedListShow.ALL, FeedListShow.SAVED)
         options.forEachIndexed { index, option ->
             SegmentedButton(
                 selected = current == option,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                 icon = {},
+                // Three choices now (Unread | All | Saved): tighter padding keeps "189 Unread" whole
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 colors =
                     SegmentedButtonDefaults.colors(
                         activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -476,13 +479,15 @@ private fun UnreadAllSwitch(
                     ),
                 label = {
                     Text(
-                        if (option == FeedListShow.UNREAD) {
-                            if (unreadCount > 0) stringResource(R.string.show_unread_count, unreadCount) else stringResource(R.string.show_unread)
-                        } else {
-                            stringResource(R.string.show_all_articles)
+                        when (option) {
+                            FeedListShow.UNREAD ->
+                                if (unreadCount > 0) stringResource(R.string.show_unread_count, unreadCount) else stringResource(R.string.show_unread)
+                            FeedListShow.SAVED -> stringResource(R.string.show_saved)
+                            else -> stringResource(R.string.show_all)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 },
             )

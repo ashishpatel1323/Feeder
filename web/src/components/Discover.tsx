@@ -26,11 +26,14 @@ import {
   type DiscoverResult,
 } from '../lib/discover'
 import { Icon, type IconName } from './Icon'
+import { PanelShowButton } from './PanelShowButton'
 
 interface Props {
   feeds: Feed[]
   onOpenFeed: (url: string) => void
   onMenu?: () => void
+  /** Wide screens with the docked Feeds panel hidden: shows it again. */
+  onShowPanel?: () => void
   toast: (m: string) => void
   /** Latest | By feed | Discover: Discover is part of the Feeds tab */
   feedsSwitch?: ReactNode
@@ -433,6 +436,7 @@ export function DiscoverPage(p: Props) {
               </button>
             ) : null}
           </span>
+          <PanelShowButton onShow={p.onShowPanel} />
           <h1>Feeds</h1>
           {p.feedsSwitch}
           <form

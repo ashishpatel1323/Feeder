@@ -70,7 +70,8 @@ const isHomeHash = () => window.location.hash === HOME_HASH
 /** Discover: find new feeds, podcasts and YouTube channels. */
 const DISCOVER_HASH = '#/discover'
 /** The old Library page; opens Saved now. */
-const isLibraryHash = () => window.location.hash === '#/library'
+// The old Library and Saved pages' addresses open Feeds › Saved
+const isLibraryHash = () => window.location.hash === '#/library' || window.location.hash === '#/saved'
 /** History: everything opened, and highlights, notes and feeds changed (recent.ts). */
 const HISTORY_HASH = '#/history'
 /** Home's shelves (redesign). #/home is the By feed tiles, so Home lives at #/start. */
@@ -198,8 +199,6 @@ function selectionTitle(s: Selection, feeds: Map<string, Feed>): string {
   switch (s.kind) {
     case 'all':
       return 'Latest'
-    case 'saved':
-      return 'Saved'
     case 'tag':
       return s.tag
     case 'feed':
@@ -648,9 +647,10 @@ export default function App() {
     setWatchOpen(false)
   }, [collapseWatch])
   const openFeedPage = useCallback((url: string) => {
-    // Shared links have no feed page: show them in Saved
+    // Shared links have no feed page: show them in Feeds › Saved
     if (url === SHARED_FEED_URL) {
-      setSelection({ kind: 'saved' })
+      setSelection({ kind: 'all' })
+      void updateSettings({ show: 'saved' })
       setPane('list')
       return
     }
@@ -1393,7 +1393,7 @@ export default function App() {
     { id: 'zim', label: 'Go to Books: ZIM', icon: 'public', keywords: 'zim offline websites wikipedia kiwix g z', run: () => openTab('zim') },
     { id: 'history', label: 'Go to History', icon: 'history', keywords: 'recent opened watched read listened log g h', run: () => openTab('history') },
     { id: 'player', label: 'Go to Books: Player', icon: 'movie', keywords: 'player play audio video music movie mp4 mp3 dropbox media g m', run: () => showPlayer('') },
-    { id: 'saved', label: 'Go to Saved', icon: 'bookmark', keywords: 'bookmarks read later library g v', run: () => openTab('saved') },
+    { id: 'saved', label: 'Go to Feeds: Saved', icon: 'bookmark', keywords: 'saved bookmarks read later shared links library g v', run: () => openTab('saved') },
     { id: 'downloads', label: 'Go to Downloads', icon: 'download', keywords: 'offline videos saved library g w', run: () => openTab('downloads') },
     { id: 'playlists', label: 'Go to Playlists', icon: 'queue', keywords: 'queue listen', run: () => showPlaylists('') },
     { id: 'highlights', label: 'Go to Highlights', icon: 'highlight', keywords: 'notes quotes library g i', run: () => openTab('highlights') },
@@ -1445,14 +1445,14 @@ export default function App() {
         ? 'highlights'
       : downloadsPage
         ? 'downloads'
-      : selection.kind === 'saved' && !anyPage && !searchView
-        ? 'saved'
         : searchView && !anyPage
           ? null
           : 'feeds'
   const feedsLatest = currentTab === 'feeds' && !homePage && !managing && !feedPage && selection.kind === 'all'
   // The Feeds panel (Latest and folders) belongs to the Feeds tab: other tabs get no ☰ and never show it
   const openFeedsPanel = currentTab === 'feeds' ? () => setDrawer(true) : undefined
+  // Wide screens with the docked Feeds panel hidden: the Feeds views get a button to show it again
+  const showFeedsPanel = currentTab === 'feeds' && navCollapsed ? toggleNav : undefined
   useEffect(() => {
     if (currentTab !== 'feeds') setDrawer(false)
   }, [currentTab])
@@ -1479,6 +1479,13 @@ export default function App() {
     setDrawer(false)
     setSearchView(null)
     if (t === 'feeds') return showFeedsView(feedsViewIsLatest() ? 'latest' : 'byFeed')
+    // Saved is Feeds › Latest with the Show switch on Saved
+    if (t === 'saved') {
+      rememberFeedsView(true)
+      selectList({ kind: 'all' })
+      void updateSettings({ show: 'saved' })
+      return
+    }
     // Search everything is the ⌘K palette on web
     if (t === 'search') return setPaletteOpen(true)
     leavePages()
@@ -1492,7 +1499,6 @@ export default function App() {
     else if (t === 'audiobooks') showAudiobooks('')
     else if (t === 'player') showPlayer('')
     else if (t === 'history') showHistory(true)
-    else if (t === 'saved') selectList({ kind: 'saved' })
     else if (t === 'highlights') showHighlights(true)
     else if (t === 'downloads') showDownloads(true)
     else if (t === 'settings') setDialog({ kind: 'settings' })
@@ -1500,7 +1506,7 @@ export default function App() {
   // Opens on the bar's first tab (Home by default) when no page is in the address
   useEffect(() => {
     const first = loadBarTabs()[0]
-    // The old Library page's address opens Saved
+    // The old Library and Saved pages' addresses open Feeds › Saved
     if (isLibraryHash()) {
       history.replaceState(null, '', window.location.pathname + window.location.search)
       openTab('saved')
@@ -1512,7 +1518,6 @@ export default function App() {
   openTabRef.current = openTab
   const onTabKey = useCallback((t: Tab) => openTabRef.current(t), [])
   useTabShortcuts(onTabKey, !!dialog || paletteOpen || !!flip)
-  const savedCount = items.filter((i) => i.saved).length
   // Every subscription video, for the video page's related videos (only worked out while it's open)
   const ytAll = useYouTubeData(watch ? feedList : NO_FEEDS, watch ? items : NO_ITEMS, NO_GROUPS)
   // List, Expanded, Card and Magazine give the list the whole width; the reader then takes its place
@@ -1547,7 +1552,7 @@ export default function App() {
         }}
         currentTab={currentTab}
         onTab={openTab}
-        showingList={(currentTab === 'feeds' || currentTab === 'saved') && !homePage && !managing && !feedPage}
+        showingList={currentTab === 'feeds' && !homePage && !managing && !feedPage}
         onEditFeed={(url) => setDialog({ kind: 'edit', url })}
         onMoveFeed={moveFeed}
         onAddFeed={() => setDialog({ kind: 'add' })}
@@ -1560,10 +1565,8 @@ export default function App() {
         onSettings={() => setDialog({ kind: 'settings' })}
         refreshing={refreshing}
         syncLabel={syncLabel}
-        collapsed={navCollapsed}
         onToggleCollapsed={toggleNav}
         panelShown={currentTab === 'feeds' && !navCollapsed}
-        savedCount={savedCount}
         syncProblem={!!syncState?.lastError}
       />
       {searchView && !anyPage ? (
@@ -1700,7 +1703,7 @@ export default function App() {
       ) : historyPage ? (
         <HistoryPage onOpen={openHistoryEntry} onResubscribe={resubscribe} onMenu={openFeedsPanel} toast={toast} />
       ) : discoverPage ? (
-        <DiscoverPage feeds={feedList} onOpenFeed={openFeedPage} onMenu={openFeedsPanel} toast={toast} feedsSwitch={<FeedsSwitch view="discover" onChange={showFeedsView} />} />
+        <DiscoverPage feeds={feedList} onOpenFeed={openFeedPage} onMenu={openFeedsPanel} onShowPanel={showFeedsPanel} toast={toast} feedsSwitch={<FeedsSwitch view="discover" onChange={showFeedsView} />} />
       ) : homePage ? (
         <HomePage
           feeds={feedList}
@@ -1718,6 +1721,7 @@ export default function App() {
           onArrange={() => showManage(true)}
           onDiscover={() => showDiscover(true)}
           onMenu={openFeedsPanel}
+          onShowPanel={showFeedsPanel}
           onSearch={() => setPaletteOpen(true)}
           feedsSwitch={<FeedsSwitch view="byFeed" onChange={showFeedsView} />}
           toast={toast}
@@ -1732,6 +1736,7 @@ export default function App() {
         selectedId={openId}
         onOpen={openFromList}
         onMenu={openFeedsPanel}
+        onShowPanel={showFeedsPanel}
         onMarkAllRead={markAllRead}
         onDeleteRead={deleteRead}
         onSetRead={setReadFromList}
@@ -1740,7 +1745,7 @@ export default function App() {
         onRefresh={fullRefresh}
         refreshing={refreshing}
         onOpenFeed={openFeedPage}
-        onAddLink={selection.kind === 'saved' ? addLink : undefined}
+        onAddLink={settings.show === 'saved' ? addLink : undefined}
         onSearch={() => setPaletteOpen(true)}
         feedsSwitch={feedsLatest ? <FeedsSwitch view="latest" onChange={showFeedsView} /> : null}
         onMarkOlderThan={markOlderThan}

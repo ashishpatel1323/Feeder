@@ -41,13 +41,9 @@ interface Props {
   searching: boolean
   refreshing: string | null
   syncLabel: string
-  /** Desktop only: the Feeds panel (folders and feeds beside the rail) is hidden. */
-  collapsed: boolean
   onToggleCollapsed: () => void
   /** The Feeds panel shows only on the Feeds tab: docked on wide screens, in the ☰ drawer otherwise. */
   panelShown: boolean
-  /** How many are saved, for the rail's Saved badge. */
-  savedCount: number
   syncProblem: boolean
 }
 
@@ -182,11 +178,11 @@ export function Sidebar(p: Props) {
   const dests: RailDest[] = barTabs.map((t) => ({
     key: t.tab,
     label: t.label,
-    icon: t.tab === 'saved' && current === 'saved' ? 'bookmarkFilled' : t.icon,
+    icon: t.icon,
     title: `${t.label}: ${t.hint} (${tabKeys(t.tab)})`,
     active: current === t.tab,
     onClick: () => p.onTab(t.tab),
-    count: t.tab === 'feeds' ? totalUnread : t.tab === 'youtube' ? youtubeUnread : t.tab === 'saved' ? p.savedCount : undefined,
+    count: t.tab === 'feeds' ? totalUnread : t.tab === 'youtube' ? youtubeUnread : undefined,
   }))
   dests.push({ key: 'search', label: 'Search', icon: 'search', title: `Search everything (${searchKeys()})`, active: p.searching, onClick: p.onSearch })
   dests.push({ key: 'add', label: 'Add feed', icon: 'add', title: 'Add a feed, podcast or channel', active: false, onClick: p.onAddFeed })
@@ -225,22 +221,14 @@ export function Sidebar(p: Props) {
           <button type="button" className={`rail-tool rail-avatar${p.syncProblem ? ' problem' : ''}`} onClick={p.onSettings} title={`${p.syncLabel}: sync settings`} aria-label={`Sync: ${p.syncLabel}`}>
             <Icon name={p.syncProblem ? 'cloudOff' : 'cloud'} size={20} />
           </button>
-          <span className="only-wide" hidden={p.currentTab !== 'feeds'}>
-            <button
-              type="button"
-              className="rail-tool"
-              onClick={p.onToggleCollapsed}
-              title={p.collapsed ? 'Show the feeds panel ( [ )' : 'Hide the feeds panel ( [ )'}
-              aria-label={p.collapsed ? 'Show feeds panel' : 'Hide feeds panel'}
-              aria-pressed={!p.collapsed}
-            >
-              <Icon name={p.collapsed ? 'panelOpen' : 'panelClose'} size={22} />
-            </button>
-          </span>
         </div>
       </div>
       <div className="feeds-panel" aria-label="Feeds and folders">
         <div className="panel-head">
+          {/* Hides the docked panel (wide screens); the same icon beside the list title brings it back */}
+          <span className="panel-hide">
+            <IconButton icon="leftPanelClose" label="Hide feeds panel" title="Hide the feeds panel ( [ )" onClick={p.onToggleCollapsed} />
+          </span>
           <h2 className="panel-title">Feeds</h2>
           <IconButton icon="tune" label="Manage feeds" onClick={p.onManageFeeds} active={p.managing} />
           <IconButton icon="add" label="Add feed" onClick={p.onAddFeed} />
