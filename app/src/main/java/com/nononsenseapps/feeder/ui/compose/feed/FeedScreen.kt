@@ -190,6 +190,10 @@ import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.navigation.ManageFeedsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SearchFeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SettingsDestination
+import com.nononsenseapps.feeder.ui.compose.offline.DownloadTheseDialog
+import com.nononsenseapps.feeder.ui.compose.offline.DownloadTheseMenuItem
+import com.nononsenseapps.feeder.ui.compose.offline.DownloadTheseStrip
+import com.nononsenseapps.feeder.ui.compose.offline.rememberDownloadTheseState
 import com.nononsenseapps.feeder.ui.compose.playlists.LocalAddToPlaylist
 import com.nononsenseapps.feeder.ui.compose.playlists.rememberAddToPlaylist
 import com.nononsenseapps.feeder.ui.compose.pullrefresh.PullRefreshIndicator
@@ -1048,6 +1052,21 @@ fun FeedScreen(
                     }
                 }
 
+                val downloadThese = rememberDownloadTheseState()
+                val downloadScope =
+                    listOfNotNull(
+                        viewState.feedScreenTitle.title ?: stringResource(R.string.all_feeds),
+                        stringResource(
+                            when (viewState.filter.show) {
+                                FeedListShow.UNREAD -> R.string.show_unread
+                                FeedListShow.ALL -> R.string.show_all
+                                FeedListShow.SAVED -> R.string.show_saved
+                                FeedListShow.DOWNLOADED -> R.string.show_downloaded
+                            },
+                        ),
+                        if (viewState.filter.today) stringResource(R.string.today) else null,
+                    ).joinToString(" · ")
+                DownloadTheseDialog(downloadThese, downloadScope)
                 PlainTooltipBox(tooltip = { Text(stringResource(R.string.open_menu)) }) {
                     Box {
                         IconButton(
@@ -1081,7 +1100,14 @@ fun FeedScreen(
                                     Text(stringResource(id = R.string.mark_all_as_read))
                                 },
                             )
-                            // Offline mode moved here from the filter line; a chip shows while it is on
+                            run {
+                                DownloadTheseMenuItem(
+                                    state = downloadThese,
+                                    scope = downloadScope,
+                                    onDismissMenu = { onShowToolbarMenu(false) },
+                                )
+                            }
+                            // Offline mode; while on, a banner on every screen says so (Go online)
                             DropdownMenuItem(
                                 onClick = {
                                     filterCallback.setOfflineMode(!viewState.offlineMode)
@@ -1338,9 +1364,11 @@ fun FeedScreen(
                 showTabs = viewState.currentFeedOrTag.isNotSavedArticles,
                 unreadCount = viewState.feedScreenTitle.unreadCount,
                 downloadedCount = viewState.downloadedCount,
-                offlineMode = viewState.offlineMode,
                 layout = layout,
                 onSelectLayout = onSelectLayout,
+            )
+            DownloadTheseStrip(
+                onShowDownloads = { filterCallback.setShow(FeedListShow.DOWNLOADED) },
             )
 
             when (screenType) {

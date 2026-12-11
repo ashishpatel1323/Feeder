@@ -230,9 +230,24 @@ class SettingsStore(
     private val _offlineMode = MutableStateFlow(sp.getBoolean(PREF_OFFLINE_MODE, false))
     val offlineMode: StateFlow<Boolean> = _offlineMode.asStateFlow()
 
+    /** When Offline mode was switched on (epoch millis), for the banner's "since"; 0 when off or unknown. */
+    private val _offlineSince = MutableStateFlow(sp.getLong(PREF_OFFLINE_SINCE, 0L))
+    val offlineSince: StateFlow<Long> = _offlineSince.asStateFlow()
+
     fun setOfflineMode(value: Boolean) {
+        val since =
+            when {
+                !value -> 0L
+                !_offlineMode.value -> System.currentTimeMillis()
+                else -> _offlineSince.value
+            }
         _offlineMode.value = value
-        sp.edit().putBoolean(PREF_OFFLINE_MODE, value).apply()
+        _offlineSince.value = since
+        sp
+            .edit()
+            .putBoolean(PREF_OFFLINE_MODE, value)
+            .putLong(PREF_OFFLINE_SINCE, since)
+            .apply()
     }
 
     /** Settings > Offline reading: how many of the newest unread articles to download, 0 = all. */
@@ -866,6 +881,7 @@ const val PREFS_FILTER_READ = "prefs_filter_read"
 const val PREFS_FILTER_TODAY = "prefs_filter_today"
 const val PREFS_FILTER_DOWNLOADED = "prefs_filter_downloaded"
 const val PREF_OFFLINE_MODE = "pref_offline_mode"
+const val PREF_OFFLINE_SINCE = "pref_offline_since"
 const val PREF_OFFLINE_DOWNLOAD_LIMIT = "pref_offline_download_limit"
 const val PREF_OFFLINE_DOWNLOAD_IMAGES = "pref_offline_download_images"
 
