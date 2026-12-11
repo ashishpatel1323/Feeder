@@ -13,6 +13,7 @@ import { readAloud } from '../lib/readaloud'
 import { Icon, IconButton } from './Icon'
 import { confirmDelete } from '../lib/confirmDelete'
 import { CustomizeTabBar } from './Tabs'
+import { TextSizeControl } from './TextSize'
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -402,18 +403,10 @@ export function AppearanceSettings({ s }: { s: Settings }) {
           <option value="paper">Paper (e-ink)</option>
         </select>
       </label>
-      <label className="row-label">
+      <div className="row-label">
         Text size
-        <input type="range" min={14} max={26} value={s.textSize} disabled={s.samePage} onChange={(e) => updateSettings({ textSize: Number(e.target.value) })} />
-        <span className="range-value">{s.samePage ? 'set by the width' : `${s.textSize}px`}</span>
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={s.samePage} onChange={(e) => updateSettings({ samePage: e.target.checked })} />
-        <span>
-          Same page on every device
-          <span className="hint">One font, and lines break at the same words, so handwriting lands exactly</span>
-        </span>
-      </label>
+        <TextSizeControl s={s} />
+      </div>
     </section>
   )
 }

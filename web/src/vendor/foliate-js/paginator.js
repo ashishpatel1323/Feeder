@@ -836,8 +836,8 @@ export class Paginator extends HTMLElement {
             })
         })
     }
-    // Feeder: a stylus writes on the page instead of turning it, and so does any touch while
-    // "Draw on page" is on (lib/pageink.ts)
+    // Feeder: a stylus drag selects text instead of turning the page (taps still turn it);
+    // noSwipe stops swipes altogether
     #pens = new Set()
     #inking(e) {
         return this.noSwipe || this.#pens.size > 0 ||

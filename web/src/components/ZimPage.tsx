@@ -6,10 +6,11 @@ import { deleteHighlight, quoteText, saveHighlight, updateHighlight } from '../l
 import { trackOpen } from '../lib/history'
 import { noteZimPage } from '../lib/recent'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
-import type { Settings } from '../lib/settings'
-import { applyZimReadingView } from '../lib/zim/readingview'
+import { readerTextSize, type Settings } from '../lib/settings'
+import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
 import { appIsDark } from '../lib/ebooks/reader'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, parseZimItemId, readableRoot, scrollToRange, selectionAnchor, sketchAt, zimItemId } from '../lib/zim/marks'
+import { withInkSketches } from '../lib/sketch'
 import { formatBytes } from '../lib/offline'
 import { onDropboxChange, type DropboxFile } from '../lib/dropbox'
 import {
@@ -43,10 +44,6 @@ import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightBar } from './Highlights'
 import { SketchEditor } from './SketchEditor'
-import { InkPreview, PenBar, usePageInk, usePageKeysWhileDrawing, usePenState } from './PageInk'
-import { encodeInk, inkMarkAt } from '../lib/pageink'
-import { anchorOf, locateRange, textOf } from '../lib/textanchor'
-import { rangeAt } from '../lib/zim/marks'
 import { HistoryList } from './History'
 import { Icon, IconButton } from './Icon'
 import { Player } from './Player'
@@ -433,12 +430,14 @@ function Catalog({ onDownload }: { onDownload: (e: CatalogEntry) => void }) {
 function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: ZimJump | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
   // Reading: the screen stays on until the archive is closed
   useScreenWakeLock()
-  // Same page on every device: pages show their main text in the article layout, unless this book
-  // is set to its original pages (lib/zim/readingview.ts); remembered per book
+  // Reading view: pages show their main text like an article, at the reader's text size, unless
+  // this book is set to its original pages (lib/zim/readingview.ts); remembered per book
   const originalKey = `feeder.zimOriginal.${id}`
   const [originalPages, setOriginalPages] = useState(() => localStorage.getItem(originalKey) === '1')
-  const readingRef = useRef(settings.samePage && !originalPages)
-  readingRef.current = settings.samePage && !originalPages
+  const readingRef = useRef(!originalPages)
+  readingRef.current = !originalPages
+  const textSizeRef = useRef(readerTextSize(settings))
+  textSizeRef.current = readerTextSize(settings)
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [title, setTitle] = useState(id)
@@ -464,14 +463,11 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   useEffect(() => readAloud.subscribe(setRa), [])
 
   const itemId = path === null ? null : zimItemId(id, path)
-  const bookHighlights = useLiveQuery(() => db.highlights.where('itemId').startsWith(zimItemId(id, '')).toArray(), [id]) ?? []
+  const bookHighlights = useLiveQuery(() => db.highlights.where('itemId').startsWith(zimItemId(id, '')).toArray().then(withInkSketches), [id]) ?? []
   const highlights = useMemo(() => bookHighlights.filter((h) => h.itemId === itemId), [bookHighlights, itemId])
   const highlightsRef = useRef<Highlight[]>([])
   highlightsRef.current = highlights
   const painted = useRef(new Map<string, Range>())
-  // Handwriting on the page (Kobo style): a stylus writes; Draw on page lets fingers and the mouse write
-  const pen = usePenState()
-  const [inkOpen, setInkOpen] = useState<string | null>(null)
   /** A highlight to scroll to once its page shows (from the Highlights page, search or the panel). */
   const scrollTo = useRef<string | null>(jump?.highlight ?? null)
   const listening = !!itemId && ra.itemId === itemId && (ra.status !== 'idle' || ra.muted)
@@ -484,54 +480,6 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     }
   }
 
-  const inkDoc = path !== null && loads > 0 ? doc() : null
-  const inkNotes = useMemo(() => highlights.filter((h) => h.ink), [highlights])
-  // Draw on page: the mouse or a finger writes, so Page Down / Space / arrows scroll a screen
-  usePageKeysWhileDrawing(
-    pen.drawAll,
-    (dir) => {
-      const w = frame.current?.contentWindow
-      w?.scrollBy({ top: dir * w.innerHeight * 0.9, behavior: 'smooth' })
-    },
-    inkDoc,
-  )
-  usePageInk({
-    doc: inkDoc,
-    root: inkDoc?.body ?? null,
-    pen,
-    notes: inkNotes,
-    version: loads,
-    rangeOf: (h) => {
-      const body = inkDoc?.body
-      if (!body) return null
-      const at = locateRange(textOf(body), h)
-      return at ? rangeAt(body, at[0], at[1]) : null
-    },
-    onNote: (range, data) => {
-      const body = inkDoc?.body
-      const a = body ? anchorOf(body, range) : null
-      if (!a || !itemId) return
-      void saveHighlight({
-        id: crypto.randomUUID(),
-        itemId,
-        itemTitle: pageTitle || title,
-        itemLink: null,
-        feedTitle: title,
-        imageUrl: null,
-        text: a.text,
-        start: a.start,
-        prefix: a.prefix,
-        color: pen.color,
-        note: '',
-        createdAt: Date.now(),
-        ink: encodeInk(data),
-      })
-    },
-    onErase: (id, data) => {
-      if (data) void updateHighlight(id, { ink: encodeInk(data) })
-      else void deleteHighlight(id)
-    },
-  })
 
   useEffect(() => {
     let live = true
@@ -598,6 +546,12 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     } else go(jump.path)
   }, [jump])
 
+  // Text size changed (Aa menu): the reading view reflows at once
+  useEffect(() => {
+    const d = doc()
+    if (d && readingRef.current) setZimReadingSize(d, readerTextSize(settings))
+  }, [settings.readerTextSize, loads])
+
   // Highlights painted on the page, again when they change (here, synced or on the Highlights page)
   useEffect(() => {
     const d = doc()
@@ -629,20 +583,12 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         void noteZimPage(id, at.path, w.document.title).catch(() => undefined)
       }
       const d = w.document
-      if (readingRef.current) applyZimReadingView(d, `${location.origin}/fonts/`, appIsDark())
+      if (readingRef.current) applyZimReadingView(d, `${location.origin}/fonts/`, appIsDark(), textSizeRef.current)
       injectMarkStyles(d)
       // Links out of the book open in a new tab
       d.addEventListener('click', (e) => {
         const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
         if (!a) {
-          // A tap on a [✎] marker shows a note written with other settings
-          const ink = inkMarkAt(e.target)
-          if (ink) {
-            setPending(null)
-            setEditing(null)
-            setInkOpen(ink)
-            return
-          }
           // A tap on a sketch opens it to edit
           const sk = sketchAt(e.target)
           if (sk) {
@@ -771,20 +717,17 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             </div>
           ) : null}
         </div>
-        {settings.samePage ? (
-          <IconButton
-            icon={originalPages ? 'article' : 'open'}
-            label={originalPages ? 'Reading view: the same page on every device' : 'Original page: the site as it was saved'}
-            onClick={() => {
-              const next = !originalPages
-              localStorage.setItem(originalKey, next ? '1' : '0')
-              setOriginalPages(next)
-              frame.current?.contentWindow?.location.reload()
-            }}
-          />
-        ) : null}
+        <IconButton
+          icon={originalPages ? 'article' : 'open'}
+          label={originalPages ? 'Reading view: the main text at your text size' : 'Original page: the site as it was saved'}
+          onClick={() => {
+            const next = !originalPages
+            localStorage.setItem(originalKey, next ? '1' : '0')
+            setOriginalPages(next)
+            frame.current?.contentWindow?.location.reload()
+          }}
+        />
         <IconButton icon="home" label="Main page" onClick={() => go('')} />
-        <IconButton icon="draw" label="Draw on page" active={pen.drawAll} onClick={() => pen.setDrawAll(!pen.drawAll)} />
         <IconButton icon="highlight" label={`Highlights in this book (${bookHighlights.length})`} onClick={() => setPanel((x) => (x === 'highlights' ? false : 'highlights'))} />
         <IconButton icon="history" label="History" onClick={() => setPanel((x) => (x === 'history' ? false : 'history'))} />
         <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={!itemId} className="bar-primary" />
@@ -892,21 +835,6 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
                 }
               : undefined
           }
-        />
-      ) : null}
-      {pen.drawAll ? <PenBar pen={pen} onDone={() => pen.setDrawAll(false)} /> : null}
-      {inkOpen && highlights.find((h) => h.id === inkOpen) ? (
-        <InkPreview
-          note={highlights.find((h) => h.id === inkOpen)!}
-          canSwitch={false}
-          onSwitch={() => undefined}
-          onDelete={async () => {
-            const h = highlights.find((x) => x.id === inkOpen)!
-            if (!(await confirmDeleteHighlight(h.text))) return
-            await deleteHighlight(h.id)
-            setInkOpen(null)
-          }}
-          onClose={() => setInkOpen(null)}
         />
       ) : null}
       {sketching ? (() => {

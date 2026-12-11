@@ -279,7 +279,7 @@ export interface HighlightValue {
   cfi?: string
   /** Margin sketches only: the drawing (JSON, see lib/sketch.ts). Older devices drop it and show a highlight. */
   sketch?: string
-  /** Handwriting on the page (lib/pageink.ts). Older devices drop it and show the words highlighted. */
+  /** Old handwriting on the page, kept so nothing is lost: shown as a margin sketch (lib/sketch.ts inkAsSketch). */
   ink?: string
 }
 

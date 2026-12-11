@@ -22,13 +22,12 @@ export interface Settings {
   markReadOnOpen: boolean
   refreshMinutes: number
   theme: 'system' | 'light' | 'dark' | 'paper'
-  textSize: number
   /**
-   * Same page on every device: one font (Literata), about 60 letters a line, the text size set
-   * by the width, so lines break at the same words on the phone, tablet, Mac and web and
-   * handwriting lands exactly where it was written. The text size setting is not used then.
+   * Reading text size (px) for articles, ebooks and ZIM pages on this device; null = the
+   * device's default (see readerTextSize). Kept on this device only: a size right for a tablet
+   * is wrong for a phone.
    */
-  samePage: boolean
+  readerTextSize: number | null
   /** Bold the start of every word in the reader ("fast reading"). */
   fastReading: boolean
   readAloudRate: number
@@ -76,8 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   markReadOnOpen: true,
   refreshMinutes: 30,
   theme: 'system',
-  textSize: 18,
-  samePage: true,
+  readerTextSize: null,
   fastReading: false,
   readAloudRate: 1,
   readAloudVoice: '',
@@ -112,7 +110,8 @@ const SHOWS: ShowFilter[] = ['unread', 'all', 'saved', 'downloaded']
  * plus a Today chip, and Group by Status went away.
  */
 export function normalizeSettings(stored: Record<string, unknown> | undefined): Settings {
-  const { filters, readAloudKokoroGpu: _oldGpu, ...rest } = (stored ?? {}) as Partial<Settings> & { filters?: unknown; readAloudKokoroGpu?: unknown }
+  // textSize / samePage: the old text size (stored by every settings change, so not a real choice) and Same page
+  const { filters, readAloudKokoroGpu: _oldGpu, textSize: _oldSize, samePage: _oldSame, ...rest } = (stored ?? {}) as Partial<Settings> & { filters?: unknown; readAloudKokoroGpu?: unknown; textSize?: unknown; samePage?: unknown }
   const s: Settings = { ...DEFAULT_SETTINGS, ...rest }
   if (Array.isArray(filters) && !(stored && 'show' in stored)) {
     const old = filters as string[]
@@ -123,7 +122,29 @@ export function normalizeSettings(stored: Record<string, unknown> | undefined): 
   if (!GROUPINGS.includes(s.grouping)) s.grouping = 'date'
   if (!isListLayout(s.layout)) s.layout = DEFAULT_SETTINGS.layout
   s.today = Boolean(s.today)
+  if (typeof s.readerTextSize !== 'number' || !Number.isFinite(s.readerTextSize)) s.readerTextSize = null
+  else s.readerTextSize = clampTextSize(s.readerTextSize)
   return s
+}
+
+export const TEXT_SIZE_MIN = 12
+export const TEXT_SIZE_MAX = 32
+export const clampTextSize = (n: number) => Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Math.round(n)))
+
+/**
+ * The default reading size for this device (px). Phones 18 (about 60 letters a line on a 400 px
+ * screen), tablets 20 (held further away, lines capped anyway), desktop and laptop 18.
+ */
+export function deviceTextSize(): number {
+  if (typeof window === 'undefined') return 18
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const short = Math.min(window.screen?.width ?? window.innerWidth, window.screen?.height ?? window.innerHeight)
+  return coarse && short >= 600 ? 20 : 18
+}
+
+/** The reading size in use on this device (px). */
+export function readerTextSize(s: Pick<Settings, 'readerTextSize'>): number {
+  return s.readerTextSize ?? deviceTextSize()
 }
 
 export function useSettings(): Settings {

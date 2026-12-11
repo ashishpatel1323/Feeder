@@ -1,6 +1,5 @@
 import { useScreenWakeLock } from '../lib/wakeLock'
-import { applySamePageArticle } from '../lib/samepage'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hasEpisode, PodcastEpisode } from './Podcast'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, feedDisplayTitle, hideItems, unhideItems, type Feed, type Highlight, type HighlightColor, type Item } from '../lib/db'
@@ -10,15 +9,13 @@ import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { copyText, HighlightBar, HighlightsRail } from './Highlights'
 import { SketchEditor } from './SketchEditor'
-import { InkPreview, PenBar, usePageInk, usePageKeysWhileDrawing, usePenState } from './PageInk'
-import { encodeInk, inkMarkAt } from '../lib/pageink'
-import { locateRange, textOf } from '../lib/textanchor'
-import { rangeAt } from '../lib/zim/marks'
+import { withInkSketches } from '../lib/sketch'
 import { combinedSubject, ShareDialog, type ShareSubject } from './ShareDialog'
 import { loadFullText, sanitize, summarize } from '../lib/extras'
 import { htmlToText } from '../lib/feedparse'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
-import { updateSettings, type Settings } from '../lib/settings'
+import { readerTextSize, updateSettings, type Settings } from '../lib/settings'
+import { TextSizePopover } from './TextSize'
 import { applyFastReading } from '../lib/fastReading'
 import { AUTO_SCROLL_SPEEDS, useAutoScroll } from '../lib/autoscroll'
 import { openAddToPlaylist } from './AddToPlaylist'
@@ -124,7 +121,7 @@ export function Reader(p: Props) {
   }, [fullMode, item.id, item.fullHtml, item, online])
 
   const fastReading = p.settings.fastReading
-  const highlights = useLiveQuery(() => db.highlights.where('itemId').equals(item.id).toArray(), [item.id])
+  const highlights = useLiveQuery(() => db.highlights.where('itemId').equals(item.id).toArray().then(withInkSketches), [item.id])
   const html = useMemo(() => {
     const source = fullMode && item.fullHtml ? item.fullHtml : item.contentHtml
     const sanitized = sanitize(source || `<p>${item.snippet}</p>`, item.link ?? feed?.url ?? null)
@@ -139,47 +136,13 @@ export function Reader(p: Props) {
   const [bar, setBar] = useState<BarTarget | null>(null)
   const [railOpen, setRailOpen] = useState(false)
   const [share, setShare] = useState<ShareSubject | null>(null)
+  const [textSizeOpen, setTextSizeOpen] = useState(false)
   const ordered = useMemo(() => [...(highlights ?? [])].sort((a, b) => a.start - b.start), [highlights])
   const editing = bar?.kind === 'edit' ? (highlights?.find((h) => h.id === bar.id) ?? null) : null
   // Margin sketch being drawn: for a fresh selection or an existing sketch
   const [sketching, setSketching] = useState<BarTarget | null>(null)
   const sketchEditing = sketching?.kind === 'edit' ? (highlights?.find((h) => h.id === sketching.id) ?? null) : null
 
-  // Handwriting on the page (Kobo style): a stylus writes; Draw on page lets fingers and the mouse write
-  const pen = usePenState()
-  const [bodyEl, setBodyEl] = useState<HTMLElement | null>(null)
-  useEffect(() => setBodyEl(bodyRef.current))
-  const inkNotes = useMemo(() => (highlights ?? []).filter((h) => h.ink), [highlights])
-  const [inkOpen, setInkOpen] = useState<string | null>(null)
-  const inkOpenNote = inkOpen ? (highlights?.find((h) => h.id === inkOpen) ?? null) : null
-  // Draw on page: the mouse or a finger writes, so Page Down / Space / arrows scroll a screen
-  usePageKeysWhileDrawing(pen.drawAll, (dir) => {
-    const el = scrollRef.current
-    el?.scrollBy({ top: dir * el.clientHeight * 0.9, behavior: 'smooth' })
-  })
-  usePageInk({
-    doc: bodyEl ? document : null,
-    root: bodyEl,
-    pen,
-    notes: inkNotes,
-    version: html,
-    prefs: () => ({ textSize: p.settings.textSize }),
-    rangeOf: (h) => {
-      if (!bodyEl) return null
-      const at = locateRange(textOf(bodyEl), h)
-      return at ? rangeAt(bodyEl, at[0], at[1]) : null
-    },
-    onNote: (range, data) => {
-      if (!bodyEl) return
-      const anchor = anchorOf(bodyEl, range)
-      if (!anchor) return
-      void saveHighlight({ ...newHighlight(item, feed, anchor, pen.color, '', picture), ink: encodeInk(data) })
-    },
-    onErase: (id, data) => {
-      if (data) void updateHighlight(id, { ink: encodeInk(data) })
-      else void deleteHighlight(id)
-    },
-  })
 
   const clearPending = () => {
     if (pendingHighlightsSupported) CSS.highlights.delete('hl-pending')
@@ -219,7 +182,7 @@ export function Reader(p: Props) {
   }, [])
 
   const flash = (id: string) => {
-    const marks = bodyRef.current?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"], .feeder-sketch[data-sketch="${CSS.escape(id)}"], [data-ink="${CSS.escape(id)}"]`)
+    const marks = bodyRef.current?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"], .feeder-sketch[data-sketch="${CSS.escape(id)}"]`)
     if (!marks?.length) return false
     marks[0].scrollIntoView({ behavior: 'smooth', block: 'center' })
     marks.forEach((m) => {
@@ -260,12 +223,6 @@ export function Reader(p: Props) {
       CSS.highlights.delete('feeder-search')
     }
   }, [focusTerms, focusInTranscript, html, item.id])
-
-  // Same page on every device: break the paragraphs' lines the same way as the other devices
-  useLayoutEffect(() => {
-    const body = bodyRef.current
-    if (body && p.settings.samePage) applySamePageArticle(body)
-  }, [html, item.id, p.settings.samePage])
 
   const picture = useMemo(() => articlePicture(item.imageUrl, html), [item.imageUrl, html])
   const subjectOf = (h: Pick<Highlight, 'text' | 'note' | 'color'>): ShareSubject => ({
@@ -348,14 +305,6 @@ export function Reader(p: Props) {
     const target = e.target as HTMLElement
     if (target.closest('a')) return
     if (window.getSelection()?.toString()) return
-    // Tapping a [✎] marker shows a note written with other reading settings
-    const inkMark = inkMarkAt(target)
-    if (inkMark) {
-      setPill(null)
-      readAloud.showTapWord(null)
-      setInkOpen(inkMark)
-      return
-    }
     // Tapping a sketch opens it to edit or delete
     const strip = target.closest<HTMLElement>('.feeder-sketch')
     if (strip?.dataset.sketch) {
@@ -539,11 +488,11 @@ export function Reader(p: Props) {
             { icon: 'playlistAdd', label: 'Add to playlist', onClick: () => openAddToPlaylist([item.id], item.title, { x: Math.max(8, window.innerWidth - 340), y: 64 }) },
             'separator',
             { icon: 'article', label: 'Full text', checked: fullMode, onClick: () => setFullMode(!fullMode), hidden: !isArticle },
+            { icon: 'textSize', label: 'Text size', onClick: () => setTextSizeOpen(true) },
             { icon: 'open', label: 'Open original page', kbd: 'O', onClick: () => item.link && window.open(item.link, '_blank', 'noopener,noreferrer'), hidden: !item.link },
             'separator',
             { icon: 'summarize', label: summaryState === 'loading' ? 'Summarizing…' : 'Summarize', onClick: doSummary, disabled: summaryState === 'loading' },
             { icon: 'speed', label: 'Speed read', kbd: 'V', onClick: showWord, disabled: !readAloud.supported, hidden: !isArticle || playing },
-            { icon: 'draw', label: 'Draw on page', checked: pen.drawAll, onClick: () => pen.setDrawAll(!pen.drawAll), hidden: !isArticle },
             { icon: 'formatBold', label: 'Bold word starts', kbd: 'B', checked: fastReading, onClick: () => updateSettings({ fastReading: !fastReading }), hidden: !isArticle },
             { icon: 'autoScroll', label: 'Auto scroll', kbd: 'A', checked: auto.active, onClick: auto.toggle, disabled: playing, hidden: !isArticle },
             'separator',
@@ -557,7 +506,7 @@ export function Reader(p: Props) {
           <i ref={progressRef} />
         </div>
         <div className="reader-scroll" ref={scrollRef} data-scroll onScroll={updateProgress} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-          <article className={`article${p.settings.samePage ? ' same-page' : ''}`} style={p.settings.samePage ? undefined : { fontSize: p.settings.textSize }}>
+          <article className="article" style={{ fontSize: readerTextSize(p.settings) }}>
             <h1 className="article-title">
               {item.link ? (
                 <a href={item.link} target="_blank" rel="noopener noreferrer">
@@ -701,27 +650,7 @@ export function Reader(p: Props) {
           }
         />
       ) : null}
-      {pen.drawAll ? <PenBar pen={pen} onDone={() => pen.setDrawAll(false)} /> : null}
-      {inkOpenNote ? (
-        <InkPreview
-          note={inkOpenNote}
-          canSwitch={(() => {
-            const t = (JSON.parse(inkOpenNote.ink!) as { prefs?: { textSize?: number } }).prefs?.textSize
-            return typeof t === 'number' && t !== p.settings.textSize
-          })()}
-          onSwitch={() => {
-            const t = (JSON.parse(inkOpenNote.ink!) as { prefs?: { textSize?: number } }).prefs?.textSize
-            if (typeof t === 'number') void updateSettings({ textSize: t })
-            setInkOpen(null)
-          }}
-          onDelete={async () => {
-            if (!(await confirmDeleteHighlight(inkOpenNote.text))) return
-            await deleteHighlight(inkOpenNote.id)
-            setInkOpen(null)
-          }}
-          onClose={() => setInkOpen(null)}
-        />
-      ) : null}
+      {textSizeOpen ? <TextSizePopover s={p.settings} onClose={() => setTextSizeOpen(false)} /> : null}
       {sketching && (sketching.kind === 'new' || sketchEditing) ? (
         <SketchEditor
           quote={sketching.kind === 'new' ? sketching.anchor.text : sketchEditing!.text}

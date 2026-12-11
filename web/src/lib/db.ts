@@ -96,7 +96,7 @@ export interface Highlight {
   cfi?: string
   /** A margin sketch tied to the text instead of a colored highlight (JSON, see lib/sketch.ts). */
   sketch?: string
-  /** Handwriting on the page (Kobo style): ink tied to the layout it was written in (JSON, see lib/pageink.ts). */
+  /** Old handwriting on the page (no longer drawn on the text): shown as a margin sketch (lib/sketch.ts inkAsSketch). */
   ink?: string
 }
 

@@ -16,7 +16,7 @@ import {
   savePosition,
 } from '../lib/ebooks/library'
 import { loadFoliate } from '../lib/ebooks/foliate'
-import { atEnd, atStart, drawFixedHighlights, markFixedPage, paintBookInk, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, drawFixedHighlights, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 import { bookCss, injectCsp, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/ebooks/reader'
 import { deleteHighlight, HIGHLIGHT_COLORS, quoteText, saveHighlight, updateHighlight } from '../lib/highlights'
 import { bookChip, trackOpen, type Where } from '../lib/history'
@@ -24,14 +24,13 @@ import { formatBytes } from '../lib/offline'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import { bookAudio } from '../lib/bookAudio'
 import { BookAudioStatus } from './BookAudioPanel'
-import type { Settings } from '../lib/settings'
-import { applySamePageBox, applySamePageSection, resetPageBox, samePageBookCss, samePageBookSize } from '../lib/ebooks/samepage'
+import { readerTextSize, type Settings } from '../lib/settings'
+import { TextSizeControl } from './TextSize'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightBar } from './Highlights'
 import { SketchEditor } from './SketchEditor'
-import { InkPreview, PenBar, usePenState } from './PageInk'
-import { attachInkCapture, encodeInk, flushInk, inkMarkAt, type InkData } from '../lib/pageink'
+import { withInkSketches } from '../lib/sketch'
 import { HistoryList } from './History'
 import { ImageZoom } from './ImageZoom'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
@@ -301,27 +300,14 @@ interface Pending {
 function BookReader({ id, at, settings, onBack, toast }: { id: string; at: string | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
   // Reading: the screen stays on until the book is closed
   useScreenWakeLock()
-  // Same page on every device (settings.samePage): one page box and font on every screen
-  const samePageRef = useRef(settings.samePage)
-  samePageRef.current = settings.samePage
-  const samePageSizeRef = useRef(0)
-  const styleBook = (view: FoliateView, p: ReaderPrefs) => {
-    if (samePageRef.current && !view.isFixedLayout) {
-      const r = view.getBoundingClientRect()
-      const fs = samePageBookSize(r.width, r.height)
-      samePageSizeRef.current = fs
-      applySamePageBox(view, fs)
-      setStyles(view, bookCss(p) + samePageBookCss(fs, `${location.origin}/fonts/`))
-    } else {
-      if (samePageSizeRef.current) resetPageBox(view)
-      samePageSizeRef.current = 0
-      setStyles(view, bookCss(p))
-    }
-  }
+  // The reader's text size on this device (Settings › Look, or Aa here), the same for articles and ZIM pages
+  const textSizeRef = useRef(readerTextSize(settings))
+  textSizeRef.current = readerTextSize(settings)
+  const styleBook = (view: FoliateView, p: ReaderPrefs) => setStyles(view, bookCss(p, undefined, textSizeRef.current))
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<FoliateView | null>(null)
   const book = useLiveQuery(() => db.books.get(id), [id])
-  const highlights = useLiveQuery(() => db.highlights.where('itemId').equals(bookItemId(id)).toArray(), [id]) ?? []
+  const highlights = useLiveQuery(() => db.highlights.where('itemId').equals(bookItemId(id)).toArray().then(withInkSketches), [id]) ?? []
   const highlightsRef = useRef<Highlight[]>([])
   highlightsRef.current = highlights
   const [status, setStatus] = useState<{ loading: boolean; done: number; total: number; error: string | null }>({ loading: true, done: 0, total: 0, error: null })
@@ -331,11 +317,6 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadReaderPrefs)
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
-  // Handwriting on the page (Kobo style): tied to the text size, font and line spacing it was written with
-  const pen = usePenState()
-  const penRef = useRef(pen)
-  penRef.current = pen
-  const [inkOpen, setInkOpen] = useState<string | null>(null)
   /** A picture from the book open full screen to zoom (an object URL) and its caption. */
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null)
   const openImage = async (el: Element) => {
@@ -347,10 +328,6 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       if (z) URL.revokeObjectURL(z.src)
       return null
     })
-  /** The notes drawn as ink in each chapter on screen (to erase from). */
-  const inkShown = useRef(new WeakMap<Document, Map<string, InkData>>())
-  // An old note seen with its own layout gets anchors, so it follows its words from then on
-  const upgradeInk = (hid: string, data: InkData) => void updateHighlight(hid, { ink: encodeInk(data) })
   const [pending, setPending] = useState<Pending | null>(null)
   const [editing, setEditing] = useState<Highlight | null>(null)
   /** A margin sketch being drawn: for a selection or an existing sketch. */
@@ -410,13 +387,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       view.renderer.setAttribute('max-inline-size', '720px')
       view.renderer.setAttribute('gap', '6%')
       styleBook(view, loadReaderPrefs())
-      // Same page: the page box and text size follow the reader's size
-      const ro = new ResizeObserver(() => samePageRef.current && styleBook(view, loadReaderPrefs()))
-      ro.observe(view)
-
       view.addEventListener('relocate', (e) => {
-        // A note never spans a page turn
-        for (const { doc } of view.renderer.getContents()) flushInk(doc)
         const l = (e as CustomEvent<Location>).detail
         setLoc(l)
         opened.touch()
@@ -450,42 +421,6 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         markFixedPage(view, doc)
         drawFixedHighlights(view, doc, index, highlightsRef.current)
         placeBookSketches(view, doc, index, highlightsRef.current)
-        if (samePageRef.current && !view.isFixedLayout) applySamePageSection(doc)
-        inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink), upgradeInk))
-        if (!view.isFixedLayout && doc.body) {
-          attachInkCapture(doc, {
-            root: doc.body,
-            mode: () => (penRef.current.drawAll ? 'all' : 'pen'),
-            color: () => penRef.current.color,
-            erasing: () => penRef.current.erasing,
-            prefs: () => ({ fontSize: prefsRef.current.fontSize, lineHeight: prefsRef.current.lineHeight, publisherFont: prefsRef.current.publisherFont }),
-            shown: () => inkShown.current.get(doc) ?? new Map(),
-            onNote: (range, data) => {
-              const text = range.toString().trim()
-              if (!text) return
-              void saveHighlight({
-                id: crypto.randomUUID(),
-                itemId: bookItemId(id),
-                itemTitle: titleRef.current,
-                itemLink: null,
-                feedTitle: '',
-                imageUrl: null,
-                text,
-                start: 0,
-                prefix: '',
-                color: penRef.current.color,
-                note: '',
-                createdAt: Date.now(),
-                cfi: view.getCFI(index, range),
-                ink: encodeInk(data),
-              })
-            },
-            onErase: (hid, data) => {
-              if (data) void updateHighlight(hid, { ink: encodeInk(data) })
-              else void deleteHighlight(hid)
-            },
-          })
-        }
         const checkSelection = () =>
           window.setTimeout(() => {
             const sel = doc.getSelection()
@@ -499,18 +434,9 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         doc.addEventListener('pointerup', checkSelection)
         doc.addEventListener('keyup', (k) => k.shiftKey && checkSelection())
         doc.addEventListener('keydown', onKey)
-        if (!view.isFixedLayout) attachImageLongPress(doc, (el) => void (penRef.current.drawAll || openImage(el)))
+        if (!view.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
         // Taps near the edges turn pages (swipes are handled by foliate-js)
         doc.addEventListener('click', (c) => {
-          // A tap on a [✎] marker shows a note written with other settings
-          const ink = inkMarkAt(c.target)
-          if (ink) {
-            setPending(null)
-            setInkOpen(ink)
-            return
-          }
-          // A pen tap is writing, not turning the page
-          if ((c as PointerEvent).pointerType === 'pen' || penRef.current.drawAll) return
           // A tap on a sketch opens it to edit
           const strip = (c.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
           const sk = strip?.dataset.sketch ? highlightsRef.current.find((x) => x.id === strip.dataset.sketch) : undefined
@@ -578,32 +504,6 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     redrawFixedHighlights(view, highlights)
   }, [highlights, status.loading])
 
-  // Handwriting added, erased or synced, or the text settings changed: draw the notes again
-  const inkKey = highlights.filter((h) => h.ink).map((h) => `${h.id}:${h.ink!.length}:${h.modifiedAt ?? 0}`).join('|')
-  useEffect(() => {
-    const view = viewRef.current
-    if (!view || status.loading) return
-    view.renderer.noSwipe = pen.drawAll
-    const paint = () => {
-      for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.current.set(doc, paintBookInk(view, doc, index, highlightsRef.current.filter((h) => h.ink), upgradeInk))
-    }
-    let t = window.setTimeout(paint, 350)
-    // The page width changes with the window and the side panel: the text reflows
-    let lastW = view.getBoundingClientRect().width
-    const ro = new ResizeObserver(() => {
-      const w = view.getBoundingClientRect().width
-      if (Math.abs(w - lastW) < 1) return
-      lastW = w
-      window.clearTimeout(t)
-      t = window.setTimeout(paint, 350)
-    })
-    ro.observe(view)
-    return () => {
-      window.clearTimeout(t)
-      ro.disconnect()
-    }
-  }, [inkKey, status.loading, prefs, pen.drawAll])
-
   // Sketches added, edited or synced while reading: place the strips again when they change
   const sketchKey = highlights.filter((h) => h.sketch).map((h) => `${h.id}:${h.color}:${h.sketch!.length}:${h.modifiedAt ?? 0}`).join('|')
   useEffect(() => {
@@ -615,7 +515,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     if (viewRef.current) styleBook(viewRef.current, prefs)
     viewRef.current?.renderer?.setAttribute('flow', prefs.flow)
     saveReaderPrefs(prefs)
-  }, [prefs, settings.samePage])
+  }, [prefs, settings.readerTextSize])
 
   const onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null
@@ -723,7 +623,6 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         </span>
         <span className="book-bar-actions">
           <IconButton icon="toc" label="Contents" onClick={() => setPanel(panel === 'toc' ? null : 'toc')} />
-          <IconButton icon="draw" label="Draw on page" active={pen.drawAll} onClick={() => pen.setDrawAll(!pen.drawAll)} />
           <IconButton icon="highlight" label={`Highlights (${highlights.length})`} onClick={() => setPanel(panel === 'highlights' ? null : 'highlights')} />
           <IconButton icon="textSize" label="Text size and theme" onClick={() => setPanel(panel === 'look' ? null : 'look')} />
           <IconButton icon="history" label="History" onClick={() => setPanel(panel === 'history' ? null : 'history')} />
@@ -773,23 +672,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
             ) : panel === 'highlights' ? (
               highlights.length ? (
                 <div className="book-hls">
-                  {/* Handwriting: one drawing per chapter, not an entry per stroke group */}
-                  {[...new Map(highlights.filter((h) => h.ink && h.cfi).map((h) => [h.cfi!.match(/^epubcfi\(([^!]*)!/)?.[1] ?? '', h])).values()].map((h) => (
-                    <button
-                      key={`ink-${h.id}`}
-                      type="button"
-                      className="book-hl"
-                      onClick={() => {
-                        if (h.cfi) void viewRef.current?.goTo(h.cfi)
-                        if (window.innerWidth < 900) setPanel(null)
-                      }}
-                    >
-                      <span className="book-hl-swatch hl-pink" />
-                      <span className="book-hl-text">Drawing in this part of the book</span>
-                    </button>
-                  ))}
                   {[...highlights]
-                    .filter((h) => !h.ink)
                     .sort((a, b) => a.createdAt - b.createdAt)
                     .map((h) => (
                       <button
@@ -823,7 +706,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
                 }}
               />
             ) : (
-              <LookPanel prefs={prefs} onChange={setPrefs} />
+              <LookPanel prefs={prefs} settings={settings} onChange={setPrefs} />
             )}
           </aside>
         ) : null}
@@ -885,29 +768,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
           }
         />
       ) : null}
-      {pen.drawAll ? <PenBar pen={pen} onDone={() => pen.setDrawAll(false)} /> : null}
       {zoom ? <ImageZoom src={zoom.src} label={zoom.label} onClose={closeZoom} /> : null}
-      {inkOpen && highlights.find((h) => h.id === inkOpen) ? (() => {
-        const note = highlights.find((h) => h.id === inkOpen)!
-        const was = (JSON.parse(note.ink!) as { prefs?: Partial<ReaderPrefs> }).prefs
-        const differs = !!was && (['fontSize', 'lineHeight', 'publisherFont'] as const).some((k) => was[k] !== undefined && was[k] !== prefs[k])
-        return (
-          <InkPreview
-            note={note}
-            canSwitch={differs}
-            onSwitch={() => {
-              setPrefs({ ...prefs, ...(was ?? {}) })
-              setInkOpen(null)
-            }}
-            onDelete={async () => {
-              if (!(await confirmDeleteHighlight(note.text))) return
-              await deleteHighlight(note.id)
-              setInkOpen(null)
-            }}
-            onClose={() => setInkOpen(null)}
-          />
-        )
-      })() : null}
       {sketching ? (() => {
         const existing = 'id' in sketching ? highlights.find((h) => h.id === sketching.id) : undefined
         if ('id' in sketching && !existing) return null
@@ -999,21 +860,13 @@ function TocList({ items, current, onGo, depth = 0 }: { items: TocItem[]; curren
   )
 }
 
-function LookPanel({ prefs, onChange }: { prefs: ReaderPrefs; onChange: (p: ReaderPrefs) => void }) {
+function LookPanel({ prefs, settings, onChange }: { prefs: ReaderPrefs; settings: Settings; onChange: (p: ReaderPrefs) => void }) {
   return (
     <div className="book-look">
-      <label className="book-look-row">
+      <div className="book-look-row book-look-size">
         <span>Text size</span>
-        <span className="book-look-steps">
-          <button type="button" className="mf-btn" onClick={() => onChange({ ...prefs, fontSize: Math.max(70, prefs.fontSize - 10) })} aria-label="Smaller text">
-            A−
-          </button>
-          <span className="book-look-val">{prefs.fontSize}%</span>
-          <button type="button" className="mf-btn" onClick={() => onChange({ ...prefs, fontSize: Math.min(220, prefs.fontSize + 10) })} aria-label="Bigger text">
-            A+
-          </button>
-        </span>
-      </label>
+        <TextSizeControl s={settings} />
+      </div>
       <label className="book-look-row">
         <span>Line spacing</span>
         <input type="range" min={1.2} max={2} step={0.1} value={prefs.lineHeight} onChange={(e) => onChange({ ...prefs, lineHeight: Number(e.target.value) })} />

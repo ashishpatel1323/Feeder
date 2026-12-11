@@ -31,7 +31,7 @@ export function applyHighlights(html: string, all: Highlight[]): string {
   const root = template.content
   const full = textOf(root)
   // Sketches go after their paragraph, once the marks are in (wrapping replaces text nodes)
-  // Handwriting is drawn on the live page (lib/pageink.ts), not marked in the text
+  // Old page handwriting (ink) is shown as a margin sketch (withInkSketches), never marked in the text
   const highlights = all.filter((h) => !h.sketch && !h.ink)
   const sketches = all.filter((h) => h.sketch)
   const spans = highlights
