@@ -181,6 +181,10 @@ class PlaylistPlayer(
                 override fun onArticleFinished(articleId: Long) {
                     if (_state.value.kind == ItemKind.ARTICLE && _state.value.currentId == articleId) finishCurrent()
                 }
+
+                // A playlist plays on while the user reads something else
+                override val goesOnWhenLeft: Boolean
+                    get() = true
             }
         navigatorInstalled = true
     }
