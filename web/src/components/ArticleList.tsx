@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { db, type Feed, type Item } from '../lib/db'
 import type { Group } from '../lib/listquery'
 import { updateSettings, type Grouping, type Settings, type ShowFilter, type Sorting } from '../lib/settings'
-import { useNetwork } from '../lib/offline'
+import { dismissOfflineJob, downloadForOffline, notYetDownloaded, stopOfflineDownload, useNetwork, useOfflineJob } from '../lib/offline'
+import { Modal } from './Dialogs'
 import { Icon, IconButton } from './Icon'
 import { PanelShowButton } from './PanelShowButton'
 import { MoreMenu, type MoreMenuEntry } from './MoreMenu'
@@ -69,6 +70,8 @@ type SavedKind = 'all' | 'links' | 'videos'
 
 /** Article rows drawn at first, and added each time the list is scrolled near its end. */
 const ROW_PAGE = 120
+/** "Download these for offline" asks first above this many articles. */
+const DOWNLOAD_ASK_ABOVE = 100
 
 /** Saved only: paste any web page or YouTube link to keep it here. */
 function AddLinkBar(p: { onAdd: (text: string) => Promise<boolean>; kind: SavedKind; onKind: (k: SavedKind) => void }) {
@@ -307,6 +310,26 @@ export function ArticleList(p: Props) {
   }, [])
 
   const [sheet, setSheet] = useState(false)
+  // Download these for offline: the whole list as shown (feed or folder + Show filter + Today)
+  const offlineJob = useOfflineJob()
+  const [askDownload, setAskDownload] = useState<Item[] | null>(null)
+  const [withImages, setWithImages] = useState(true)
+  const SHOW_NAMES: Record<string, string> = { unread: 'Unread', all: 'All articles', saved: 'Saved', downloaded: 'Downloaded' }
+  const downloadScope = `${p.title} · ${SHOW_NAMES[s.show] ?? s.show}${s.today ? ' · Today' : ''}`
+  const startDownload = (items: Item[], images: boolean) => {
+    setAskDownload(null)
+    void downloadForOffline({ limit: 0, images, items, scope: downloadScope })
+  }
+  const downloadThese = () => {
+    const todo = notYetDownloaded(groups.flatMap((g) => g.items))
+    if (!todo.length) {
+      p.toast?.('Everything in this list is already downloaded')
+      return
+    }
+    // Big lists ask first (and offer to skip images); small ones start right away
+    if (todo.length > DOWNLOAD_ASK_ABOVE) setAskDownload(todo)
+    else startDownload(todo, true)
+  }
   const [savedKind, setSavedKind] = useState<SavedKind>('all')
   const kindFilter = p.onAddLink && savedKind !== 'all' ? (i: Item) => (savedKind === 'links' ? isShared(i) : !!articleVideoId(i)) : null
   const groups = kindFilter ? p.groups.map((g) => ({ ...g, items: g.items.filter(kindFilter) })).filter((g) => g.items.length) : p.groups
@@ -421,20 +444,7 @@ export function ArticleList(p: Props) {
           {p.title}
         </h1>
         {p.feedsSwitch}
-        {network ? (
-          // Offline mode is turned on from More; while on, this says so and turns it off
-          s.offlineMode ? (
-            <button
-              type="button"
-              className="offline-toggle on"
-              aria-pressed
-              title="Offline mode is on: only downloaded content, nothing fetched. Click to go online."
-              onClick={() => updateSettings({ offlineMode: false })}
-            >
-              <Icon name="download" size={16} /> Offline mode
-            </button>
-          ) : null
-        ) : (
+        {network ? null : (
           <span className="offline-badge" title="No connection: downloaded articles still open, and changes sync later">
             No connection
           </span>
@@ -477,6 +487,12 @@ export function ArticleList(p: Props) {
                 ]
               : []),
             { icon: 'download', label: 'Show downloaded only', checked: s.show === 'downloaded', onClick: () => updateSettings({ show: s.show === 'downloaded' ? 'unread' : 'downloaded' }) },
+            {
+              icon: 'download',
+              label: s.offlineMode || !network ? 'Download these for offline · go online first' : `Download these for offline (${notYetDownloaded(groups.flatMap((g) => g.items)).length})`,
+              onClick: downloadThese,
+              disabled: s.offlineMode || !network || offlineJob.running || !total,
+            },
             'separator',
             { icon: 'download', label: s.offlineMode ? 'Go online' : 'Go offline', checked: s.offlineMode, onClick: () => updateSettings({ offlineMode: !s.offlineMode }), hidden: !network },
             'separator',
@@ -549,6 +565,64 @@ export function ArticleList(p: Props) {
           </span>
         </div>
       </div>
+      {offlineJob.scope && (offlineJob.running || offlineJob.message) ? (
+        <div className="download-strip" role="status">
+          <Icon name="download" size={18} />
+          <div className="download-strip-text">
+            {offlineJob.running ? (
+              <>
+                <b>Downloading for offline</b>
+                <span>
+                  {offlineJob.total ? `${offlineJob.done} of ${offlineJob.total}` : 'Finding articles…'} · {offlineJob.scope}
+                </span>
+                <span className="download-strip-bar" aria-hidden>
+                  <i style={{ width: `${offlineJob.total ? Math.round((offlineJob.done / offlineJob.total) * 100) : 0}%` }} />
+                </span>
+              </>
+            ) : (
+              <>
+                <b>{offlineJob.message}</b>
+                <span>
+                  {offlineJob.scope}
+                  {offlineJob.failed ? ` · ${offlineJob.failed} page${offlineJob.failed === 1 ? '' : 's'} couldn’t load (feed text kept)` : ''}
+                </span>
+              </>
+            )}
+          </div>
+          {offlineJob.running ? (
+            <button type="button" className="download-strip-btn" onClick={stopOfflineDownload}>
+              Stop
+            </button>
+          ) : (
+            <>
+              {offlineJob.done ? (
+                <button type="button" className="download-strip-btn" onClick={() => { dismissOfflineJob(); void updateSettings({ show: 'downloaded' }) }}>
+                  Show downloaded
+                </button>
+              ) : null}
+              <IconButton icon="close" label="Close" onClick={dismissOfflineJob} />
+            </>
+          )}
+        </div>
+      ) : null}
+      {askDownload ? (
+        <Modal title={`Download ${askDownload.length} articles?`} onClose={() => setAskDownload(null)}>
+          <p className="muted">
+            Full text for every article in {downloadScope}. They stay downloaded until 7 days after you read them; saved ones stay.
+          </p>
+          <label className="download-ask-images">
+            <input type="checkbox" checked={withImages} onChange={(e) => setWithImages(e.target.checked)} /> Include images
+          </label>
+          <div className="form-actions">
+            <button type="button" onClick={() => setAskDownload(null)}>
+              Cancel
+            </button>
+            <button type="button" className="primary" autoFocus onClick={() => startDownload(askDownload, withImages)}>
+              Download
+            </button>
+          </div>
+        </Modal>
+      ) : null}
       {/* Saved: paste a link to save it, below the switch so the switch stays put */}
       {p.onAddLink ? <AddLinkBar onAdd={p.onAddLink} kind={savedKind} onKind={setSavedKind} /> : null}
       {sheet ? <SortGroupSheet s={s} onClose={() => setSheet(false)} /> : null}

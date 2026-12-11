@@ -147,6 +147,10 @@ interface FeedItemDao {
     @Query("SELECT id FROM feed_items WHERE offline_time IS NOT NULL")
     suspend fun getOfflineIds(): List<Long>
 
+    /** Of [ids], the ones not downloaded for offline yet (at most 999 per call). */
+    @Query("SELECT id FROM feed_items WHERE id IN (:ids) AND offline_time IS NULL")
+    suspend fun getNotDownloaded(ids: List<Long>): List<Long>
+
     /** Downloaded articles read before [readBefore] (epoch millis), saved ones excepted. */
     @Query(
         """

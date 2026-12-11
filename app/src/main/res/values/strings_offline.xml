@@ -33,4 +33,30 @@
   <string name="offline_video_remove">Remove</string>
   <string name="offline_video_retry">Try again</string>
   <string name="offline_video_failed">Could not save the video: %1$s</string>
+  <string name="download_these_for_offline">Download these for offline</string>
+  <string name="download_these_for_offline_count">Download these for offline (%1$d)</string>
+  <string name="download_these_go_online_first">Go online to download</string>
+  <string name="download_these_title">Download %1$d articles?</string>
+  <string name="download_these_text">Full text for every article in %1$s. They stay downloaded until 7 days after you read them; saved ones stay.</string>
+  <string name="download_these_download">Download</string>
+  <string name="download_these_running">Downloading for offline</string>
+  <string name="download_these_progress">%1$d of %2$d · %3$s</string>
+  <string name="download_these_done">Saved %1$d articles for offline</string>
+  <string name="download_these_done_failed">Saved %1$d articles for offline · %2$d couldn’t load</string>
+  <string name="download_these_nothing">Everything in this list is already downloaded</string>
+  <string name="download_these_show">Show downloaded</string>
+  <string name="offline_banner_since">Offline since %1$s · %2$s</string>
+  <string name="offline_banner_on">Offline mode is on</string>
+  <string name="offline_duration_now">just now</string>
+  <string name="offline_duration_min">%1$d min</string>
+  <string name="offline_duration_hours">%1$d h</string>
+  <string name="offline_duration_hours_min">%1$d h %2$d min</string>
+  <plurals name="offline_duration_days">
+    <item quantity="one">%1$d day</item>
+    <item quantity="other">%1$d days</item>
+  </plurals>
+  <plurals name="offline_duration_days_hours">
+    <item quantity="one">%1$d day %2$d h</item>
+    <item quantity="other">%1$d days %2$d h</item>
+  </plurals>
 </resources>

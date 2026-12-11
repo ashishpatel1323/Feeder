@@ -359,19 +359,7 @@ fun FeedListFilterBar(
                 )
             }
         }
-        if (offlineMode) {
-            FilterChip(
-                selected = true,
-                onClick = { filterCallback.setOfflineMode(false) },
-                label = { Text(stringResource(R.string.offline_mode), maxLines = 1) },
-                leadingIcon = {
-                    Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                },
-                trailingIcon = {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                },
-            )
-        }
+        // Offline mode shows as the banner on every screen (offline/DownloadThese.kt)
         FilterChip(
             selected = filter.today,
             onClick = { filterCallback.setToday(!filter.today) },

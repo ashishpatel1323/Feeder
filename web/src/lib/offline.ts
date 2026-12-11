@@ -108,6 +108,8 @@ export interface OfflineJob {
   failed: number
   images: number
   message: string
+  /** Set when the job downloads a list ("TechCrunch · Unread"): the Feeds list shows its strip. */
+  scope?: string
 }
 
 const IDLE: OfflineJob = { running: false, done: 0, total: 0, failed: 0, images: 0, message: '' }
@@ -117,9 +119,23 @@ let abort: AbortController | null = null
 export const useOfflineJob = () => useStore(job)
 
 export interface DownloadOptions {
-  /** Newest unread articles to save; 0 = all of them. */
+  /** Newest unread articles to save; 0 = all of them. Ignored when [items] is given. */
   limit: number
   images: boolean
+  /** "Download these for offline": exactly these articles (the Feeds list), in this order. */
+  items?: Item[]
+  /** What [items] is, for the progress strip ("TechCrunch · Unread"). */
+  scope?: string
+}
+
+/** Clears a finished job's result (the strip's ✕). */
+export function dismissOfflineJob() {
+  if (!job.get().running) job.set(IDLE)
+}
+
+/** Articles of a list that "Download these for offline" would still fetch: not downloaded yet, not hidden. */
+export function notYetDownloaded(items: Item[]): Item[] {
+  return items.filter((i) => !i.offlineAt)
 }
 
 /** Image URLs in an article: inline images (already resolved by sanitize) and the thumbnail. */
@@ -191,18 +207,21 @@ export async function downloadForOffline(opts: DownloadOptions): Promise<void> {
   }
   abort = new AbortController()
   const signal = abort.signal
-  job.set({ ...IDLE, running: true, message: 'Finding unread articles…' })
+  const scope = opts.items ? opts.scope : undefined
+  job.set({ ...IDLE, running: true, scope, message: 'Finding articles…' })
   try {
     // Ask the browser not to evict the saved copies when space runs low
     await navigator.storage?.persist?.().catch(() => false)
     await cacheAppShell()
-    const items = await unreadForOffline(opts.limit)
+    const items = opts.items
+      ? notYetDownloaded((await db.items.bulkGet(opts.items.map((i) => i.id))).filter((i): i is Item => !!i))
+      : await unreadForOffline(opts.limit)
     const feeds = new Map((await db.feeds.toArray()).map((f) => [f.url, f]))
     const cache = opts.images && hasCaches() ? await caches.open(IMAGE_CACHE) : null
     let done = 0
     let failed = 0
     let images = 0
-    const update = (message: string) => job.set({ running: true, done, total: items.length, failed, images, message })
+    const update = (message: string) => job.set({ running: true, done, total: items.length, failed, images, message, scope })
     update('Saving articles…')
 
     let next = 0
@@ -243,7 +262,12 @@ export async function downloadForOffline(opts: DownloadOptions): Promise<void> {
       total: items.length,
       failed,
       images,
-      message: signal.aborted ? `Stopped after ${done} of ${items.length}` : `Saved ${done} articles and ${images} images for offline reading`,
+      scope,
+      message: signal.aborted
+        ? `Stopped after ${done} of ${items.length}`
+        : scope
+          ? `Saved ${done} article${done === 1 ? '' : 's'} for offline${images ? ` · ${images} images` : ''}`
+          : `Saved ${done} articles and ${images} images for offline reading`,
     })
   } catch (e) {
     job.set({ ...job.get(), running: false, message: `Download failed: ${e instanceof Error ? e.message : e}` })
@@ -601,3 +625,28 @@ db.items.hook('deleting', (_key, item) => {
     setTimeout(() => void deleteOfflineFiles(item).catch(() => undefined), 0)
   }
 })
+
+// ---------------------------------------------------------------------------------------------
+// Offline banner: "Offline since Tue 9:40 · 2 days 5 h"
+
+/** How long Offline mode has been on: "just now", "12 min", "5 h 12 min", "2 days 5 h". */
+export function offlineDuration(ms: number): string {
+  const min = Math.max(0, Math.floor(ms / 60_000))
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`
+  const d = Math.floor(h / 24)
+  const days = `${d} day${d === 1 ? '' : 's'}`
+  return h % 24 ? `${days} ${h % 24} h` : days
+}
+
+/** When Offline mode went on: "9:40" today, "Tue 9:40" this week, else "2 Dec 9:40". */
+export function offlineSinceLabel(since: number, now = Date.now()): string {
+  const d = new Date(since)
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const today = new Date(now)
+  if (d.toDateString() === today.toDateString()) return time
+  if (now - since < 6 * 86_400_000) return `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`
+}
