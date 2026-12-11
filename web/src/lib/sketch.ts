@@ -171,6 +171,9 @@ export function injectSketchStyles(doc: Document, dark = isDarkPage(doc)) {
   if (style.textContent !== css) style.textContent = css
 }
 
+/** Tallest strip old page ink becomes, in sketch units (the margin is 1000 wide). */
+const INK_MAX_H = 350
+
 /**
  * Handwriting that used to be drawn over the text (the old page ink, an `ink` field in CSS px
  * from the note's top left corner) shown as a margin sketch instead, so nothing written is lost.
@@ -182,13 +185,15 @@ export function inkAsSketch(raw: string | null | undefined): string | null {
     const v = JSON.parse(raw) as { s?: { c?: string; w?: number; p?: number[] }[] }
     const strokes = (v.s ?? []).filter((st) => Array.isArray(st.p) && st.p.length >= 2)
     if (!strokes.length) return null
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
     for (const st of strokes)
       for (let i = 0; i + 1 < st.p!.length; i += 2) {
-        x0 = Math.min(x0, st.p![i]), x1 = Math.max(x1, st.p![i]), y0 = Math.min(y0, st.p![i + 1])
+        x0 = Math.min(x0, st.p![i]), x1 = Math.max(x1, st.p![i])
+        y0 = Math.min(y0, st.p![i + 1]), y1 = Math.max(y1, st.p![i + 1])
       }
     const pad = 12
-    const k = SKETCH_W / Math.max(360, x1 - x0 + 2 * pad)
+    // Tall marks (a line down a whole paragraph) are shrunk so the strip stays short
+    const k = Math.min(SKETCH_W / Math.max(360, x1 - x0 + 2 * pad), INK_MAX_H / (y1 - y0 + 2 * pad))
     const s: SketchStroke[] = strokes.map((st) => ({
       c: COLORS.includes(st.c as SketchColor) ? (st.c as SketchColor) : 'blue',
       w: Math.max(2, (typeof st.w === 'number' && st.w > 0 ? st.w : 2) * k),

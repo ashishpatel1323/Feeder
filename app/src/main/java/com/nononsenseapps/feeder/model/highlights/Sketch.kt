@@ -138,15 +138,18 @@ object InkCodec {
             var x0 = Float.MAX_VALUE
             var y0 = Float.MAX_VALUE
             var x1 = -Float.MAX_VALUE
+            var y1 = -Float.MAX_VALUE
             for (st in strokes) {
                 for (i in 0 until st.p.size - 1 step 2) {
                     x0 = minOf(x0, st.p[i])
                     x1 = maxOf(x1, st.p[i])
                     y0 = minOf(y0, st.p[i + 1])
+                    y1 = maxOf(y1, st.p[i + 1])
                 }
             }
             val pad = 12f
-            val k = SKETCH_W / maxOf(360f, x1 - x0 + 2 * pad)
+            // Tall marks (a line down a whole paragraph) are shrunk so the strip stays short
+            val k = minOf(SKETCH_W / maxOf(360f, x1 - x0 + 2 * pad), 350f / (y1 - y0 + 2 * pad))
             SketchCodec.encode(
                 strokes.map { st ->
                     st.copy(
