@@ -52,6 +52,38 @@ function css(fontBase: string, dark: boolean): string {
   `
 }
 
+const fontUrls = new Map<string, Promise<string | null>>()
+
+/**
+ * Zimit pages rewrite every URL they load (fonts too) into the archive, where Literata isn't, so
+ * the @font-face above fails there. The font is fetched here, outside the page, and handed to it
+ * as a blob: URL, which the rewriting leaves alone.
+ */
+function addLiterata(doc: Document, fontBase: string) {
+  if (typeof URL.createObjectURL !== 'function' || !/^https?:/.test(fontBase)) return
+  const blobUrl = (file: string) => {
+    const url = fontBase + file
+    let p = fontUrls.get(url)
+    if (!p) {
+      p = fetch(url)
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => (b ? URL.createObjectURL(b) : null))
+        .catch(() => null)
+      fontUrls.set(url, p)
+    }
+    return p
+  }
+  void Promise.all([blobUrl('Literata.ttf'), blobUrl('Literata-Italic.ttf')]).then(([normal, italic]) => {
+    if (!normal || doc.getElementById('feeder-zim-font')) return
+    const style = doc.createElement('style')
+    style.id = 'feeder-zim-font'
+    style.textContent =
+      `@font-face { font-family: 'Literata'; src: url('${normal}') format('truetype'); font-weight: 200 900; font-style: normal; font-display: swap; }` +
+      (italic ? `@font-face { font-family: 'Literata'; src: url('${italic}') format('truetype'); font-weight: 200 900; font-style: italic; font-display: swap; }` : '')
+    ;(doc.head ?? doc.documentElement).append(style)
+  })
+}
+
 /**
  * Shows the page as the reading view, if it has a main text. Returns whether it does. Call it
  * before anything marks the page (highlights, ink, read aloud): it replaces the page's body.
@@ -73,6 +105,7 @@ export function applyZimReadingView(doc: Document, fontBase: string, dark = fals
   style.id = 'feeder-zim-reading'
   style.textContent = css(fontBase, dark)
   ;(doc.head ?? html).append(style)
+  addLiterata(doc, fontBase)
   const title = (article.title ?? doc.title ?? '').trim()
   const wrap = doc.createElement('article')
   wrap.className = 'feeder-zim-read'

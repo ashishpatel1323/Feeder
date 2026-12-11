@@ -7,6 +7,7 @@ import { trackOpen } from '../lib/history'
 import { noteZimPage } from '../lib/recent'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import { readerTextSize, type Settings } from '../lib/settings'
+import { TextSizePopover } from './TextSize'
 import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
 import { appIsDark } from '../lib/ebooks/reader'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, parseZimItemId, readableRoot, scrollToRange, selectionAnchor, sketchAt, zimItemId } from '../lib/zim/marks'
@@ -436,6 +437,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   const [originalPages, setOriginalPages] = useState(() => localStorage.getItem(originalKey) === '1')
   const readingRef = useRef(!originalPages)
   readingRef.current = !originalPages
+  const [textSizeOpen, setTextSizeOpen] = useState(false)
   const textSizeRef = useRef(readerTextSize(settings))
   textSizeRef.current = readerTextSize(settings)
   const frame = useRef<HTMLIFrameElement>(null)
@@ -727,11 +729,13 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             frame.current?.contentWindow?.location.reload()
           }}
         />
+        {!originalPages ? <IconButton icon="textSize" label="Text size" onClick={() => setTextSizeOpen((v) => !v)} /> : null}
         <IconButton icon="home" label="Main page" onClick={() => go('')} />
         <IconButton icon="highlight" label={`Highlights in this book (${bookHighlights.length})`} onClick={() => setPanel((x) => (x === 'highlights' ? false : 'highlights'))} />
         <IconButton icon="history" label="History" onClick={() => setPanel((x) => (x === 'history' ? false : 'history'))} />
         <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={!itemId} className="bar-primary" />
       </header>
+      {textSizeOpen ? <TextSizePopover s={settings} onClose={() => setTextSizeOpen(false)} /> : null}
       <div className="zim-body">
         {error ? <p className="muted zim-error">{error}</p> : ready ? <iframe ref={frame} className="zim-frame" src={src} title={title} onLoad={onLoad} /> : null}
         {panel === 'history' ? (

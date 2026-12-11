@@ -14664,6 +14664,7 @@ span.pl-brief-title {
   flex-wrap: wrap;
 }
 .text-size input[type='range'] {
+  accent-color: var(--accent);
   flex: 1;
   min-width: 120px;
 }
