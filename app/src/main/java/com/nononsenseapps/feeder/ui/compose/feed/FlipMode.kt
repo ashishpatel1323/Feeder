@@ -355,6 +355,7 @@ fun FeedFlipContent(
     }
     BackHandler(onBack = exitFlip)
 
+    val currentReadAloud by rememberUpdatedState(readAloud)
     LaunchedEffect(pagerState) {
         var previous = pagerState.settledPage
         snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -364,6 +365,14 @@ fun FeedFlipContent(
             }
             if (page != previous) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                // An article read aloud from the card left behind (opened and listened to, then
+                // back here) stops; flip's own read aloud moves on to the new card by itself
+                if (!currentReadAloud) {
+                    val leftIds = idsOnPage(previous).map { it.id }
+                    if (ttsStateHolder.progress.value.articleId in leftIds) {
+                        ttsStateHolder.stopOnLeavingArticle(stayingOn = idsOnPage(page).map { it.id })
+                    }
+                }
             }
             // Flipping forward marks the pages that were flipped past as read; flipping back
             // marks the page that was left, since it was on screen too

@@ -184,9 +184,27 @@ class TTSStateHolder(
         fun next()
 
         fun onArticleFinished(articleId: Long)
+
+        /** Whether reading goes on when the user moves to another article, as a playlist does. */
+        val goesOnWhenLeft: Boolean
+            get() = false
     }
 
     var articleNavigator: ArticleNavigator? = null
+
+    /**
+     * The user moved away from the article being read aloud (swiped to another article, flipped
+     * to another card): reading stops, since it is no longer about what is on screen. Articles in
+     * [stayingOn] are still on screen. A playlist (also in the car) is meant to go on by itself,
+     * so it keeps playing; so do ebooks and ZIM pages, which have negative ids.
+     */
+    fun stopOnLeavingArticle(stayingOn: Collection<Long> = emptyList()) {
+        val id = _progress.value.articleId ?: return
+        if (id <= 0 || id in stayingOn) return
+        if (articleNavigator?.goesOnWhenLeft == true) return
+        logEvent("Stopped: moved away from the article")
+        stop()
+    }
 
     /**
      * Used when no screen set [articleNavigator]: the feed's article queue. Kept apart so that

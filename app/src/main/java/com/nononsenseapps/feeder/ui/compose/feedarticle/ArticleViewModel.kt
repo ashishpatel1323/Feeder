@@ -828,6 +828,13 @@ class ArticleViewModel(
         ttsStateHolder.stop()
     }
 
+    /** Swiping to another article stops reading this one aloud (a playlist plays on). */
+    fun ttsLeaveArticle(targetId: Long) {
+        if (targetId == itemId || readAloudProgress.value.articleId != itemId) return
+        if (voiceMuted.value) endSilentReading()
+        ttsStateHolder.stopOnLeavingArticle()
+    }
+
     private fun endSilentReading() {
         silentReader.stop()
         voiceMuted.value = false

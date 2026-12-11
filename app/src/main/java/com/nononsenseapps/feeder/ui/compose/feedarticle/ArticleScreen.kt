@@ -315,7 +315,12 @@ fun ArticleScreen(
             onOriginalPageText = viewModel::setOriginalPageText,
             onOpenLink = { link -> activityLauncher.openLinkInCustomTab(link, toolbarColor) },
             swipeNeighbors = swipeNeighbors,
-            onSwipeToArticle = onSwipeToArticle,
+            // The user moving on stops reading this article aloud; read aloud moving on by itself
+            // (readAloudOpenArticle above) does not come through here
+            onSwipeToArticle = { articleId, direction ->
+                viewModel.ttsLeaveArticle(articleId)
+                onSwipeToArticle(articleId, direction)
+            },
             readAloudNeighbors = readAloudNeighbors,
             ttsOnSkipArticle = viewModel::ttsSkipArticle,
             readAloudAutoContinue = readAloudAutoContinue,
