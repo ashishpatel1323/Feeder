@@ -135,23 +135,13 @@ import com.nononsenseapps.feeder.ui.compose.coil.RestrainedFitScaling
 import com.nononsenseapps.feeder.ui.compose.coil.rememberTintedVectorPainter
 import com.nononsenseapps.feeder.ui.compose.feedarticle.YouTubeVideoBlock
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightTextColor
-import com.nononsenseapps.feeder.ui.compose.highlights.LocalArticleInk
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalHighlightMarks
-import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphIndex
-import com.nononsenseapps.feeder.ui.compose.highlights.LocalParagraphInks
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalUserHighlights
-import com.nononsenseapps.feeder.ui.compose.highlights.ShownInk
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchStrip
-import com.nononsenseapps.feeder.ui.compose.highlights.articleInkCapture
 import com.nononsenseapps.feeder.ui.compose.highlights.background
-import com.nononsenseapps.feeder.ui.compose.highlights.drawParagraphInks
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightLocator
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightMarks
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightTexts
-import com.nononsenseapps.feeder.ui.compose.highlights.markerRect
-import com.nononsenseapps.feeder.ui.compose.highlights.paragraphInks
-import com.nononsenseapps.feeder.ui.compose.highlights.paragraphSig
-import com.nononsenseapps.feeder.ui.compose.highlights.sameLayout
 import com.nononsenseapps.feeder.ui.compose.highlights.sketchStrips
 import com.nononsenseapps.feeder.ui.compose.images.rememberImageViewer
 import com.nononsenseapps.feeder.ui.compose.layouts.Table
@@ -256,13 +246,6 @@ fun ColumnArticleContent(
         remember(articleContent, locator, userHighlights?.list) {
             userHighlights?.let { sketchStrips(articleContent, locator, it.sketches) } ?: emptyMap()
         }
-    // Handwriting on the page (Kobo style)
-    val articleInk = LocalArticleInk.current
-    val paragraphInkMap =
-        remember(articleContent, locator, userHighlights?.list) {
-            userHighlights?.let { paragraphInks(articleContent, locator, it.inks) } ?: emptyMap()
-        }
-    SideEffect { articleInk?.let { LocalParagraphIndex.set(it, articleContent.highlightTexts()) } }
     val currentOnReadAloudFrom by rememberUpdatedState(onReadAloudFrom)
     val tapHandler =
         remember(articleContent, isReadingAloud, onReadAloudFrom != null) {
@@ -277,40 +260,31 @@ fun ColumnArticleContent(
     CompositionLocalProvider(
         LocalSpeechHighlights provides highlights,
         LocalHighlightMarks provides marks,
-        LocalParagraphInks provides paragraphInkMap,
         LocalSpeechWordHighlights provides wordHighlights,
         LocalSpeechFocusTarget provides focusTarget,
         LocalReadAloudTapHandler provides tapHandler,
         LocalFastReading provides fastReading,
     ) {
-        // Same page on every device: 30 text sizes wide, the text size set by the width (SamePage)
-        val samePage = LocalTypographySettings.current.samePage
-        val density = LocalDensity.current
-        val assets = LocalContext.current.assets
-        // Writing is caught across the whole width, margins too (the column can be narrower)
-        BoxWithConstraints(Modifier.fillMaxWidth().articleInkCapture(articleInk), contentAlignment = Alignment.TopCenter) {
-            // As wide as the reader column may be (paragraphs are kept to it too)
-            val samePageSize = SamePage.fontSizeDp(minOf(maxWidth, LocalDimens.current.maxReaderWidth).value)
+        // Paragraphs about a line apart: the gap grows with the reader's text size
+        val paragraphGap = (16f * LocalTypographySettings.current.fontScale).dp
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             // Same spacing and alignment as the reader column it sits in (ReaderView)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (samePage) samePageSize.dp else 16.dp),
-                modifier = if (samePage) Modifier.width(minOf((samePageSize * SamePage.MEASURE).dp, maxWidth)) else Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(paragraphGap),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 articleContent.elements.forEachIndexed { index, element ->
                     ProvideTextStyle(
                         MaterialTheme.typography.bodyLarge
                             .merge(
                                 TextStyle(color = MaterialTheme.colorScheme.onBackground),
-                            ).let { if (samePage) it.merge(SamePage.textStyle(samePageSize, density, assets)) else it },
+                            ),
                     ) {
                         BoxWithConstraints(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    // Handwriting is one layer on top of the page: a paragraph with ink
-                                    // is drawn after the others, so later text never covers its strokes
-                                    .zIndex(if (element is LinearText && !paragraphInkMap[element].isNullOrEmpty()) 1f else 0f)
                                     .onGloballyPositioned { coordinates ->
                                         onElementPosition(index, coordinates.positionInRoot().y)
                                     },
@@ -406,7 +380,6 @@ fun LinearElementContent(
                         onLinkClick = onLinkClick,
                         idToIndex = idToIndex,
                         modifier = modifier,
-                        samePageLines = true,
                     )
                 }
 
@@ -814,27 +787,14 @@ fun LinearTextContent(
     onLinkClick: (url: String, index: Int?) -> Unit,
     modifier: Modifier = Modifier,
     softWrap: Boolean = true,
-    /** A plain paragraph of the article: on a same-page layout its lines break by SamePage.breaks. */
-    samePageLines: Boolean = false,
 ) {
-    // Same page on every device: lines break at the same words as on the other devices. The text
-    // size is set by the column (SamePage), so the reader's text size must not scale it: a bigger
-    // size would push every line past the column and cut it off on the right (like the web).
-    val samePageText =
-        LocalTypographySettings.current.samePage &&
-            samePageLines &&
-            linearText.annotations.none { it.data in SAME_PAGE_HEADINGS }
-    ProvideScaledText(enabled = !samePageText) {
+    ProvideScaledText {
         WithBidiDeterminedLayoutDirection(linearText.text) {
             val interactionSource = remember { MutableInteractionSource() }
             val original = linearText.toAnnotatedString(idToIndex = idToIndex, onLinkClick = onLinkClick)
             val range = LocalSpeechHighlights.current[linearText]
             val marks = LocalHighlightMarks.current[linearText].orEmpty()
             val userHighlights = LocalUserHighlights.current
-            val paragraphInks = LocalParagraphInks.current[linearText].orEmpty()
-            val articleInk = LocalArticleInk.current
-            val inkDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-            val inkMarker = MaterialTheme.colorScheme.tertiary
             val density = LocalDensity.current
             val wordRange = LocalSpeechWordHighlights.current[linearText]
             val following = LocalSpeechFocusTarget.current
@@ -934,20 +894,6 @@ fun LinearTextContent(
             val onTextTap by rememberUpdatedState { position: Offset ->
                 val layout = layoutHolder[0]
                 val handler = tapHandler
-                // A [✎] marker: a note written with other reading settings
-                if (layout != null && articleInk != null) {
-                    val sig = articleInk.paras[linearText]?.sig
-                    val slop = 10f * density.density
-                    paragraphInks
-                        .firstOrNull { k ->
-                            !sameLayout(k.data.sig, sig ?: "", k.data.strokes.all { it.a != null }) &&
-                                !articleInk.shown.containsKey(k.id) &&
-                                markerRect(layout.getBoundingBox(k.range.first.coerceIn(0, maxOf(0, layout.layoutInput.text.length - 1))), density.density).inflate(slop).contains(position)
-                        }?.let {
-                            articleInk.onMark(it.id)
-                            return@rememberUpdatedState
-                        }
-                }
                 // Tapping a highlight opens it (color, note, share, delete)
                 val tappedMark =
                     layout?.let { l ->
@@ -979,33 +925,10 @@ fun LinearTextContent(
                 modifier = modifier,
                 propagateMinConstraints = true,
             ) {
-                val shownText = remember(annotatedString, samePageText) { if (samePageText) SamePage.withLines(annotatedString) else annotatedString }
                 Text(
-                    text = shownText,
+                    text = annotatedString,
                     onTextLayout = { layout ->
                         layoutHolder[0] = layout
-                        articleInk?.register(
-                            linearText,
-                            layout = layout,
-                            sig =
-                                if (typographySettings.samePage) {
-                                    val px = density.density
-                                    SamePage.sig(
-                                        layout.size.width / px,
-                                        with(density) {
-                                            layout.layoutInput.style.fontSize
-                                                .toPx()
-                                        } / px,
-                                        with(density) {
-                                            layout.layoutInput.style.lineHeight
-                                                .toPx()
-                                        } / px,
-                                        SamePage.lettersPerLine(layout),
-                                    )
-                                } else {
-                                    paragraphSig(layout, density.density, if (typographySettings.justifyText) "justify" else "start")
-                                },
-                        )
                         // Link listeners are recreated during composition. Retain geometry only,
                         // so changing listener identities cannot trigger a layout feedback loop.
                         speechLines =
@@ -1013,11 +936,9 @@ fun LinearTextContent(
                                 layout.getLineEnd(line) to Rect(0f, layout.getLineTop(line), layout.size.width.toFloat(), layout.getLineBottom(line))
                             }
                     },
-                    // Same-page lines end at their newlines; wrapping stays on so a line that is
-                    // still too wide (a fallback font, a narrow screen) wraps instead of being cut off
                     softWrap = softWrap,
                     textAlign =
-                        if (typographySettings.justifyText && !typographySettings.samePage) {
+                        if (typographySettings.justifyText) {
                             TextAlign.Justify
                         } else {
                             null
@@ -1028,39 +949,7 @@ fun LinearTextContent(
                             .indication(interactionSource, LocalIndication.current)
                             .focusableInNonTouchMode(interactionSource = interactionSource)
                             .then(
-                                if (articleInk == null) {
-                                    Modifier
-                                } else {
-                                    Modifier
-                                        .onGloballyPositioned { articleInk.register(linearText, coords = it) }
-                                        .drawWithContent {
-                                            drawContent()
-                                            if (paragraphInks.isNotEmpty()) {
-                                                drawParagraphInks(
-                                                    paragraphInks,
-                                                    articleInk.paras[linearText]?.sig ?: "",
-                                                    layoutHolder[0],
-                                                    inkDark,
-                                                    inkMarker,
-                                                    upgrade = { k, data ->
-                                                        // An old note seen with its own layout: save its anchors once
-                                                        if (articleInk.upgraded.add("${k.id}:${k.data.strokes.size}")) articleInk.onErase(k.id, data)
-                                                    },
-                                                    room =
-                                                        articleInk.paras[linearText]?.coords?.takeIf { it.isAttached }?.let { c ->
-                                                            val px = this@drawWithContent.density
-                                                            val left = c.positionInRoot().x / px
-                                                            val rootW = c.findRootCoordinates().size.width / px
-                                                            left to (rootW - left - c.size.width / px)
-                                                        } ?: (12f to 12f),
-                                                ) { k, placed ->
-                                                    if (placed != null) articleInk.shown[k.id] = ShownInk(linearText, k.data, placed) else articleInk.shown.remove(k.id)
-                                                }
-                                            }
-                                        }
-                                },
-                            ).then(
-                                if (tapHandler == null && marks.isEmpty() && paragraphInks.isEmpty()) {
+                                if (tapHandler == null && marks.isEmpty()) {
                                     Modifier
                                 } else {
                                     Modifier.readAloudTap { onTextTap(it) }
@@ -2076,13 +1965,3 @@ internal fun LinearImage.getViewerImageSource(): LinearImageSource? {
     return sources.maxByOrNull { it.pixelDensity ?: 1f }
 }
 
-/** Headings are set bigger: their lines are left to the text engine. */
-private val SAME_PAGE_HEADINGS =
-    setOf<Any>(
-        LinearTextAnnotationH1,
-        LinearTextAnnotationH2,
-        LinearTextAnnotationH3,
-        LinearTextAnnotationH4,
-        LinearTextAnnotationH5,
-        LinearTextAnnotationH6,
-    )

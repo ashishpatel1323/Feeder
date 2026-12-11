@@ -375,8 +375,8 @@
     <item quantity="one">%d part</item>
     <item quantity="other">%d parts</item>
   </plurals>
-  <string name="same_page_setting">Same page on every device</string>
-  <string name="same_page_setting_description">One font, about 60 letters a line, text size set by the screen width, so lines break at the same words on every device and handwriting lands exactly where it was written. Text size and justify are not used then.</string>
+  <string name="reader_text_size">Text size</string>
+  <string name="reader_text_size_default">Default (%1$d)</string>
   <string name="show_reading_time">Show estimated reading time</string>
   <string name="zero_words">%1$s words</string>
   <string name="one_word">%1$s word</string>

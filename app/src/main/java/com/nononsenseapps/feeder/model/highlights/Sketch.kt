@@ -27,16 +27,6 @@ data class SketchStroke(
     val w: Float,
     /** x, y, x, y, … */
     val p: FloatArray,
-    /**
-     * Page ink only: where the stroke sits in the text, [k, ax, ay, fs] or [k, ax, ay, fs, side]
-     * (see InkStroke.a in web/src/lib/pageink.ts and [InkReflow]).
-     */
-    val a: FloatArray? = null,
-    /**
-     * Page ink only, a big drawing over the text: [k1, k2, x0, y0, x1, y1], the first and last
-     * letter it covers and their box when written (see InkStroke.b in web/src/lib/pageink.ts).
-     */
-    val b: FloatArray? = null,
 )
 
 const val SKETCH_W = 1000f
@@ -125,107 +115,49 @@ object SketchCodec {
 }
 
 /**
- * Handwriting on the page (Kobo style), the same JSON as the web app's InkData (web/src/lib/pageink.ts):
- * { v, sig, ox, oy, w, h, s: [{ c, w, p }], prefs? }. Coordinates are CSS px (dp in the article
- * reader) from the note's corner; [sig] is the layout of the paragraph it was written on.
+ * Old handwriting on the page ([Highlight.ink], no longer drawn over the text) shown as a margin
+ * sketch, so nothing written is lost. Same as the web app's inkAsSketch (web/src/lib/sketch.ts):
+ * the ink JSON is { s: [{ c, w, p }] } in CSS px / dp from the note's corner; small marks stay
+ * small, scaled as if they sat in a 360 wide margin at least.
  */
-data class InkData(
-    val sig: String,
-    val ox: Float,
-    val oy: Float,
-    val w: Float,
-    val h: Float,
-    val strokes: List<SketchStroke>,
-    val prefs: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
-    /** The text size (dp) on a same-page layout (InkData.em in pageink.ts): drawn back scaled by the size now. */
-    val em: Float? = null,
-)
-
 object InkCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun parse(raw: String?): InkData? {
+    fun asSketch(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         return runCatching {
             val o = json.parseToJsonElement(raw).jsonObject
-            val sig = o["sig"]?.jsonPrimitive?.content ?: return null
-
-            fun num(k: String) = o[k]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 0f
             val strokes =
                 (o["s"] as? JsonArray).orEmpty().mapNotNull { el ->
                     val st = el as? JsonObject ?: return@mapNotNull null
-                    val pts = (st["p"] as? JsonArray)?.map { it.jsonPrimitive.doubleOrNull?.toFloat() ?: 0f }?.toFloatArray() ?: return@mapNotNull null
+                    val pts = (st["p"] as? JsonArray)?.map { it.jsonPrimitive.doubleOrNull?.toFloat()?.takeIf { f -> f.isFinite() } ?: 0f }?.toFloatArray() ?: return@mapNotNull null
                     if (pts.size < 2) return@mapNotNull null
-                    val a =
-                        (st["a"] as? JsonArray)
-                            ?.mapNotNull {
-                                it.jsonPrimitive.doubleOrNull
-                                    ?.toFloat()
-                                    ?.takeIf { f -> f.isFinite() }
-                            }?.takeIf { (it.size == 4 || it.size == 5) && it[3] > 0f }
-                            ?.toFloatArray()
-                    val b =
-                        (st["b"] as? JsonArray)
-                            ?.mapNotNull {
-                                it.jsonPrimitive.doubleOrNull
-                                    ?.toFloat()
-                                    ?.takeIf { f -> f.isFinite() }
-                            }?.takeIf { it.size == 6 && it[1] >= it[0] && it[4] > it[2] && it[5] > it[3] }
-                            ?.toFloatArray()
-                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 2f, pts, a, if (a != null) b else null)
+                    SketchStroke(HighlightColor.of(st["c"]?.jsonPrimitive?.content), st["w"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.takeIf { it > 0f } ?: 2f, pts)
                 }
             if (strokes.isEmpty()) return null
-            InkData(sig, num("ox"), num("oy"), maxOf(1f, num("w")), maxOf(1f, num("h")), strokes, (o["prefs"] as? JsonObject)?.toMap().orEmpty(), num("em").takeIf { it > 0f })
-        }.getOrNull()
-    }
-
-    fun encode(d: InkData): String {
-        fun r(f: Float) = (f * 10).roundToInt() / 10f
-        return buildJsonObject {
-            put("v", 1)
-            put("sig", d.sig)
-            put("ox", r(d.ox))
-            put("oy", r(d.oy))
-            put("w", r(d.w))
-            put("h", r(d.h))
-            d.em?.let { put("em", r(it)) }
-            put(
-                "s",
-                buildJsonArray {
-                    for (st in d.strokes) {
-                        add(
-                            buildJsonObject {
-                                put("c", st.color.id)
-                                put("w", r(st.w))
-                                put("p", buildJsonArray { st.p.forEach { add(kotlinx.serialization.json.JsonPrimitive(r(it))) } })
-                                st.a?.let { a ->
-                                    put(
-                                        "a",
-                                        buildJsonArray {
-                                            add(kotlinx.serialization.json.JsonPrimitive(a[0].roundToInt()))
-                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[1])))
-                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[2])))
-                                            add(kotlinx.serialization.json.JsonPrimitive(r(a[3])))
-                                            if (a.size > 4 && a[4] != 0f) add(kotlinx.serialization.json.JsonPrimitive(if (a[4] > 0f) 1 else -1))
-                                        },
-                                    )
-                                    st.b?.let { b ->
-                                        put(
-                                            "b",
-                                            buildJsonArray {
-                                                add(kotlinx.serialization.json.JsonPrimitive(b[0].roundToInt()))
-                                                add(kotlinx.serialization.json.JsonPrimitive(b[1].roundToInt()))
-                                                for (i in 2..5) add(kotlinx.serialization.json.JsonPrimitive(r(b[i])))
-                                            },
-                                        )
-                                    }
-                                }
-                            },
-                        )
-                    }
+            var x0 = Float.MAX_VALUE
+            var y0 = Float.MAX_VALUE
+            var x1 = -Float.MAX_VALUE
+            for (st in strokes) {
+                for (i in 0 until st.p.size - 1 step 2) {
+                    x0 = minOf(x0, st.p[i])
+                    x1 = maxOf(x1, st.p[i])
+                    y0 = minOf(y0, st.p[i + 1])
+                }
+            }
+            val pad = 12f
+            val k = SKETCH_W / maxOf(360f, x1 - x0 + 2 * pad)
+            SketchCodec.encode(
+                strokes.map { st ->
+                    st.copy(
+                        w = maxOf(2f, st.w * k),
+                        p = FloatArray(st.p.size) { i -> (st.p[i] - (if (i % 2 == 1) y0 else x0) + pad) * k },
+                    )
                 },
             )
-            if (d.prefs.isNotEmpty()) put("prefs", JsonObject(d.prefs))
-        }.toString()
+        }.getOrNull()
     }
 }
+
+/** Highlights with old page ink shown as margin sketches (see [InkCodec.asSketch]). */
+fun List<Highlight>.withInkSketches(): List<Highlight> = map { if (!it.ink.isNullOrBlank() && it.sketch.isNullOrBlank()) it.copy(sketch = InkCodec.asSketch(it.ink)) else it }

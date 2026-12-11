@@ -445,14 +445,18 @@ class SettingsStore(
         sp.edit().putBoolean(PREF_JUSTIFY_TEXT, value).apply()
     }
 
-    /** Same page on every device: one font, the same words a line (see SamePage.kt). On by default. */
-    private val _samePage = MutableStateFlow(sp.getBoolean(PREF_SAME_PAGE, true))
+    /**
+     * Reading text size (sp) for articles, ebooks and ZIM pages on this device; 0 = the device's
+     * default (ReaderText.defaultSp). Kept on this device only: a size right for a tablet is wrong
+     * for a phone.
+     */
+    private val _readerTextSize = MutableStateFlow(sp.getFloat(PREF_READER_TEXT_SIZE, 0f))
 
-    val samePage = _samePage.asStateFlow()
+    val readerTextSize = _readerTextSize.asStateFlow()
 
-    fun setSamePage(value: Boolean) {
-        _samePage.value = value
-        sp.edit().putBoolean(PREF_SAME_PAGE, value).apply()
+    fun setReaderTextSize(value: Float) {
+        _readerTextSize.value = value
+        sp.edit().putFloat(PREF_READER_TEXT_SIZE, value).apply()
     }
 
     private val _maximumCountPerFeed =
@@ -854,7 +858,7 @@ const val PREF_TEXT_SCALE = "pref_body_text_scale"
 const val PREF_FONT = "pref_font"
 
 private const val PREF_JUSTIFY_TEXT = "pref_justify_text"
-private const val PREF_SAME_PAGE = "pref_same_page"
+private const val PREF_READER_TEXT_SIZE = "pref_reader_text_size"
 
 const val PREF_IS_MARK_AS_READ_ON_SCROLL = "pref_is_mark_as_read_on_scroll"
 

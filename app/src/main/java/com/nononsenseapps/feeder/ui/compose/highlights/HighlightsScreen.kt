@@ -1,5 +1,6 @@
 package com.nononsenseapps.feeder.ui.compose.highlights
 
+import com.nononsenseapps.feeder.model.highlights.withInkSketches
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -100,7 +101,8 @@ fun HighlightsScreen(
     val context = LocalContext.current
     val deleteConfirmer = rememberDeleteConfirmer()
     val scope = rememberCoroutineScope()
-    val all by store.highlights.collectAsStateWithLifecycle()
+    val stored by store.highlights.collectAsStateWithLifecycle()
+    val all = remember(stored) { stored.withInkSketches() }
     var filter by remember { mutableStateOf<HlFilter>(HlFilter.All) }
     var query by rememberSaveable { mutableStateOf("") }
     var share by remember { mutableStateOf<ShareSubject?>(null) }
@@ -259,11 +261,7 @@ fun HighlightsScreen(
                     }
                 }
                 // Handwriting: one drawing for the article (or book), not a card per group of strokes
-                val inks = group.filter { !it.ink.isNullOrBlank() }
-                if (inks.isNotEmpty()) {
-                    item(key = "ink:${first.itemKey}") { DrawingCard(inks = inks, onOpen = { open(inks.first()) }) }
-                }
-                items(group.filter { it.ink.isNullOrBlank() }, key = { it.id }) { h ->
+                items(group, key = { it.id }) { h ->
                     HighlightCard(
                         h = h,
                         showDate = true,

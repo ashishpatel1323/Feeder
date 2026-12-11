@@ -1,5 +1,9 @@
 package com.nononsenseapps.feeder.ui.compose.ebooks
 
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
+import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -106,12 +110,7 @@ import com.nononsenseapps.feeder.model.history.HistoryWhere
 import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
-import com.nononsenseapps.feeder.ui.compose.highlights.InkPreviewDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.VolumeKeysTurnPages
-import com.nononsenseapps.feeder.ui.compose.highlights.barVisible
-import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
 import com.nononsenseapps.feeder.ui.compose.history.HistoryGraphCard
 import com.nononsenseapps.feeder.ui.compose.history.historyItems
 import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
@@ -150,8 +149,11 @@ data class ReaderPrefs(
     val theme: String = "auto",
     val flow: String = "paginated",
     val publisherFont: Boolean = true,
-    /** Same page on every device: the app's setting, sent along to the page (not saved here). */
-    val samePage: Boolean = false,
+    /**
+     * The reader's text size on this device (CSS px = dp, after the system font size), the same
+     * for articles and ZIM pages: sent along to the page (not saved here). Replaces [fontSize].
+     */
+    val textSize: Float? = null,
 )
 
 private val prefsJson = Json { ignoreUnknownKeys = true }
@@ -247,9 +249,11 @@ fun EbookReaderScreen(
     // A margin sketch being drawn: for a selection, or an existing sketch (by id)
     var sketchingNew by remember { mutableStateOf<Selection?>(null) }
     var sketchingId by remember { mutableStateOf<String?>(null) }
-    // Handwriting on the page (Kobo style), tied to the text size, font and line spacing it was written with
-    val pen = rememberPenState()
-    var inkOpen by remember { mutableStateOf<String?>(null) }
+    // The reading text size on this device, as CSS px for the book's pages (sp after the system font size)
+    val readerSp = rememberReaderTextSp()
+    val density = LocalDensity.current
+    val textSizePx = with(density) { readerSp.sp.toDp().value }
+    val currentTextSize by rememberUpdatedState(textSizePx)
 
     // A picture from the book opened full screen to zoom: its file (in the cache) and caption
     var zoomImage by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -285,6 +289,7 @@ fun EbookReaderScreen(
                 JsonObject(
                     mapOf("id" to JsonPrimitive(it.id), "cfi" to JsonPrimitive(it.cfi), "color" to JsonPrimitive(it.color)) +
                         (it.sketch?.let { sk -> mapOf("sketch" to JsonPrimitive(sk)) } ?: emptyMap()) +
+                        // Old page handwriting: the page shows it as a margin sketch
                         (it.ink?.let { ink -> mapOf("ink" to JsonPrimitive(ink)) } ?: emptyMap()),
                 )
             },
@@ -301,7 +306,6 @@ fun EbookReaderScreen(
     // The latest values for the bridge, which outlives recompositions
     val currentBook by rememberUpdatedState(book)
     val currentHighlights by rememberUpdatedState(highlights)
-    val currentPenColor by rememberUpdatedState(pen.color)
     val currentPrefs by rememberUpdatedState(prefs)
     val currentDark by rememberUpdatedState(dark)
 
@@ -408,42 +412,6 @@ fun EbookReaderScreen(
                             }
                         if (selection != null) editing = null
                     }
-
-                @JavascriptInterface
-                fun onInkNote(json: String) =
-                    main.post {
-                        val o = runCatching { prefsJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return@post
-                        val cfi = o["cfi"]?.jsonPrimitive?.contentOrNull ?: return@post
-                        val text = o["text"]?.jsonPrimitive?.contentOrNull ?: return@post
-                        val ink = o["ink"]?.jsonPrimitive?.contentOrNull ?: return@post
-                        highlightStore.add(
-                            Highlight(
-                                id = UUID.randomUUID().toString(),
-                                itemKey = itemKey,
-                                itemTitle = currentBook?.title ?: "",
-                                itemLink = null,
-                                feedTitle = currentBook?.author ?: "",
-                                imageUrl = null,
-                                text = text,
-                                color = currentPenColor.id,
-                                createdAt = System.currentTimeMillis(),
-                                cfi = cfi,
-                                ink = ink,
-                            ),
-                        )
-                    }
-
-                @JavascriptInterface
-                fun onInkErase(
-                    cfi: String,
-                    ink: String,
-                ) = main.post {
-                    val h = currentHighlights.firstOrNull { it.cfi == cfi && it.ink != null } ?: return@post
-                    if (ink.isBlank()) highlightStore.delete(h.id) else highlightStore.updateInk(h.id, ink)
-                }
-
-                @JavascriptInterface
-                fun onInkMark(cfi: String) = main.post { inkOpen = currentHighlights.firstOrNull { it.cfi == cfi && it.ink != null }?.id }
 
                 @JavascriptInterface
                 fun onHighlightTap(cfi: String) =
@@ -590,11 +558,10 @@ fun EbookReaderScreen(
     }
 
     LaunchedEffect(highlights, opened) { if (opened) js("feeder.setHighlights(${q(highlightsJson())})") }
-    // Same page on every device: the app's setting goes along with the reader settings
-    val samePage by repository.samePage.collectAsStateWithLifecycle()
-    LaunchedEffect(prefs, dark, opened, samePage) {
+    // The reading text size goes along with the reader settings
+    LaunchedEffect(prefs, dark, opened, textSizePx) {
         savePrefs(context, prefs)
-        if (opened) js("feeder.setPrefs(${q(prefsJson.encodeToString(ReaderPrefs.serializer(), prefs.copy(samePage = samePage)))}, $dark)")
+        if (opened) js("feeder.setPrefs(${q(prefsJson.encodeToString(ReaderPrefs.serializer(), prefs.copy(textSize = textSizePx)))}, $dark)")
     }
     LaunchedEffect(at, opened) { if (opened && !at.isNullOrBlank()) js("feeder.goTo(${q(at)})") }
 
@@ -626,13 +593,6 @@ fun EbookReaderScreen(
                     IconButton(onClick = { sheet = "toc" }, enabled = opened) {
                         Icon(Icons.AutoMirrored.Outlined.List, contentDescription = stringResource(R.string.ebook_contents))
                     }
-                    IconButton(onClick = { pen.drawAll = !pen.drawAll }, enabled = opened) {
-                        Icon(
-                            Icons.Outlined.Draw,
-                            contentDescription = stringResource(R.string.draw_on_page),
-                            tint = if (pen.drawAll) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                        )
-                    }
                     IconButton(onClick = { sheet = "highlights" }, enabled = opened) {
                         Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
                     }
@@ -647,11 +607,6 @@ fun EbookReaderScreen(
         },
         bottomBar = {
             Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                if (pen.barVisible) {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                        PenBar(pen = pen, onDone = { pen.drawAll = false })
-                    }
-                }
                 when {
                     selection != null || editing != null ->
                         HighlightBar(
@@ -834,7 +789,7 @@ fun EbookReaderScreen(
                                         view.evaluateJavascript(
                                             "feeder.open(${q("https://$HOST/book/$name")}, ${q(name)}, ${q(start)}, " +
                                                 "${q(
-                                                    prefsJson.encodeToString(ReaderPrefs.serializer(), currentPrefs.copy(samePage = repository.samePage.value)),
+                                                    prefsJson.encodeToString(ReaderPrefs.serializer(), currentPrefs.copy(textSize = currentTextSize)),
                                                 )}, $currentDark, ${q(highlightsJson())})",
                                             null,
                                         )
@@ -872,42 +827,6 @@ fun EbookReaderScreen(
         }
     }
 
-    LaunchedEffect(pen.drawAll, pen.color, pen.erasing, opened) { if (opened) js("feeder.setPen&&feeder.setPen(${q(pen.json())})") }
-    // Draw on page: fingers write, so the volume keys turn the pages (next / previous in reading order)
-    VolumeKeysTurnPages(enabled = pen.drawAll && opened) { forward -> js(if (forward) "feeder.pageNext&&feeder.pageNext()" else "feeder.pagePrev&&feeder.pagePrev()") }
-    inkOpen?.let { id ->
-        val h = highlights.firstOrNull { it.id == id }
-        if (h == null) {
-            inkOpen = null
-        } else {
-            val was =
-                remember(h.ink) {
-                    com.nononsenseapps.feeder.model.highlights.InkCodec
-                        .parse(h.ink)
-                        ?.prefs
-                        .orEmpty()
-                }
-            val wasSize = was["fontSize"]?.jsonPrimitive?.intOrNull
-            val wasLine = was["lineHeight"]?.jsonPrimitive?.doubleOrNull
-            val wasFont = was["publisherFont"]?.jsonPrimitive?.booleanOrNull
-            val differs = (wasSize != null && wasSize != prefs.fontSize) || (wasLine != null && wasLine != prefs.lineHeight) || (wasFont != null && wasFont != prefs.publisherFont)
-            InkPreviewDialog(
-                note = h,
-                canSwitch = differs,
-                onSwitch = {
-                    prefs = prefs.copy(fontSize = wasSize ?: prefs.fontSize, lineHeight = wasLine ?: prefs.lineHeight, publisherFont = wasFont ?: prefs.publisherFont)
-                    inkOpen = null
-                },
-                onDelete = {
-                    deleteConfirmer.askHighlight(h.text) {
-                        highlightStore.delete(h.id)
-                        inkOpen = null
-                    }
-                },
-                onDismiss = { inkOpen = null },
-            )
-        }
-    }
     zoomImage?.let { (path, label) ->
         com.nononsenseapps.feeder.ui.compose.images.ImageViewer(
             imageUrl = path,
@@ -1133,12 +1052,9 @@ private fun LookSheet(
     var lineHeight by remember { mutableFloatStateOf(prefs.lineHeight.toFloat()) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SheetTitle(stringResource(R.string.ebook_look))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.ebook_text_size), modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = { onChange(prefs.copy(fontSize = maxOf(70, prefs.fontSize - 10))) }) { Text("A−") }
-            Text("${prefs.fontSize}%", modifier = Modifier.padding(horizontal = 12.dp))
-            OutlinedButton(onClick = { onChange(prefs.copy(fontSize = minOf(220, prefs.fontSize + 10))) }) { Text("A+") }
-        }
+        Text(stringResource(R.string.ebook_text_size))
+        // The same size as articles and ZIM pages, on this device
+        ReaderTextSizeControl()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.ebook_line_spacing), modifier = Modifier.weight(1f))
             Slider(

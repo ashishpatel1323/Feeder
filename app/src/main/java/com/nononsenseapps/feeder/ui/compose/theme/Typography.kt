@@ -307,8 +307,6 @@ data class TypographySettings(
     val monoFontFamily: FontFamily,
     val serifFontFamily: FontFamily = FontFamily.Serif,
     val justifyText: Boolean = false,
-    /** Same page on every device (SamePage.kt): one font, the same words a line. */
-    val samePage: Boolean = false,
 )
 
 val LocalTypographySettings: ProvidableCompositionLocal<TypographySettings> = compositionLocalOf { error("Missing TypographySettings!") }
@@ -318,7 +316,6 @@ fun ProvideTypographySettings(
     fontScale: Float,
     font: FontSelection,
     justifyText: Boolean = false,
-    samePage: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val sansFont =
@@ -338,7 +335,6 @@ fun ProvideTypographySettings(
             sansFontFamily = sansFont,
             monoFontFamily = getMonoFontFamily(font),
             justifyText = justifyText,
-            samePage = samePage,
         )
     CompositionLocalProvider(LocalTypographySettings provides typographySettings, content = content)
 }
