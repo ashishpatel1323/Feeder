@@ -5,6 +5,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
@@ -25,14 +26,15 @@ fun DIAwareComponentActivity.withAllProviders(content: @Composable () -> Unit) {
         val currentTheme by viewModel.currentTheme.collectAsStateWithLifecycle()
         val darkThemePreference by viewModel.darkThemePreference.collectAsStateWithLifecycle()
         val dynamicColors by viewModel.dynamicColors.collectAsStateWithLifecycle()
-        val textScale by viewModel.textScale.collectAsStateWithLifecycle()
+        val readerTextSize by viewModel.readerTextSize.collectAsStateWithLifecycle()
         val font by viewModel.font.collectAsStateWithLifecycle()
         val justifyText by viewModel.justifyText.collectAsStateWithLifecycle()
-        val samePage by viewModel.samePage.collectAsStateWithLifecycle()
         withFoldableHinge {
             withWindowMetrics {
                 withWindowSize {
-                    ProvideTypographySettings(fontScale = textScale, font = font, justifyText = justifyText, samePage = samePage) {
+                    // Reading text (articles): the reader's size on this device, over the 16 sp body text
+                    val readerSp = ReaderText.sizeSp(readerTextSize, LocalConfiguration.current.smallestScreenWidthDp)
+                    ProvideTypographySettings(fontScale = readerSp / ReaderText.BODY_SP, font = font, justifyText = justifyText) {
                         FeederTheme(
                             currentTheme = currentTheme,
                             darkThemePreference = darkThemePreference,

@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BorderColor
-import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -78,9 +78,8 @@ class ArticleMenuActions(
     // The article's highlights: list, select all, share as image
     val highlightCount: Int = 0,
     val onHighlights: (() -> Unit)? = null,
-    // Handwriting on the page: fingers write too while on (a stylus always does)
-    val drawOnPage: Boolean = false,
-    val onToggleDraw: (() -> Unit)? = null,
+    // Reading text size on this device (a sheet with A− slider A+), rarely needed
+    val onTextSize: (() -> Unit)? = null,
     val onDelete: (() -> Unit)? = null,
 )
 
@@ -137,17 +136,17 @@ private fun ArticleMenuItems(
     menu.onHighlights?.let {
         MenuEntry(Icons.Outlined.BorderColor, stringResource(R.string.highlights_in_article, menu.highlightCount), run(it))
     }
-    menu.onToggleDraw?.let {
-        MenuEntry(Icons.Outlined.Draw, stringResource(R.string.draw_on_page), run(it), checked = menu.drawOnPage)
-    }
     menu.onToggleTranscript?.let {
         MenuEntry(Icons.Outlined.ClosedCaption, stringResource(R.string.transcript), run(it), checked = menu.transcriptShown)
     }
 
-    val hasReading = menu.onToggleFullText != null || menu.onToggleWebPage != null || menu.onOpenInBrowser != null
+    val hasReading = menu.onToggleFullText != null || menu.onTextSize != null || menu.onToggleWebPage != null || menu.onOpenInBrowser != null
     if (hasReading) HorizontalDivider()
     menu.onToggleFullText?.let {
         MenuEntry(Icons.AutoMirrored.Filled.Article, stringResource(R.string.full_text_short), run(it), checked = menu.fullText)
+    }
+    menu.onTextSize?.let {
+        MenuEntry(Icons.Outlined.FormatSize, stringResource(R.string.reader_text_size), run(it))
     }
     menu.onToggleWebPage?.let {
         MenuEntry(Icons.Default.Language, stringResource(R.string.menu_web_page), run(it), checked = menu.webPage)

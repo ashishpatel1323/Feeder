@@ -9,7 +9,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSyncState } from '../lib/sync2'
 import { macBookAudio } from '../lib/macBookAudio'
-import type { Settings } from '../lib/settings'
+import { readerTextSize, type Settings } from '../lib/settings'
 import { CrashLogSection } from './CrashLog'
 import {
   AppearanceSettings,
@@ -84,7 +84,7 @@ export function SettingsPage({
       id: 'appearance',
       title: 'Appearance',
       icon: 'darkMode',
-      line: `${THEMES[s.theme]} · ${s.samePage ? 'same page everywhere' : `${s.textSize}px text`} · tab bar`,
+      line: `${THEMES[s.theme]} · ${readerTextSize(s)}px text · tab bar`,
       body: (
         <>
           <AppearanceSettings s={s} />

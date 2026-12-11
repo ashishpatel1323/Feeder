@@ -38,7 +38,7 @@ describe('offline since', () => {
     await updateSettings({ offlineMode: true })
     const since = (await getSettings()).offlineSince
     expect(since).toBeGreaterThan(Date.now() - 5000)
-    await updateSettings({ offlineMode: true, textSize: 20 })
+    await updateSettings({ offlineMode: true, readerTextSize: 20 })
     expect((await getSettings()).offlineSince).toBe(since)
     await updateSettings({ offlineMode: false })
     expect((await getSettings()).offlineSince).toBe(0)

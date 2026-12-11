@@ -7,23 +7,14 @@
  * through `FeederZim` (a JavaScript interface) and is driven through `window.feederZim`.
  */
 import { indexText, rangeFor, type TextIndex } from '../ebook-android/textindex'
-import { attachInkCapture, encodeInk, flushInk, inkMarkAt, paintInk, parseInk, type InkData, type PageInk } from '../lib/pageink'
-import { locateRange, textOf } from '../lib/textanchor'
-import { applyZimReadingView } from '../lib/zim/readingview'
-import type { SketchColor } from '../lib/sketch'
-import { anchorOf } from '../lib/textanchor'
-import { rangeAt, firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
+import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
+import { withInkSketches } from '../lib/sketch'
+import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
 
 interface Bridge {
   onSelection(json: string): void
   onHighlightTap(id: string): void
   onTtsText(text: string, offset: number): void
-  /** A handwritten note was finished: {text, start, prefix, ink}. */
-  onInkNote(json: string): void
-  /** Strokes were erased from a note: what's left (ink JSON), or "" to delete it. */
-  onInkErase(id: string, ink: string): void
-  /** A [✎] marker was tapped (a note written with other settings). */
-  onInkMark(id: string): void
 }
 
 type ZimWindow = Window & { feederZim?: unknown; FeederZim?: Bridge; CSS: typeof CSS; Highlight: typeof Highlight }
@@ -37,49 +28,11 @@ if (!w.feederZim && document.body) {
   let following = true
   let lastMark: Range | null = null
 
-  // Same page on every device: the page's main text in the article layout (the app says so)
-  const reading = (w as unknown as { FEEDER_ZIM_READING?: { on: boolean; fontBase: string; dark: boolean } }).FEEDER_ZIM_READING
-  if (reading?.on) applyZimReadingView(document, reading.fontBase, reading.dark)
+  // Reading view: the page's main text like an article, at the app's text size (the app says so)
+  const reading = (w as unknown as { FEEDER_ZIM_READING?: { on: boolean; fontBase: string; dark: boolean; textSize?: number } }).FEEDER_ZIM_READING
+  if (reading?.on) applyZimReadingView(document, reading.fontBase, reading.dark, reading.textSize ?? 18)
 
   injectMarkStyles(document)
-
-  // Handwriting on the page (lib/pageink.ts); the app tells the pen color, eraser and Draw on page
-  let pen: { drawAll: boolean; color: SketchColor; erasing: boolean } = { drawAll: false, color: 'pink', erasing: false }
-  let inkShown = new Map<string, InkData>()
-  let lastMarks: PageMark[] = []
-  const paintNotes = () => {
-    const body = document.body
-    const full = textOf(body)
-    const inks: PageInk[] = []
-    for (const m of lastMarks) {
-      const data = parseInk((m as PageMark & { ink?: string }).ink)
-      if (!data) continue
-      const at = locateRange(full, m)
-      inks.push({ id: m.id, data, range: at ? rangeAt(body, at[0], at[1]) : null })
-    }
-    const shown = paintInk(document, body, inks, (id, d) => bridge.onInkErase(id, encodeInk(d)))
-    inkShown = new Map(inks.filter((k) => shown.has(k.id)).map((k) => [k.id, k.data]))
-  }
-  attachInkCapture(document, {
-    root: document.body,
-    mode: () => (pen.drawAll ? 'all' : 'pen'),
-    color: () => pen.color,
-    erasing: () => pen.erasing,
-    shown: () => inkShown,
-    onNote: (range, data) => {
-      const a = anchorOf(document.body, range)
-      if (a) bridge.onInkNote(JSON.stringify({ ...a, ink: encodeInk(data) }))
-    },
-    onErase: (id, data) => bridge.onInkErase(id, data ? encodeInk(data) : ''),
-  })
-  // The page reflows (rotation, zoom): ink only shows where the layout still matches
-  let lastW = document.body.getBoundingClientRect().width
-  new ResizeObserver(() => {
-    const w = document.body.getBoundingClientRect().width
-    if (Math.abs(w - lastW) < 1) return
-    lastW = w
-    paintNotes()
-  }).observe(document.body)
 
   let selTimer = 0
   let lastSent = ''
@@ -98,12 +51,6 @@ if (!w.feederZim && document.body) {
     (e) => {
       if (document.getSelection()?.isCollapsed === false) return
       if ((e.target as Element | null)?.closest?.('a[href]')) return
-      const mark = inkMarkAt(e.target)
-      if (mark) {
-        bridge.onInkMark(mark)
-        return
-      }
-      if ((e as PointerEvent).pointerType === 'pen' || pen.drawAll) return
       // A tap on a margin sketch opens it (sketches are highlights with a drawing)
       const sketch = sketchAt(e.target)
       if (sketch) {
@@ -120,9 +67,8 @@ if (!w.feederZim && document.body) {
 
   w.feederZim = {
     setHighlights(json: string) {
-      lastMarks = JSON.parse(json) as PageMark[]
-      painted = paintHighlights(document, lastMarks.filter((m) => !(m as PageMark & { ink?: string }).ink))
-      paintNotes()
+      const marks = withInkSketches(JSON.parse(json) as (PageMark & { ink?: string })[])
+      painted = paintHighlights(document, marks.filter((m) => !m.ink || m.sketch))
       if (scrollWanted && painted.has(scrollWanted)) {
         scrollToRange(document, painted.get(scrollWanted)!)
         scrollWanted = null
@@ -133,12 +79,12 @@ if (!w.feederZim && document.body) {
       if (r) scrollToRange(document, r)
       else scrollWanted = id
     },
-    setPen(json: string) {
-      pen = { ...pen, ...(JSON.parse(json) as Partial<typeof pen>) }
+    /** The reading view's text size (dp = CSS px), when it changes in the app. */
+    setTextSize(px: number) {
+      if (reading?.on) setZimReadingSize(document, px)
     },
-    /** About a screen down (1) or up (-1): the volume keys while drawing. A note being written is saved first. */
+    /** About a screen down (1) or up (-1). */
     pageBy(dir: number) {
-      flushInk(document)
       ;(document.scrollingElement ?? document.documentElement).scrollBy({ top: Math.sign(dir) * innerHeight * 0.9, behavior: 'smooth' })
     },
     clearSelection() {

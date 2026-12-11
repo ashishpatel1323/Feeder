@@ -1,5 +1,6 @@
 import { OfflineBanner } from './components/OfflineBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { withInkSketches } from './lib/sketch'
 import { confirmDelete, confirmDeleteHighlight, itemCount } from './lib/confirmDelete'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, FEED_ORDER_KEY, feedDisplayTitle, getKv, hideItems, moveFeedToTag, opensInBrowser, placeInOrder, setKv, unhideItems, type Feed, type Item } from './lib/db'
@@ -294,7 +295,7 @@ export default function App() {
   const [searchOrder, setSearchOrder] = useState<string[]>([])
   const [searchFocus, setSearchFocus] = useState<{ terms: string[]; query: string; at: Record<string, number | null> } | null>(null)
   const [pageShare, setPageShare] = useState<ShareSubject | null>(null)
-  const allHighlights = useLiveQuery(() => db.highlights.toArray(), []) ?? []
+  const allHighlights = useLiveQuery(() => db.highlights.toArray().then(withInkSketches), []) ?? []
   useEffect(() => {
     const onHash = () => {
       setManaging(isFeedsHash())

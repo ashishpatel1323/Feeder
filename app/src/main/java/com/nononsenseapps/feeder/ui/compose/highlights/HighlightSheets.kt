@@ -329,9 +329,7 @@ fun ArticleHighlightsSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    // Handwriting is shown as one drawing below; the counts and shares are about text highlights
-    val inks = highlights.filter { !it.ink.isNullOrBlank() }
-    val texts = highlights.filter { it.ink.isNullOrBlank() }
+    val texts = highlights
     // Which highlights a combined share includes: all of them unless unticked
     var off by remember { mutableStateOf(emptySet<String>()) }
     val picked = texts.filter { it.id !in off }
@@ -386,9 +384,6 @@ fun ArticleHighlightsSheet(
                 }
             }
             // Handwriting: one drawing for the page, not a card per group of strokes
-            if (inks.isNotEmpty()) {
-                item(key = "ink") { DrawingCard(inks = inks, onOpen = { onEdit(inks.first()) }) }
-            }
             items(texts, key = { it.id }) { h ->
                 HighlightCard(
                     h = h,

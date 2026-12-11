@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.nononsenseapps.feeder.model.highlights.Highlight
+import com.nononsenseapps.feeder.model.highlights.HighlightAnchor
 import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.model.highlights.HighlightLocator
 import com.nononsenseapps.feeder.model.html.LinearArticle
@@ -17,13 +18,13 @@ import java.util.IdentityHashMap
  */
 class UserHighlights(
     val list: List<Highlight>,
+    /** Starts a new margin sketch for a whole paragraph (a tap in the empty margin beside it). */
+    val onSketchParagraph: ((text: String, anchor: HighlightAnchor?) -> Unit)? = null,
     val onTap: (Highlight) -> Unit,
 ) {
     /** Margin sketches (shown as strips after their paragraph); the rest are marked in the text. */
     val sketches: List<Highlight> = list.filter { !it.sketch.isNullOrBlank() }
 
-    /** Handwriting on the page (ArticleInk), drawn where the layout matches. */
-    val inks: List<Highlight> = list.filter { !it.ink.isNullOrBlank() }
     val marked: List<Highlight> = list.filter { it.sketch.isNullOrBlank() && it.ink.isNullOrBlank() }
 
     @Volatile
@@ -66,24 +67,6 @@ internal fun highlightMarks(
     return out
 }
 
-/** Each paragraph's handwritten notes: the one their words start in. */
-internal fun paragraphInks(
-    article: LinearArticle,
-    locator: HighlightLocator,
-    inks: List<Highlight>,
-): Map<LinearText, List<ParagraphInk>> {
-    if (inks.isEmpty()) return emptyMap()
-    val texts = article.highlightTexts()
-    val out = IdentityHashMap<LinearText, MutableList<ParagraphInk>>()
-    for (h in inks) {
-        val data = com.nononsenseapps.feeder.model.highlights.InkCodec.parse(h.ink) ?: continue
-        val first = locator.ranges(h.text, h.prefix, h.start).entries.minByOrNull { it.key } ?: continue
-        val element = texts.getOrNull(first.key) ?: continue
-        out.getOrPut(element) { mutableListOf() } += ParagraphInk(h.id, data, first.value)
-    }
-    return out
-}
-
 @Suppress("ktlint:compose:compositionlocal-allowlist")
 internal val LocalSketchStrips = compositionLocalOf<Map<Int, List<Highlight>>> { emptyMap() }
 
@@ -110,7 +93,7 @@ internal fun sketchStrips(
     return out
 }
 
-private fun com.nononsenseapps.feeder.model.html.LinearElement.visitTexts(f: (LinearText) -> Unit) {
+internal fun com.nononsenseapps.feeder.model.html.LinearElement.visitTexts(f: (LinearText) -> Unit) {
     when (this) {
         is LinearText -> f(this)
         is com.nononsenseapps.feeder.model.html.LinearBlockQuote -> content.forEach { it.visitTexts(f) }

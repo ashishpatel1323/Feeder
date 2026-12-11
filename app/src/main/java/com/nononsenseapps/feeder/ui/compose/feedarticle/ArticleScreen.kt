@@ -89,7 +89,7 @@ import com.nononsenseapps.feeder.ui.compose.components.TranslationProgressConten
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.highlights.ArticleHighlightsHost
 import com.nononsenseapps.feeder.ui.compose.highlights.ArticleHighlightsState
-import com.nononsenseapps.feeder.ui.compose.highlights.VolumeKeysTurnPages
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
 import com.nononsenseapps.feeder.ui.compose.html.ColumnArticleContent
 import com.nononsenseapps.feeder.ui.compose.item.ItemHeader
 import com.nononsenseapps.feeder.ui.compose.item.PodcastMediaBlock
@@ -207,10 +207,6 @@ fun ArticleScreen(
         feedTitle = viewState.feedDisplayTitle,
         imageUrl = viewState.image?.url,
     ) { highlights ->
-        // Draw on page: fingers write, so the volume keys scroll the article
-        VolumeKeysTurnPages(enabled = highlights?.drawOnPage == true && !showOriginalPage) { forward ->
-            mavm.emitScrollCommand(if (forward) ScrollDirection.DOWN else ScrollDirection.UP)
-        }
         ArticleScreen(
             highlights = highlights,
             viewState = viewState,
@@ -424,6 +420,8 @@ fun ArticleScreen(
         com.nononsenseapps.feeder.ui.compose.playlists
             .rememberAddToPlaylist()
     var showTranscript by rememberSaveable(viewState.articleId) { mutableStateOf(false) }
+    var showTextSize by remember { mutableStateOf(false) }
+    if (showTextSize) ReaderTextSizeSheet(onDismiss = { showTextSize = false })
     val isArticle = itemKindHere == ItemKind.ARTICLE
     val hasLink = !viewState.articleLink.isNullOrBlank()
     val menuActions =
@@ -448,8 +446,7 @@ fun ArticleScreen(
             onSpeedRead = if (isArticle) onSpeedRead else null,
             highlightCount = highlights?.count ?: 0,
             onHighlights = highlights?.onShowList,
-            drawOnPage = highlights?.drawOnPage ?: false,
-            onToggleDraw = if (isArticle) highlights?.onToggleDraw else null,
+            onTextSize = if (isArticle) ({ showTextSize = true }) else null,
             onDelete = onDelete,
         )
     // Listen is a full label at the top and while scrolling back up, an icon while reading down

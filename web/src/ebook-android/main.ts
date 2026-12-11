@@ -12,15 +12,13 @@
 // PDF.js finds its worker, fonts and character maps next to this page (assets/ebook/pdfjs)
 ;(globalThis as { FEEDER_PDFJS_BASE?: string }).FEEDER_PDFJS_BASE = './pdfjs/'
 import '../vendor/foliate-js/view.js'
-import { applySamePageBox, applySamePageSection, resetPageBox, samePageBookCss, samePageBookSize } from '../lib/ebooks/samepage'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
 import { authorString, bookCss, injectCsp, langString, type ReaderPrefs } from '../lib/ebooks/reader'
 import { indexText, rangeFor, type TextIndex } from './textindex'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
-import { attachInkCapture, encodeInk, flushInk, inkMarkAt, type InkData } from '../lib/pageink'
-import type { SketchColor } from '../lib/sketch'
-import { atEnd, atStart, drawFixedHighlights, markFixedPage, paintBookInk, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { withInkSketches } from '../lib/sketch'
+import { atEnd, atStart, drawFixedHighlights, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 
 interface Bridge {
   onOpened(json: string): void
@@ -30,12 +28,6 @@ interface Bridge {
   onTtsText(text: string, offset: number, section: number): void
   onSectionTexts(json: string): void
   onSectionLoaded(): void
-  /** A handwritten note was finished: {cfi, text, ink}. */
-  onInkNote(json: string): void
-  /** Strokes were erased from a note (by its CFI): what's left (ink JSON), or "" to delete it. */
-  onInkErase(cfi: string, ink: string): void
-  /** A [✎] marker was tapped (a note written with other settings), by its CFI. */
-  onInkMark(cfi: string): void
   onTap(zone: string): void
   /** A picture was opened to zoom: its file as a data: URL, and its caption (may be ""). */
   onImage(dataUrl: string, label: string): void
@@ -50,47 +42,22 @@ const bridge: Bridge =
 const COLORS: Record<string, string> = { yellow: '#ffe066', green: '#b7ebc8', blue: '#bcdcff', pink: '#f6c3e0' }
 
 let view: FoliateView | null = null
-let prefs: ReaderPrefs & { samePage?: boolean } = { fontSize: 100, lineHeight: 1.5, theme: 'light', flow: 'paginated', publisherFont: true }
-/** Same page on every device (the app's setting, sent with the reader settings): the page's text size. */
-let samePageSize = 0
-const samePageOn = () => !!prefs.samePage && !!view && !view.isFixedLayout
+/** textSize: the app's reading text size (dp = CSS px), the same for articles, ebooks and ZIM pages. */
+let prefs: ReaderPrefs & { textSize?: number } = { fontSize: 100, lineHeight: 1.5, theme: 'light', flow: 'paginated', publisherFont: true }
 let appDark = false
 let highlights = new Map<string, string>()
 /** Margin sketches: strips after their paragraph in reflowable books (as highlights on PDF pages). */
 type SketchMark = { id: string; cfi: string; color: string; sketch: string }
 let sketches: SketchMark[] = []
 
-/** Handwriting on the page (lib/pageink.ts), by CFI. */
-let inkNotes: { id: string; cfi: string; ink: string }[] = []
-let pen: { drawAll: boolean; color: SketchColor; erasing: boolean } = { drawAll: false, color: 'pink', erasing: false }
-const inkShown = new WeakMap<Document, Map<string, InkData>>()
-window.addEventListener('resize', () => {
-  // Same page: the page box and text size follow the screen
-  if (samePageOn()) applyPrefs()
-  window.setTimeout(paintAllInk, 400)
-})
-/** An old note given anchors (seen with its own layout): saved like an erase that keeps every stroke. */
-function upgradeInk(id: string, data: InkData) {
-  const n = inkNotes.find((x) => x.id === id)
-  if (n) bridge.onInkErase(n.cfi, encodeInk(data))
-}
-function paintAllInk() {
-  if (!view) return
-  for (const { doc, index } of view.renderer.getContents()) if (doc && index !== undefined) inkShown.set(doc, paintBookInk(view, doc, index, inkNotes, upgradeInk))
-}
-
 type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string }
-/** Splits the app's list: plain highlights by CFI, sketches and handwriting. */
+/** Splits the app's list: plain highlights by CFI and sketches (old page handwriting shows as a sketch). */
 function readHighlights(json: string) {
   const all = JSON.parse(json) as HighlightJson[]
   const fixed = !!view?.isFixedLayout
-  sketches = all.filter((h) => h.sketch).map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, sketch: h.sketch! }))
-  inkNotes = all.filter((h) => h.ink).map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, ink: h.ink! }))
-  return new Map(all.filter((h) => !h.ink && (!h.sketch || fixed)).map((h) => [h.cfi, h.color]))
-}
-/** Saves a note still being written before the page turns (it is placed by where it is on screen). */
-function flushPageInk() {
-  for (const { doc } of view?.renderer.getContents() ?? []) flushInk(doc)
+  const marks = withInkSketches(all)
+  sketches = marks.filter((h) => h.sketch).map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, sketch: h.sketch! }))
+  return new Map(marks.filter((h) => !h.ink && (!h.sketch || fixed)).map((h) => [h.cfi, h.color]))
 }
 
 let tts: { index: TextIndex; doc: Document } | null = null
@@ -104,15 +71,7 @@ function showMessage(text: string) {
 function applyPrefs() {
   if (!view?.renderer) return
   view.renderer.setAttribute('flow', prefs.flow)
-  if (samePageOn()) {
-    samePageSize = samePageBookSize(window.innerWidth, window.innerHeight)
-    applySamePageBox(view, samePageSize)
-    setStyles(view, bookCss(prefs, appDark) + samePageBookCss(samePageSize, new URL('./fonts/', location.href).href))
-  } else {
-    if (samePageSize) resetPageBox(view)
-    samePageSize = 0
-    setStyles(view, bookCss(prefs, appDark))
-  }
+  setStyles(view, bookCss(prefs, appDark, prefs.textSize))
   const bg = { light: '#ffffff', sepia: '#f4ecd8', dark: '#111412' }[prefs.theme === 'auto' ? (appDark ? 'dark' : 'light') : prefs.theme]
   document.documentElement.style.setProperty('--bg', bg)
 }
@@ -184,8 +143,6 @@ async function smallCover(blob: Blob): Promise<string | null> {
 function listen(v: FoliateView) {
   let lastFixedIndex = -1
   v.addEventListener('relocate', (e) => {
-    // A note never spans a page turn
-    flushPageInk()
     const l = (e as CustomEvent<Location>).detail
     // Fixed-layout pages (PDF) may already be loaded: tell the app a new page shows, for read aloud
     const index = l.section?.current ?? -1
@@ -219,27 +176,7 @@ function listen(v: FoliateView) {
     markFixedPage(v, doc)
     drawFixedHighlights(v, doc, index, [...highlights].map(([cfi, color]) => ({ cfi, color })))
     placeBookSketches(v, doc, index, sketches)
-    if (samePageOn()) applySamePageSection(doc)
-    inkShown.set(doc, paintBookInk(v, doc, index, inkNotes, upgradeInk))
-    if (!v.isFixedLayout && doc.body) {
-      attachInkCapture(doc, {
-        root: doc.body,
-        mode: () => (pen.drawAll ? 'all' : 'pen'),
-        color: () => pen.color,
-        erasing: () => pen.erasing,
-        prefs: () => ({ fontSize: prefs.fontSize, lineHeight: prefs.lineHeight, publisherFont: prefs.publisherFont }),
-        shown: () => inkShown.get(doc) ?? new Map(),
-        onNote: (range, data) => {
-          const text = range.toString().trim()
-          if (text) bridge.onInkNote(JSON.stringify({ cfi: v.getCFI(index, range), text, ink: encodeInk(data) }))
-        },
-        onErase: (id, data) => {
-          const n = inkNotes.find((x) => x.id === id)
-          if (n) bridge.onInkErase(n.cfi, data ? encodeInk(data) : '')
-        },
-      })
-    }
-    if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void (pen.drawAll || openImage(el)))
+    if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
     let selTimer = 0
     doc.addEventListener('selectionchange', () => {
       window.clearTimeout(selTimer)
@@ -257,14 +194,6 @@ function listen(v: FoliateView) {
       const strip = (c.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
       const sk = strip?.dataset.sketch ? sketches.find((x) => x.id === strip.dataset.sketch) : undefined
       if (sk) return bridge.onHighlightTap(sk.cfi)
-      const mark = inkMarkAt(c.target)
-      if (mark) {
-        const n = inkNotes.find((x) => x.id === mark)
-        if (n) bridge.onInkMark(n.cfi)
-        return
-      }
-      // A pen tap is writing, not turning the page
-      if ((c as PointerEvent).pointerType === 'pen' || pen.drawAll) return
       if (doc.getSelection()?.isCollapsed === false) return
       if ((c.target as Element | null)?.closest?.('a[href]')) return
 // The page's iframe is as wide as the whole chapter: measure the tap on the screen instead
@@ -387,18 +316,11 @@ function ttsClear() {
     prefs = { ...prefs, ...(JSON.parse(json) as Partial<ReaderPrefs>) }
     appDark = dark
     applyPrefs()
-    // The text reflows: ink only shows where the layout still matches
-    window.setTimeout(paintAllInk, 400)
-  },
-  setPen(json: string) {
-    pen = { ...pen, ...(JSON.parse(json) as Partial<typeof pen>) }
-    if (view) view.renderer.noSwipe = pen.drawAll
   },
   setHighlights(json: string) {
     const before = JSON.stringify(sketches)
     const next = readHighlights(json)
     if (JSON.stringify(sketches) !== before) replaceBookSketches(view, sketches)
-    paintAllInk()
     if (view) {
       for (const [cfi, color] of next) if (highlights.get(cfi) !== color) void view.addAnnotation({ value: cfi, color })
       for (const cfi of highlights.keys()) if (!next.has(cfi)) void view.deleteAnnotation({ value: cfi })
@@ -411,14 +333,8 @@ function ttsClear() {
   next: () => void view?.goRight(),
   prev: () => void view?.goLeft(),
   /** Next / previous page in reading order (right-to-left books too): the volume keys while drawing. */
-  pageNext: () => {
-    flushPageInk()
-    void view?.next()
-  },
-  pagePrev: () => {
-    flushPageInk()
-    void view?.prev()
-  },
+  pageNext: () => void view?.next(),
+  pagePrev: () => void view?.prev(),
   nextSection: () => void nextSection(view),
   prevSection: () => void prevSection(view),
   clearSelection: () => view?.deselect(),

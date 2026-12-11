@@ -1,7 +1,7 @@
 /** Ebook reader settings (per device) and the styles put into book pages. */
 
 export interface ReaderPrefs {
-  /** Percent of the book's own size */
+  /** Percent of the book's own size: only when no reader text size is given (old Android builds) */
   fontSize: number
   lineHeight: number
   /** auto = follow the app's light or dark theme */
@@ -49,8 +49,11 @@ export const appIsDark = () => {
   return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-/** CSS for every page of the book: theme, size, spacing, and the read-aloud marks. */
-export function bookCss(p: ReaderPrefs, dark = appIsDark()): string {
+/**
+ * CSS for every page of the book: theme, size, spacing, and the read-aloud marks. `textSize` = the
+ * reader's text size on this device (px), shared with articles and ZIM pages.
+ */
+export function bookCss(p: ReaderPrefs, dark = appIsDark(), textSize?: number): string {
   const t = THEMES[resolvedTheme(p.theme, dark)]
   const isDark = resolvedTheme(p.theme, dark) === 'dark'
   return `
@@ -59,7 +62,7 @@ export function bookCss(p: ReaderPrefs, dark = appIsDark()): string {
       color-scheme: ${isDark ? 'dark' : 'light'};
       color: ${t.fg} !important;
       background: ${t.bg} !important;
-      font-size: ${p.fontSize}% !important;
+      font-size: ${textSize ? `${textSize}px` : `${p.fontSize}%`} !important;
     }
     body { background: none !important; color: inherit !important; }
     ${p.publisherFont ? '' : 'body, p, li, blockquote, dd, div, span { font-family: Georgia, "Iowan Old Style", "Noto Serif", serif !important; }'}

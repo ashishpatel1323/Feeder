@@ -2725,20 +2725,18 @@ details summary {
 .feeder-sketch.flash {
   animation: hl-flash 1.2s ease-out;
 }
-/* Room beside the article (each margin about 180px or more): the strip
+/* Room beside the article (Reader.tsx sets has-margin when each side has 170px or more): the strip
    sits in the right margin, level with the top of its paragraph, like a note in a book's margin */
-@container reader (min-width: 1140px) {
-  .article-body :has(> .feeder-sketch) {
-    position: relative;
-  }
-  .article-body .feeder-sketch {
-    position: absolute;
-    top: 0;
-    left: calc(100% + var(--article-pad-x, 20px) + var(--sp-3));
-    /* As wide as the margin beside the article allows, up to 260px */
-    width: min(260px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
-    margin: 0;
-  }
+.reader-scroll.has-margin .article-body :has(> .feeder-sketch) {
+  position: relative;
+}
+.reader-scroll.has-margin .article-body .feeder-sketch {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--article-pad-x, 20px) + var(--sp-3));
+  /* As wide as the margin beside the article allows, up to 260px */
+  width: min(260px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
+  margin: 0;
 }
 mark.hl {
   color: inherit;
@@ -6900,50 +6898,19 @@ input:focus-visible {
   src: url('/fonts/Literata.ttf') format('truetype');
   font-weight: 200 900;
   font-style: normal;
-  font-display: block;
+  font-display: swap;
 }
 @font-face {
   font-family: 'Literata';
   src: url('/fonts/Literata-Italic.ttf') format('truetype');
   font-weight: 200 900;
   font-style: italic;
-  font-display: block;
+  font-display: swap;
 }
-/*
- * Same page on every device (settings.samePage): the Android app lays text out the same way
- * (LinearArticleContent, SamePage.kt). 30 em a line (about 60 letters) in Literata at its 12 pt
- * optical size, line height 1.6, paragraphs 1 em apart, no letter spacing or hyphenation; the
- * text size is whatever makes 30 em fill the column, so every device breaks lines at the same
- * words. Handwriting is kept in the same units (lib/pageink.ts).
- */
-.article.same-page {
-  --sp-measure: 30;
-  font-size: clamp(10px, calc((100cqw - 2 * var(--article-pad-x) - 2px) / var(--sp-measure)), 24px);
-  max-width: calc(var(--sp-measure) * 1em + 2 * var(--article-pad-x));
-  --article-w: calc(var(--sp-measure) * 1em + 2 * var(--article-pad-x));
-}
-.article.same-page .article-title,
-.article.same-page .article-body {
-  font-family: 'Literata', serif;
-  font-optical-sizing: none;
-  font-variation-settings: 'opsz' 12;
-  letter-spacing: 0;
-  word-spacing: 0;
-  hyphens: manual;
-  font-kerning: normal;
-}
-.article.same-page .article-body {
-  line-height: 1.6;
-  text-align: start;
-}
-.article.same-page .article-body p {
-  margin: 0 0 1em;
-}
-/* Lines broken by lib/samepage.ts at its newlines. The browser may still wrap a line that is too
-   wide (a fallback font, a very narrow screen) rather than cut it off on the right. */
-.article.same-page .article-body p.sp-lines {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
+/* Articles read in Literata (bundled, the same file as the Android app, ebooks and ZIM reading view) */
+.article .article-title,
+.article .article-body {
+  font-family: 'Literata', var(--font-read);
 }
 .row-title,
 .article-title {
@@ -12323,51 +12290,6 @@ span.pl-brief-title {
   margin: 0 16px 0 0;
 }
 
-/* ---------------------------------------------------------------- handwriting on the page (PageInk.tsx) */
-.pen-bar {
-  position: fixed;
-  left: 50%;
-  bottom: var(--sp-5);
-  transform: translateX(-50%);
-  z-index: 55;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-}
-.pen-bar .pen-done {
-  flex: none;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--sp-3);
-}
-.ink-preview {
-  height: auto;
-  max-height: 92vh;
-}
-.ink-why {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.ink-preview-art {
-  background: var(--sketch-paper);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  padding: var(--sp-3);
-  overflow: auto;
-}
-.ink-preview .ink-switch {
-  align-self: flex-start;
-  flex: none;
-}
-.feeder-ink-mark {
-  cursor: pointer;
-}
-
 /* ---- Paper (e-ink) overrides: every frame costs a refresh on e-ink, and tints read as dirt ---- */
 :root[data-theme='paper'] *,
 :root[data-theme='paper'] *::before,
@@ -14729,6 +14651,98 @@ span.pl-brief-title {
   .app.nav-collapsed .panel-show {
     display: inline-flex;
     margin-left: -8px;
+  }
+}
+
+/* Reading text size (TextSize.tsx): A− slider A+, in Settings › Look and the readers' popover */
+.text-size {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.text-size input[type='range'] {
+  accent-color: var(--accent);
+  flex: 1;
+  min-width: 120px;
+}
+.text-size-step {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-read);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.text-size-step:disabled {
+  color: var(--disabled-ink);
+  cursor: default;
+}
+.text-size-value {
+  min-width: 3.2em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.text-size-reset {
+  font-size: var(--fs-sm);
+}
+.text-size-pop {
+  position: fixed;
+  top: 60px;
+  right: 12px;
+  z-index: 60;
+  width: min(360px, calc(100vw - 24px));
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+}
+.text-size-title {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  margin-bottom: var(--sp-2);
+}
+
+/* Wide screens: where a pen or mouse would start a margin sketch (Reader.tsx) */
+.margin-pen-hint {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px var(--sp-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+.reader-scroll:has(.margin-pen-hint) {
+  cursor: crosshair;
+}
+/* Phones: no margin, so a sketch is a small chip at the end of its paragraph; tap opens it */
+@container reader (max-width: 599px) {
+  .article-body .feeder-sketch {
+    width: fit-content;
+    margin: var(--sp-1) 0 var(--sp-1) auto;
+    padding: 2px var(--sp-3);
+    border-radius: 999px;
+    border: 1px solid var(--feeder-sketch-edge, var(--feeder-ink-pink));
+    line-height: 1.6;
+    font: 0.8rem var(--font-ui);
+    color: var(--text-2);
+  }
+  .article-body .feeder-sketch svg {
+    display: none;
+  }
+  .article-body .feeder-sketch::before {
+    content: '✎ Sketch';
   }
 }
 

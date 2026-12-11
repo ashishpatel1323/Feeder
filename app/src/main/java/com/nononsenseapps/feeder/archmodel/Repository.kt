@@ -393,9 +393,9 @@ class Repository(
 
     fun setJustifyText(value: Boolean) = settingsStore.setJustifyText(value)
 
-    val samePage = settingsStore.samePage
+    val readerTextSize = settingsStore.readerTextSize
 
-    fun setSamePage(value: Boolean) = settingsStore.setSamePage(value)
+    fun setReaderTextSize(value: Float) = settingsStore.setReaderTextSize(value)
 
     val font = settingsStore.font
 

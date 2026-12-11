@@ -1,5 +1,6 @@
 package com.nononsenseapps.feeder.ui.compose.settings
 
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -851,7 +852,7 @@ fun SettingsList(
                 description = stringResource(id = R.string.justify_article_text_description),
             )
 
-            SamePageSetting()
+            ReaderTextSizeControl(modifier = Modifier.width(dimens.maxContentWidth).padding(horizontal = 16.dp, vertical = 8.dp))
         }
 
         HorizontalDivider(modifier = Modifier.width(dimens.maxContentWidth))
@@ -1840,15 +1841,3 @@ private fun DownloadedModelsSection(
     }
 }
 
-/** Same page on every device (SamePage.kt), straight from the repository. */
-@Composable
-private fun SamePageSetting() {
-    val repository: com.nononsenseapps.feeder.archmodel.Repository by LocalDI.current.instance()
-    val samePage by repository.samePage.collectAsStateWithLifecycle()
-    SwitchSetting(
-        title = stringResource(id = R.string.same_page_setting),
-        checked = samePage,
-        onCheckedChange = { repository.setSamePage(it) },
-        description = stringResource(id = R.string.same_page_setting_description),
-    )
-}

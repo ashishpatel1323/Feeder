@@ -1,5 +1,9 @@
 package com.nononsenseapps.feeder.ui.compose.zim
 
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
+import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -40,7 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.History
@@ -104,12 +108,7 @@ import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.ebooks.HighlightBar
 import com.nononsenseapps.feeder.ui.compose.ebooks.ttsIdOf
-import com.nononsenseapps.feeder.ui.compose.highlights.InkPreviewDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.PenBar
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
-import com.nononsenseapps.feeder.ui.compose.highlights.VolumeKeysTurnPages
-import com.nononsenseapps.feeder.ui.compose.highlights.barVisible
-import com.nononsenseapps.feeder.ui.compose.highlights.rememberPenState
 import com.nononsenseapps.feeder.ui.compose.history.HistorySheet
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
@@ -176,9 +175,11 @@ fun ZimReaderScreen(
     val highlightStore: HighlightStore by di.instance()
     val ttsStateHolder: TTSStateHolder by di.instance()
     val repository: Repository by di.instance()
-    // Same page on every device: ZIM pages show their main text in the article layout, unless
-    // this book is set to show its original pages (lib/zim/readingview.ts)
-    val samePage by repository.samePage.collectAsStateWithLifecycle()
+    // Reading view: ZIM pages show their main text like an article, at the reader's text size,
+    // unless this book is set to show its original pages (lib/zim/readingview.ts)
+    val readerSp = rememberReaderTextSp()
+    val textSizePx = with(LocalDensity.current) { readerSp.sp.toDp().value }
+    var textSizeSheet by remember { mutableStateOf(false) }
     val zimPrefs = remember { context.getSharedPreferences("zim", android.content.Context.MODE_PRIVATE) }
     var originalPages by remember(bookId) { mutableStateOf(zimPrefs.getBoolean("original:$bookId", false)) }
     val readingDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -194,9 +195,6 @@ fun ZimReaderScreen(
     // A margin sketch being drawn: for a selection, or an existing sketch (by id)
     var sketchingNew by remember { mutableStateOf<ZimSelection?>(null) }
     var sketchingId by remember { mutableStateOf<String?>(null) }
-    // Handwriting on the page (Kobo style): a stylus writes; Draw on page lets fingers write too
-    val pen = rememberPenState()
-    var inkOpen by remember { mutableStateOf<String?>(null) }
     var highlightsSheet by remember { mutableStateOf(false) }
     var historySheet by remember { mutableStateOf(false) }
     val allHighlights by highlightStore.highlights.collectAsState()
@@ -236,6 +234,7 @@ fun ZimReaderScreen(
                         "prefix" to JsonPrimitive(it.prefix),
                         "color" to JsonPrimitive(it.color),
                     ) + (it.sketch?.let { sk -> mapOf("sketch" to JsonPrimitive(sk)) } ?: emptyMap()) +
+                        // Old page handwriting: the page shows it as a margin sketch
                         (it.ink?.let { ink -> mapOf("ink" to JsonPrimitive(ink)) } ?: emptyMap()),
                 )
             },
@@ -246,11 +245,10 @@ fun ZimReaderScreen(
     val currentPageTitle by rememberUpdatedState(pageTitle)
     val currentBookTitle by rememberUpdatedState(bookTitle)
     val currentTtsId by rememberUpdatedState(ttsId)
-    val currentSamePage by rememberUpdatedState(samePage)
+    val currentTextSize by rememberUpdatedState(textSizePx)
     val currentOriginal by rememberUpdatedState(originalPages)
     val currentReadingDark by rememberUpdatedState(readingDark)
     val currentItemKey by rememberUpdatedState(itemKey)
-    val currentPenColor by rememberUpdatedState(pen.color)
     val bridge =
         remember(bookId) {
             val main = Handler(Looper.getMainLooper())
@@ -279,40 +277,6 @@ fun ZimReaderScreen(
                             if (it.sketch.isNullOrBlank()) editing = it else sketchingId = it.id
                         }
                     }
-
-                @JavascriptInterface
-                fun onInkNote(json: String) =
-                    main.post {
-                        val o = runCatching { bridgeJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return@post
-                        val key = currentItemKey ?: return@post
-                        val text = o["text"]?.jsonPrimitive?.contentOrNull ?: return@post
-                        val ink = o["ink"]?.jsonPrimitive?.contentOrNull ?: return@post
-                        highlightStore.add(
-                            Highlight(
-                                id = UUID.randomUUID().toString(),
-                                itemKey = key,
-                                itemTitle = currentPageTitle.ifBlank { currentBookTitle },
-                                itemLink = null,
-                                feedTitle = currentBookTitle,
-                                imageUrl = null,
-                                text = text,
-                                start = o["start"]?.jsonPrimitive?.intOrNull ?: 0,
-                                prefix = o["prefix"]?.jsonPrimitive?.contentOrNull ?: "",
-                                color = currentPenColor.id,
-                                createdAt = System.currentTimeMillis(),
-                                ink = ink,
-                            ),
-                        )
-                    }
-
-                @JavascriptInterface
-                fun onInkErase(
-                    id: String,
-                    ink: String,
-                ) = main.post { if (ink.isBlank()) highlightStore.delete(id) else highlightStore.updateInk(id, ink) }
-
-                @JavascriptInterface
-                fun onInkMark(id: String) = main.post { inkOpen = id }
 
                 @JavascriptInterface
                 fun onTtsText(
@@ -476,12 +440,10 @@ fun ZimReaderScreen(
                         IconButton(onClick = { searching = true }) {
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.zim_search_in, bookTitle))
                         }
-                        IconButton(onClick = { pen.drawAll = !pen.drawAll }) {
-                            Icon(
-                                Icons.Outlined.Draw,
-                                contentDescription = stringResource(R.string.draw_on_page),
-                                tint = if (pen.drawAll) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                            )
+                        if (!originalPages) {
+                            IconButton(onClick = { textSizeSheet = true }) {
+                                Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.reader_text_size))
+                            }
                         }
                         IconButton(onClick = { highlightsSheet = true }) {
                             Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
@@ -489,8 +451,8 @@ fun ZimReaderScreen(
                         IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
                             Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
                         }
-                        if (samePage) {
-                            // Reading view (same page on every device) or the site as it was saved
+                        run {
+                            // Reading view (the main text at your text size) or the site as it was saved
                             IconButton(onClick = {
                                 originalPages = !originalPages
                                 zimPrefs.edit().putBoolean("original:$bookId", originalPages).apply()
@@ -574,11 +536,6 @@ fun ZimReaderScreen(
                                 }
                             },
                     )
-                }
-                if (pen.barVisible) {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                        PenBar(pen = pen, onDone = { pen.drawAll = false })
-                    }
                 }
                 HideableCompactTTSPlayer(
                     visibleState = playerVisible,
@@ -677,9 +634,9 @@ fun ZimReaderScreen(
                                             // History: every page shown is its own entry
                                             at?.let { (_, path) -> recentHistory.zimPage(bookId, path, pageTitle, currentBookTitle) }
                                             if (at != null && script != null) {
-                                                val readingOn = currentSamePage && !currentOriginal
+                                                val readingOn = !currentOriginal
                                                 view.evaluateJavascript(
-                                                    "window.FEEDER_ZIM_READING={on:$readingOn,fontBase:'https://${ZimWebContent.HOST}/__feeder/fonts/',dark:$currentReadingDark};",
+                                                    "window.FEEDER_ZIM_READING={on:$readingOn,fontBase:'https://${ZimWebContent.HOST}/__feeder/fonts/',dark:$currentReadingDark,textSize:$currentTextSize};",
                                                     null,
                                                 )
                                                 view.evaluateJavascript(script, null)
@@ -709,29 +666,9 @@ fun ZimReaderScreen(
         }
     }
 
-    // The page script needs the pen settings, and the current ones after each page load
-    LaunchedEffect(pen.drawAll, pen.color, pen.erasing, pageLoads) { js("window.feederZim&&feederZim.setPen&&feederZim.setPen(${q(pen.json())})") }
-    // Draw on page: fingers write, so the volume keys scroll the page by a screen
-    VolumeKeysTurnPages(enabled = pen.drawAll) { forward -> js("window.feederZim&&feederZim.pageBy&&feederZim.pageBy(${if (forward) 1 else -1})") }
-    inkOpen?.let { id ->
-        val h = bookHighlights.firstOrNull { it.id == id }
-        if (h == null) {
-            inkOpen = null
-        } else {
-            InkPreviewDialog(
-                note = h,
-                canSwitch = false,
-                onSwitch = {},
-                onDelete = {
-                    deleteConfirmer.askHighlight(h.text) {
-                        highlightStore.delete(h.id)
-                        inkOpen = null
-                    }
-                },
-                onDismiss = { inkOpen = null },
-            )
-        }
-    }
+    // Text size changed: the reading view reflows at once
+    LaunchedEffect(textSizePx, pageLoads) { js("window.feederZim&&feederZim.setTextSize&&feederZim.setTextSize($textSizePx)") }
+    if (textSizeSheet) ReaderTextSizeSheet(onDismiss = { textSizeSheet = false })
     sketchingNew?.let { sel ->
         SketchEditorDialog(
             quote = sel.text,

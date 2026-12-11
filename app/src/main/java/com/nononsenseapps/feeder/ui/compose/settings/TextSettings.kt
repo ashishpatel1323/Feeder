@@ -1,5 +1,6 @@
 package com.nononsenseapps.feeder.ui.compose.settings
 
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import android.content.res.Configuration.UI_MODE_NIGHT_NO
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -342,19 +343,7 @@ fun ColumnScope.TextSettingsContent(
         modifier = Modifier.padding(top = 8.dp),
     )
 
-    val textScaleText = stringResource(id = R.string.text_scale)
-    ScaleSetting(
-        currentValue = viewState.fontScale,
-        onValueChange = {
-            onEvent(FontSettingsEvent.SetFontScale(it))
-        },
-        valueRange = 1f..2f,
-        steps = 9,
-        modifier =
-            Modifier.safeSemantics(mergeDescendants = true) {
-                contentDescription = textScaleText
-            },
-    )
+    ReaderTextSizeControl(modifier = Modifier.width(LocalDimens.current.maxContentWidth))
 
     Header(
         R.string.text_preview,
