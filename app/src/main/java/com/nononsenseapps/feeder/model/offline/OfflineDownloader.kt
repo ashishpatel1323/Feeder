@@ -49,6 +49,8 @@ data class OfflineJobState(
     val failed: Int = 0,
     val images: Int = 0,
     val message: String = "",
+    /** Set for "Download these for offline" ("TechCrunch · Unread"): the Feeds list shows its strip. */
+    val scope: String? = null,
 )
 
 /**
@@ -95,8 +97,41 @@ class OfflineDownloader(
         _state.value = OfflineJobState(running = true, message = application.getString(R.string.offline_finding_articles))
         job =
             applicationCoroutineScope.launch(Dispatchers.IO) {
-                run(limit, images)
+                run(images = images, scope = null) { dao.getUnreadIdsNewestFirst(if (limit > 0) limit else -1) }
             }
+    }
+
+    /**
+     * Feeds list ⋮ "Download these for offline": exactly [ids] (the list as shown, in its order),
+     * with the same full text, images and retention as [start].
+     */
+    fun startList(
+        ids: List<Long>,
+        images: Boolean,
+        scope: String,
+    ) {
+        if (job?.isActive == true) return
+        if (settingsStore.offlineMode.value) {
+            _state.value = OfflineJobState(message = application.getString(R.string.offline_turn_off_to_download))
+            return
+        }
+        _state.value = OfflineJobState(running = true, scope = scope, message = application.getString(R.string.offline_finding_articles))
+        job =
+            applicationCoroutineScope.launch(Dispatchers.IO) {
+                run(images = images, scope = scope) { notDownloaded(ids) }
+            }
+    }
+
+    /** Of [ids], the ones still to download, in the same order. */
+    suspend fun notDownloaded(ids: List<Long>): List<Long> =
+        withContext(Dispatchers.IO) {
+            val todo = ids.chunked(500).flatMap { dao.getNotDownloaded(it) }.toHashSet()
+            ids.filter { it in todo }
+        }
+
+    /** Clears a finished list job's result (the strip's close button). */
+    fun dismiss() {
+        if (job?.isActive != true) _state.value = OfflineJobState()
     }
 
     fun stop() {
@@ -128,8 +163,9 @@ class OfflineDownloader(
     suspend fun storageBytes(): Long = withContext(Dispatchers.IO) { offlineFiles.sizeBytes() }
 
     private suspend fun run(
-        limit: Int,
         images: Boolean,
+        scope: String?,
+        findIds: suspend () -> List<Long>,
     ) {
         val done = AtomicInteger(0)
         val failed = AtomicInteger(0)
@@ -148,6 +184,7 @@ class OfflineDownloader(
                     failed = failed.get(),
                     images = savedImages.get(),
                     message = message,
+                    scope = scope,
                 )
         }
 
@@ -155,7 +192,7 @@ class OfflineDownloader(
             // Copies of articles read over a week ago are dropped, saved ones are kept
             removeDownloads(dao.getOfflineIdsReadBefore(System.currentTimeMillis() - KEEP_READ_MS))
 
-            val ids = dao.getUnreadIdsNewestFirst(if (limit > 0) limit else -1)
+            val ids = findIds()
             total = ids.size
             val saving = application.getString(R.string.offline_saving_articles)
             update(true, saving)

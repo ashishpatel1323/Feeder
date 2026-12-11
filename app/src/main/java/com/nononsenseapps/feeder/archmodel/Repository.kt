@@ -230,6 +230,9 @@ class Repository(
     /** Offline mode: no feed fetching, no sync, no full-text loading. See [SettingsStore.offlineMode]. */
     val offlineMode: StateFlow<Boolean> = settingsStore.offlineMode
 
+    /** When Offline mode was switched on (epoch millis), 0 when off or unknown. */
+    val offlineSince: StateFlow<Long> = settingsStore.offlineSince
+
     fun setOfflineMode(value: Boolean) {
         val wasOffline = settingsStore.offlineMode.value
         settingsStore.setOfflineMode(value)
@@ -639,6 +642,9 @@ class Repository(
         if (index < 0) return null to null
         return list.getOrNull(index - 1) to list.getOrNull(index + 1)
     }
+
+    /** Ids of the Feeds list as shown now (feed or folder, Show filter, Today, search), in list order. */
+    suspend fun currentFeedListIds(): List<Long> = loadCurrentFeedListIds(alsoIncludeId = ID_UNSET)
 
     private suspend fun loadCurrentFeedListIds(alsoIncludeId: Long): List<Long> {
         val (feedId, tag) = currentFeedAndTag.value

@@ -22,6 +22,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.nononsenseapps.feeder.db.room.ID_ALL_FEEDS
 import com.nononsenseapps.feeder.model.PodcastPlayerStateHolder
 import com.nononsenseapps.feeder.ui.compose.feedarticle.PodcastPlayerBar
+import com.nononsenseapps.feeder.ui.compose.offline.OfflineBanner
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 
@@ -106,6 +107,8 @@ fun MainShell(
         Scaffold(
             modifier = modifier,
             contentWindowInsets = WindowInsets(0),
+            // Offline mode shows on every screen, with Go online
+            topBar = { OfflineBanner() },
             bottomBar = {
                 if (showBar) {
                     Column {

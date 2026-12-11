@@ -53,6 +53,8 @@ export interface Settings {
   summaryModel: string
   /** Offline mode: use only what is saved here, no network (offline.ts), even with internet. */
   offlineMode: boolean
+  /** When Offline mode was switched on (epoch ms), for the banner's "since"; 0 when unknown or off. */
+  offlineSince: number
   /** Home page (feed tiles): how tiles are grouped, sorted and sized. */
   homeGroup: HomeGroup
   homeSort: HomeSort
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   summaryApiKey: '',
   summaryModel: 'llama3.2',
   offlineMode: false,
+  offlineSince: 0,
   homeGroup: 'folders',
   homeSort: 'latest',
   homeSize: 'm',
@@ -165,5 +168,8 @@ export async function offlineNow(): Promise<boolean> {
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
   const current = await getSettings()
+  // Offline mode remembers when it was switched on, for the banner's "Offline since"
+  if (patch.offlineMode === true && !current.offlineMode) patch = { offlineSince: Date.now(), ...patch }
+  if (patch.offlineMode === false) patch = { ...patch, offlineSince: 0 }
   await setKv(KEY, { ...current, ...patch })
 }
