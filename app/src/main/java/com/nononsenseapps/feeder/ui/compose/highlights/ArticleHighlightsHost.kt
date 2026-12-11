@@ -83,11 +83,12 @@ fun ArticleHighlightsHost(
 
     val userHighlights =
         remember(mine) {
-            UserHighlights(mine) {
+            UserHighlights(mine, onSketchParagraph = { text, anchor -> sketchingNew = text to anchor }) {
                 if (it.sketch.isNullOrBlank()) editing = it.id else sketchingId = it.id
             }
         }
     val currentUser by rememberUpdatedState(userHighlights)
+
 
     // Highlight in the text selection menu, for this article only. Compose doesn't hand out the
     // selected text, so Highlight runs the menu's own Copy into a clipboard that catches it

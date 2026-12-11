@@ -102,6 +102,12 @@ export function sketchCss(dark: boolean): string {
       background: ${dark ? '#2a2b24' : '#fffdf6'}; border-left: 3px solid var(--feeder-sketch-edge, #c2185b);
       cursor: pointer; text-indent: 0; line-height: 0; max-width: 40em; box-sizing: border-box; }
     .feeder-sketch svg { display: block; width: 100%; height: auto; }
+    @media (max-width: 599px) {
+      .feeder-sketch { width: fit-content; margin: 0.3em 0 0.3em auto; padding: 2px 12px; border-radius: 999px;
+        border: 1px solid var(--feeder-sketch-edge, #c2185b); line-height: 1.6; font: 0.8em system-ui, sans-serif; opacity: 0.85; }
+      .feeder-sketch svg { display: none; }
+      .feeder-sketch::before { content: '\\270E  Sketch'; }
+    }
   `
 }
 

@@ -11,6 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import com.nononsenseapps.feeder.ui.compose.highlights.visitTexts
+import com.nononsenseapps.feeder.ui.compose.highlights.SketchChip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -290,25 +295,62 @@ fun ColumnArticleContent(
                                     },
                             contentAlignment = Alignment.Center,
                         ) {
-                            val elementSketches = strips[index]
-                            if (elementSketches.isNullOrEmpty()) {
+                            val elementSketches = strips[index].orEmpty()
+                            // Room beside the text (tablets, wide windows): sketches sit in the right
+                            // margin, level with their paragraph, and a pen tap there starts one. The
+                            // column gives up a little width so a split-screen tablet still has a margin
+                            val readerWidth =
+                                if (maxWidth - MARGIN_MIN * 2 >= MIN_COLUMN) {
+                                    minOf(maxWidth - MARGIN_MIN * 2, LocalDimens.current.maxReaderWidth)
+                                } else {
+                                    minOf(maxWidth, LocalDimens.current.maxReaderWidth)
+                                }
+                            val side = (maxWidth - readerWidth) / 2
+                            val paragraph = remember(element) { element.firstText() }
+                            val onSketchParagraph = userHighlights?.onSketchParagraph
+                            if (side >= MARGIN_MIN && (elementSketches.isNotEmpty() || (paragraph != null && onSketchParagraph != null))) {
+                                Box(Modifier.fillMaxWidth()) {
+                                    LinearElementContent(
+                                        linearElement = element,
+                                        idToIndex = articleContent.idToIndex,
+                                        allowHorizontalScroll = true,
+                                        onLinkClick = onLinkClick,
+                                        modifier = Modifier.align(Alignment.TopCenter).width(readerWidth),
+                                    )
+                                    if (paragraph != null && onSketchParagraph != null) {
+                                        Box(Modifier.matchParentSize()) {
+                                            MarginPenSpot(
+                                                onPen = { onSketchParagraph(paragraph, locator.anchorOf(paragraph)) },
+                                                modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight().width(side),
+                                            )
+                                        }
+                                    }
+                                    if (elementSketches.isNotEmpty()) {
+                                        Column(
+                                            Modifier
+                                                .align(Alignment.TopEnd)
+                                                .width(side)
+                                                .padding(horizontal = 16.dp),
+                                        ) {
+                                            for (h in elementSketches) {
+                                                SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (elementSketches.isEmpty()) {
                                 LinearElementContent(
                                     linearElement = element,
                                     idToIndex = articleContent.idToIndex,
                                     allowHorizontalScroll = true,
                                     onLinkClick = onLinkClick,
-                                    modifier =
-                                        Modifier
-                                            .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                            .fillMaxWidth(),
+                                    modifier = Modifier.width(readerWidth),
                                 )
                             } else {
-                                // Margin sketches show as strips right after their paragraph
-                                Column(
-                                    Modifier
-                                        .widthIn(max = minOf(maxWidth, LocalDimens.current.maxReaderWidth))
-                                        .fillMaxWidth(),
-                                ) {
+                                // No margin: on a phone a small Sketch chip at the paragraph's end,
+                                // otherwise the strip right after the paragraph
+                                val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
+                                Column(Modifier.width(readerWidth)) {
                                     LinearElementContent(
                                         linearElement = element,
                                         idToIndex = articleContent.idToIndex,
@@ -317,7 +359,11 @@ fun ColumnArticleContent(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     for (h in elementSketches) {
-                                        SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                        if (phone) {
+                                            SketchChip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) }, modifier = Modifier.align(Alignment.End))
+                                        } else {
+                                            SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                        }
                                     }
                                 }
                             }
@@ -1965,3 +2011,37 @@ internal fun LinearImage.getViewerImageSource(): LinearImageSource? {
     return sources.maxByOrNull { it.pixelDensity ?: 1f }
 }
 
+
+/** Narrowest right margin that holds sketches beside the text. */
+private val MARGIN_MIN = 160.dp
+private val MIN_COLUMN = 520.dp
+
+/** The paragraph text a margin sketch beside this element is tied to. */
+private fun LinearElement.firstText(): String? {
+    var out: String? = null
+    visitTexts { if (out == null && it.text.isNotBlank()) out = it.text.trim() }
+    return out
+}
+
+/**
+ * The empty margin beside a paragraph: a pen (or mouse) tap there starts a sketch for it. Fingers
+ * pass through, so scrolling and stray taps in the margin do nothing.
+ */
+@Composable
+private fun MarginPenSpot(
+    onPen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnPen by rememberUpdatedState(onPen)
+    Box(
+        modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.type != PointerType.Stylus && down.type != PointerType.Mouse) return@awaitEachGesture
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                up.consume()
+                currentOnPen()
+            }
+        },
+    )
+}

@@ -2725,20 +2725,18 @@ details summary {
 .feeder-sketch.flash {
   animation: hl-flash 1.2s ease-out;
 }
-/* Room beside the article (each margin about 180px or more): the strip
+/* Room beside the article (Reader.tsx sets has-margin when each side has 170px or more): the strip
    sits in the right margin, level with the top of its paragraph, like a note in a book's margin */
-@container reader (min-width: 1140px) {
-  .article-body :has(> .feeder-sketch) {
-    position: relative;
-  }
-  .article-body .feeder-sketch {
-    position: absolute;
-    top: 0;
-    left: calc(100% + var(--article-pad-x, 20px) + var(--sp-3));
-    /* As wide as the margin beside the article allows, up to 260px */
-    width: min(260px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
-    margin: 0;
-  }
+.reader-scroll.has-margin .article-body :has(> .feeder-sketch) {
+  position: relative;
+}
+.reader-scroll.has-margin .article-body .feeder-sketch {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--article-pad-x, 20px) + var(--sp-3));
+  /* As wide as the margin beside the article allows, up to 260px */
+  width: min(260px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
+  margin: 0;
 }
 mark.hl {
   color: inherit;
@@ -14709,4 +14707,41 @@ span.pl-brief-title {
   font-size: var(--fs-sm);
   color: var(--text-2);
   margin-bottom: var(--sp-2);
+}
+
+/* Wide screens: where a pen or mouse would start a margin sketch (Reader.tsx) */
+.margin-pen-hint {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px var(--sp-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+.reader-scroll:has(.margin-pen-hint) {
+  cursor: crosshair;
+}
+/* Phones: no margin, so a sketch is a small chip at the end of its paragraph; tap opens it */
+@container reader (max-width: 599px) {
+  .article-body .feeder-sketch {
+    width: fit-content;
+    margin: var(--sp-1) 0 var(--sp-1) auto;
+    padding: 2px var(--sp-3);
+    border-radius: 999px;
+    border: 1px solid var(--feeder-sketch-edge, var(--feeder-ink-pink));
+    line-height: 1.6;
+    font: 0.8rem var(--font-ui);
+    color: var(--text-2);
+  }
+  .article-body .feeder-sketch svg {
+    display: none;
+  }
+  .article-body .feeder-sketch::before {
+    content: '✎ Sketch';
+  }
 }

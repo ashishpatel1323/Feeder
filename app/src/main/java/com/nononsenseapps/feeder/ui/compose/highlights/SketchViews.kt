@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -116,6 +118,26 @@ fun SketchStrip(
             drawStrokes(sketch.strokes, dark)
         }
     }
+}
+
+/**
+ * A margin sketch on a phone, where there is no margin: a small Sketch chip at the end of its
+ * paragraph (a full strip would push the text apart). Tapping it opens the sketch.
+ */
+@Composable
+fun SketchChip(
+    highlight: Highlight,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (highlight.sketch.isNullOrBlank()) return
+    val edge = Color(highlight.highlightColor.sketchInk(isDarkSurface()))
+    AssistChip(
+        onClick = onClick,
+        label = { Text(stringResource(R.string.sketch)) },
+        leadingIcon = { Icon(Icons.Outlined.Draw, contentDescription = null, tint = edge, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+        modifier = modifier,
+    )
 }
 
 private fun DrawScope.drawStrokes(

@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.nononsenseapps.feeder.model.highlights.Highlight
+import com.nononsenseapps.feeder.model.highlights.HighlightAnchor
 import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.model.highlights.HighlightLocator
 import com.nononsenseapps.feeder.model.html.LinearArticle
@@ -17,6 +18,8 @@ import java.util.IdentityHashMap
  */
 class UserHighlights(
     val list: List<Highlight>,
+    /** Starts a new margin sketch for a whole paragraph (a tap in the empty margin beside it). */
+    val onSketchParagraph: ((text: String, anchor: HighlightAnchor?) -> Unit)? = null,
     val onTap: (Highlight) -> Unit,
 ) {
     /** Margin sketches (shown as strips after their paragraph); the rest are marked in the text. */
@@ -90,7 +93,7 @@ internal fun sketchStrips(
     return out
 }
 
-private fun com.nononsenseapps.feeder.model.html.LinearElement.visitTexts(f: (LinearText) -> Unit) {
+internal fun com.nononsenseapps.feeder.model.html.LinearElement.visitTexts(f: (LinearText) -> Unit) {
     when (this) {
         is LinearText -> f(this)
         is com.nononsenseapps.feeder.model.html.LinearBlockQuote -> content.forEach { it.visitTexts(f) }

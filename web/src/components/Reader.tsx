@@ -301,6 +301,59 @@ export function Reader(p: Props) {
     if (playing) stopAuto()
   }, [playing, stopAuto])
 
+  // Wide screens show sketches in the right margin; a pen or mouse there starts one for the
+  // paragraph beside it (fingers scroll as usual). The hint shows where it would go.
+  const [marginHint, setMarginHint] = useState<{ top: number; left: number } | null>(null)
+  const [hasMargin, setHasMargin] = useState(false)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const measure = () => {
+      const cs = getComputedStyle(el)
+      const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      const article = el.querySelector<HTMLElement>('.article')?.offsetWidth ?? 720
+      setHasMargin((inner - article) / 2 >= 170)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [item.id])
+  const marginBlock = (e: React.PointerEvent): HTMLElement | null => {
+    const scroller = scrollRef.current
+    const body = bodyRef.current
+    if (!scroller || !body || e.pointerType === 'touch' || !hasMargin) return null
+    if ((e.target as HTMLElement).closest('.feeder-sketch, a, button')) return null
+    const r = (body.closest('.article') ?? body).getBoundingClientRect()
+    if (e.clientX < r.right + 4 || e.clientX > scroller.getBoundingClientRect().right) return null
+    return paragraphAt(body, e.clientY)
+  }
+  const onMarginMove = (e: React.PointerEvent) => {
+    const block = e.pointerType === 'touch' ? null : marginBlock(e)
+    if (!block) {
+      if (marginHint) setMarginHint(null)
+      return
+    }
+    const scroller = scrollRef.current!
+    const box = scroller.getBoundingClientRect()
+    const top = block.getBoundingClientRect().top - box.top + scroller.scrollTop
+    const left = (bodyRef.current!.closest('.article') ?? bodyRef.current!).getBoundingClientRect().right - box.left + 12
+    if (marginHint?.top !== top || marginHint.left !== left) setMarginHint({ top, left })
+  }
+  const onMarginUp = (e: React.PointerEvent) => {
+    if (e.button !== 0 || window.getSelection()?.toString()) return
+    const block = marginBlock(e)
+    const body = bodyRef.current
+    if (!block || !body) return
+    const range = document.createRange()
+    range.selectNodeContents(block)
+    const anchor = anchorOf(body, range)
+    if (!anchor) return
+    setMarginHint(null)
+    setBar(null)
+    setSketching({ kind: 'new', anchor })
+  }
+
   const onBodyClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement
     if (target.closest('a')) return
@@ -505,7 +558,22 @@ export function Reader(p: Props) {
         <div className="read-progress" aria-hidden="true">
           <i ref={progressRef} />
         </div>
-        <div className="reader-scroll" ref={scrollRef} data-scroll onScroll={updateProgress} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <div
+          className={hasMargin ? 'reader-scroll has-margin' : 'reader-scroll'}
+          ref={scrollRef}
+          data-scroll
+          onScroll={updateProgress}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+          onPointerMove={onMarginMove}
+          onPointerLeave={() => setMarginHint(null)}
+          onPointerUp={onMarginUp}
+        >
+          {marginHint ? (
+            <span className="margin-pen-hint" style={{ top: marginHint.top, left: marginHint.left }} aria-hidden="true">
+              <Icon name="draw" size={16} /> Sketch here
+            </span>
+          ) : null}
           <article className="article" style={{ fontSize: readerTextSize(p.settings) }}>
             <h1 className="article-title">
               {item.link ? (
@@ -721,4 +789,25 @@ function searchRanges(root: HTMLElement, terms: string[]): Range[] {
     }
   }
   return ranges
+}
+
+/** Blocks a margin sketch can be tied to; containers are looked into. */
+const SKETCH_BLOCK = /^(P|LI|BLOCKQUOTE|H[1-6]|PRE|FIGURE|DD|DT|TABLE)$/
+
+/** The paragraph of the article level with `y` (a viewport y), or the nearest one above it. */
+function paragraphAt(root: HTMLElement, y: number): HTMLElement | null {
+  let best: HTMLElement | null = null
+  const visit = (el: Element) => {
+    for (const child of el.children) {
+      if (!(child instanceof HTMLElement) || child.classList.contains('feeder-sketch')) continue
+      const r = child.getBoundingClientRect()
+      if (r.height === 0) continue
+      if (r.top > y) return
+      if (SKETCH_BLOCK.test(child.tagName)) {
+        if (child.textContent?.trim()) best = child
+      } else visit(child)
+    }
+  }
+  visit(root)
+  return best
 }
