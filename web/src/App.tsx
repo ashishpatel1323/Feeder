@@ -1,3 +1,4 @@
+import { OfflineBanner } from './components/OfflineBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { confirmDelete, confirmDeleteHighlight, itemCount } from './lib/confirmDelete'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -1533,6 +1534,7 @@ export default function App() {
 
   return (
     <div className={`app pane-${pane}${fullList && !anyPage && !searchView ? ` lay-full lay-${listLayout}` : ''}${currentTab === 'feeds' && !navCollapsed ? ' panel-on' : ''}${drawer ? ' drawer-open' : ''}${navCollapsed ? ' nav-collapsed' : ''}${managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null ? ' page-feeds' : ''}${queue.kind || (audiobook.bookId && audiobookPage !== audiobook.bookId && playerPage !== `p:${audiobook.bookId}`) ? ' has-queue' : ''}${watch && !watchOpen ? ' has-ytmini' : ''}${watch && watchOpen ? ' watching' : ''}`}>
+      <OfflineBanner />
       <div className="drawer-scrim" onClick={() => setDrawer(false)} />
       <Sidebar
         feeds={feedList}

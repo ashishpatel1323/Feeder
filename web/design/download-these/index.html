@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download these + Offline banner</title>
+<meta name="claude:search" content="A clickable prototype of a Feeder feature that downloads every article in the current feed list for offline reading. It shows the web app and the Android app side by side, stepping through the menu entry, a confirmation for big lists, a progress strip with Stop, and the finished state. Green Material 3 styling, like an app mock-up.">
+<style>
+/* VOICE: a shipped product spec, calm and exact
+   IDEA: the real Feeds screen, with the one new menu entry and its progress strip
+   PICTURE: web window and Android phone side by side, both driven by one step switch
+   COLOUR and TYPE: Feeder Fern green on paper white / Night ramp; system UI type, Roboto on Android
+   LAYOUT: step switch on top, two frames below, notes under each; stack under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f4,#0d110f);--surf:light-dark(#fff,#151a17);--surf2:light-dark(#eef2ef,#1d231f);--surf3:light-dark(#e3e9e5,#28302b);--ink:light-dark(#18201b,#e3ebe5);--mute:light-dark(#5b665f,#9aa69f);--line:light-dark(#d9e0db,#2c342f);--fern:light-dark(#1F7A4D,#5BD08F);--onfern:light-dark(#fff,#06210f);--tonal:light-dark(#d6efe0,#1f3b2b);--red:light-dark(#b3261e,#f2b8b5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:28px max(4vw,16px) 48px;max-width:1320px;margin:auto}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.steps button{font:inherit;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--surf);color:var(--ink);cursor:pointer}
+.steps button.on{background:var(--fern);color:var(--onfern);border-color:var(--fern)}
+.steps button:focus-visible{outline:3px solid var(--fern);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.cap{font-weight:600;margin:0 0 8px}
+.note{color:var(--mute);font-size:14px;margin:10px 2px 0}
+/* web window */
+.win{background:var(--surf);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px -18px #0005;position:relative}
+.wbar{height:30px;background:var(--surf2);display:flex;align-items:center;gap:6px;padding:0 12px}.wbar i{width:11px;height:11px;border-radius:50%;background:var(--surf3)}
+.wbody{display:grid;grid-template-columns:64px 170px minmax(0,1fr);min-height:520px}
+.rail{background:var(--fern);display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:14px}
+.rail span{width:34px;height:26px;border-radius:13px;background:#ffffff30}.rail span.on{background:#fff}
+.panel{border-right:1px solid var(--line);padding:12px 10px;font-size:13px}
+.panel div{padding:7px 10px;border-radius:18px;display:flex;justify-content:space-between}.panel .on{background:var(--tonal);font-weight:600}
+.panel small{color:var(--mute)}
+.list{position:relative}
+.hdr{display:flex;align-items:center;gap:6px;padding:12px 14px 6px}
+.hdr h2{font-size:20px;margin:0;flex:1}
+.ib{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.ib.act{background:var(--surf3);color:var(--ink)}
+.split{border:1px solid var(--line);border-radius:18px;padding:5px 12px;font-size:13px;white-space:nowrap}
+.filters{display:flex;gap:8px;padding:4px 14px 10px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:18px;overflow:hidden;font-size:13px}
+.seg span{padding:5px 12px}.seg .on{background:var(--tonal);font-weight:600}
+.chip{border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:13px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:12px;padding:10px 14px;border-top:1px solid var(--line)}
+.row b{font-weight:600;font-size:14px;line-height:1.3;display:block}
+.meta{font-size:12px;color:var(--mute);display:flex;gap:6px;align-items:center;margin-top:3px}
+.thumb{height:44px;border-radius:8px;background:linear-gradient(135deg,var(--surf3),var(--tonal))}
+.dl{color:var(--fern);display:inline-flex;align-items:center;gap:3px;font-weight:600}
+svg.i{width:18px;height:18px;fill:currentColor;flex:none}
+/* menu */
+.menu{position:absolute;background:var(--surf);border-radius:8px;box-shadow:0 8px 28px -6px #0006,0 0 0 1px var(--line);padding:6px 0;font-size:14px;z-index:5;min-width:250px}
+.menu div{display:flex;align-items:center;gap:12px;padding:9px 16px;white-space:nowrap}
+.menu .new{background:var(--tonal);font-weight:600}
+.menu .new em{font-style:normal;margin-left:auto;color:var(--mute);font-weight:400}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+.menu .red{color:var(--red)}
+.badge{font-size:11px;background:var(--fern);color:var(--onfern);border-radius:6px;padding:1px 6px;margin-left:6px}
+/* strip */
+.strip{margin:0 14px 10px;background:var(--tonal);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:13px;flex-wrap:wrap}
+.strip .t{flex:1;min-width:160px}.strip .t b{display:block;font-size:14px}
+.bar{height:4px;border-radius:2px;background:var(--surf);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--fern);border-radius:2px}
+.tb{font-weight:600;color:var(--fern);padding:6px 10px;border-radius:16px;white-space:nowrap}
+/* dialog */
+.scrim{position:absolute;inset:0;background:#0006;display:grid;place-items:center;z-index:6;padding:14px}
+.dlg{background:var(--surf);border-radius:24px;padding:22px 22px 14px;max-width:360px;box-shadow:0 12px 40px -10px #0008}
+.dlg h3{margin:0 0 10px;font-size:20px;font-weight:500}
+.dlg p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+.dlg label{display:flex;gap:10px;align-items:center;font-size:14px;margin:4px 0 12px}
+.box{width:18px;height:18px;border-radius:3px;background:var(--fern);display:grid;place-items:center;color:var(--onfern);font-size:12px}
+.acts{display:flex;justify-content:flex-end;gap:6px}
+.acts span{padding:9px 14px;border-radius:20px;font-weight:600;color:var(--fern)}.acts .f{background:var(--fern);color:var(--onfern)}
+/* phone */
+.phone{width:min(360px,100%);margin:auto;background:#111;border-radius:40px;padding:10px;box-shadow:0 14px 34px -16px #0007}
+.scr{background:var(--surf);border-radius:31px;overflow:hidden;height:680px;position:relative;font-family:Roboto,system-ui,sans-serif}
+.sb{height:28px;display:flex;justify-content:space-between;padding:6px 22px 0;font-size:12px;font-weight:600}
+.tab{display:flex;align-items:center;gap:4px;padding:6px 6px 4px 12px}
+.tab h2{flex:1;font-size:21px;font-weight:500;margin:0}
+.pchips{display:flex;gap:8px;padding:4px 12px 10px;overflow:hidden}
+.prow{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;padding:10px 12px}
+.prow .thumb{height:58px}
+.prow b{font-weight:500;font-size:14.5px;line-height:1.3}
+.fab{position:absolute;right:16px;bottom:84px;width:56px;height:56px;border-radius:16px;background:var(--tonal);display:grid;place-items:center;color:var(--ink)}
+.nav{position:absolute;bottom:0;left:0;right:0;height:72px;background:var(--surf2);display:flex;justify-content:space-around;align-items:center;font-size:11px;color:var(--mute)}
+.nav div{display:grid;justify-items:center;gap:3px}.nav span{width:52px;height:28px;border-radius:14px}.nav .on span{background:var(--tonal)}.nav .on{color:var(--ink);font-weight:600}
+.snack{position:absolute;left:12px;right:12px;bottom:84px;background:light-dark(#2f3631,#e3ebe5);color:light-dark(#eef3ef,#18201b);border-radius:6px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:center;z-index:4}
+.snack span{flex:1}.snack b{color:light-dark(#8fe0b2,#1F7A4D)}
+.off{background:light-dark(#2f3631,#28302b);color:light-dark(#eef3ef,#e3ebe5);display:flex;align-items:center;gap:10px;padding:8px 14px;font-size:13px;flex-wrap:wrap}.off .t{flex:1;min-width:150px}.off b{font-weight:600}.off .go{background:#fff;color:#1F7A4D;border-radius:16px;padding:5px 12px;font-weight:600;white-space:nowrap}.off svg{fill:currentColor}
+.menu .dis{color:var(--mute)}.menu .dis em{font-size:12px}
+.lib{padding:6px 14px}.lib h2{font-size:20px;margin:6px 0 10px}.lib .row{grid-template-columns:44px minmax(0,1fr)}
+.notes{margin-top:30px;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:18px 22px}
+.notes h2{font-size:18px;margin:0 0 8px}.notes ul{margin:0;padding-left:20px}.notes li{margin:4px 0;max-width:80ch}
+.sample{font-size:12px;color:var(--mute);margin-top:10px}
+@media(max-width:600px){.wbody{grid-template-columns:44px minmax(0,1fr)}.panel{display:none}.split{display:none}h1{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Download these for offline, and an Offline banner on every tab</h1>
+  <p class="lead">One new ⋮ entry that downloads exactly what the list shows: the selected feed or folder plus the Unread / All / Saved filter. It uses the existing offline downloader, so it saves the full text and images, and nothing about retention changes. Steps 5 and 6 show Offline mode: a banner across every tab saying how long you’ve been offline, with Go online right there. Step through it below.</p>
+  <div class="steps" role="tablist" aria-label="Step">
+    <button role="tab" data-s="0" class="on">1 · ⋮ menu</button>
+    <button role="tab" data-s="1">2 · Big list asks first</button>
+    <button role="tab" data-s="2">3 · Downloading</button>
+    <button role="tab" data-s="3">4 · Done</button>
+    <button role="tab" data-s="4">5 · Offline banner</button>
+    <button role="tab" data-s="5">6 · On every tab</button>
+  </div>
+  <div class="grid">
+    <div><p class="cap">Web and Mac app</p><div class="win" id="web"></div><p class="note" id="wn"></p></div>
+    <div><p class="cap">Android</p><div class="phone"><div class="scr" id="and"></div></div><p class="note" id="an"></p></div>
+  </div>
+  <div class="notes">
+    <h2>How it behaves (both apps)</h2>
+    <ul>
+      <li><b>Scope:</b> the articles in the current list, in list order (newest first): the feed or folder in the panel, the Unread / All articles / Saved switch, and the Today chip if it's on. The count in the menu is how many it will try. Ones already downloaded are skipped.</li>
+      <li><b>What gets saved:</b> the full text, plus images unless you untick “Include images” (on by default, like the existing job). YouTube rows only get their thumbnail, not the video.</li>
+      <li><b>Asks first above 100 articles</b>, showing the count and the images switch. 100 or fewer starts right away.</li>
+      <li><b>Runs in the background</b> with 4 articles at a time. The strip stays at the top of the Feeds list, and the existing Settings › Offline reading card shows the same progress. Stop keeps whatever already finished.</li>
+      <li><b>Retention is unchanged:</b> downloaded articles are never deleted to make room for newer ones, and their offline copies are dropped 7 days after you read them, unless the article is saved. Android's automatic full-text fetch after each refresh stays as it is.</li>
+      <li>Rows that finished show a small “Downloaded” mark (web already has one; Android rows get it new), and ⋮ › Show downloaded only lists them.</li>
+    </ul>
+    <h2 style="margin-top:16px">Offline mode banner (both apps)</h2><ul><li><b>Turn on</b> from ⋮ › Go offline (Feeds) or Settings › Offline, as today. The switch now also records <i>when</i> you went offline.</li><li><b>A slim dark banner sits at the very top of every tab</b> (Home, Feeds, Library, Search, Settings, the reader): “Offline since Tue 9:40 · 2 days 5 h”. The duration ticks every minute: under an hour shows minutes, then hours, then days + hours.</li><li><b>Go online</b> on the banner turns it off right there. Nothing else turns it off: it stays through restarts and lost connections until you change it.</li><li><b>While offline nothing is fetched or synced in the background</b>: no feed refresh, no sync, no full-text or image loading, no og:image lookups (this is already how Offline mode works on both apps; the banner makes it visible). Read marks, saves and highlights wait and go out on Go online, which then syncs and refreshes once.</li><li>The Feeds header’s old “Offline mode” chip is replaced by the banner. “Download these for offline” is greyed out while offline, with “Go online to download”.</li><li>Offline mode stays per device, as today (going offline on the phone doesn’t take the Mac offline).</li></ul>
+    <p class="sample">Article titles and counts are sample data.</p>
+  </div>
+</div>
+<script>
+{
+const P={dots:'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',dl:'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',ref:'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',search:'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',done:'M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41 6 19l1.41-1.41L1.83 12 .41 13.41z',off:'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',del:'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',sync:'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',x:'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',menu:'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z'};
+const ic=(n)=>`<svg class="i" viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
+const T=['A smear campaign shouldn’t be this easy to launch','The startups betting on small modular reactors','Inside the scramble for GPU capacity in 2027','Why app stores are rewriting their fee rules','A robotics lab quietly raised $90M','Five takeaways from this week’s funding rounds'];
+const ago=['2 h','3 h','5 h','6 h','8 h','9 h'];
+let s=0;
+const off=()=>s>=4;
+const banner=(ph)=>off()?`<div class="off">${ic('off')}<span class="t">${ph?'<b>Offline</b> since Tue 9:40 · 2 d 5 h':'<b>Offline mode</b> · since Tue 9:40 · 2 days 5 h · nothing syncs until you go online'}</span><span class="go">Go online</span></div>`:'';
+const LIB=['Saved','Highlights','Downloads','Playlists','Books','History'];
+const lib=()=>`<div class="lib"><h2>Library</h2>${LIB.map((t)=>`<div class="row" style="padding:10px 0"><div class="thumb" style="height:36px"></div><div><b>${t}</b><div class="meta">${t==='Downloads'?'42 articles downloaded':'On this device'}</div></div></div>`).join('')}</div>`;
+const done=(i)=>s===3||(s===2&&i<2);
+const wrows=()=>T.map((t,i)=>`<div class="row"><div><b>${t}</b><div class="meta">TechCrunch · ${ago[i]} · ${4+i} min${done(i)?` · <span class="dl">${ic('dl')}Downloaded</span>`:''}</div></div><div class="thumb"></div></div>`).join('');
+const prows=()=>T.slice(0,5).map((t,i)=>`<div class="prow"><div class="thumb"></div><div><b>${t}</b><div class="meta">TechCrunch · ${ago[i]}${done(i)?` · <span class="dl">${ic('dl')}Downloaded</span>`:''}</div></div></div>`).join('');
+const strip=(web)=>s===2?`<div class="strip">${ic('dl')}<div class="t"><b>Downloading for offline</b>12 of 42 · TechCrunch · Unread<div class="bar"><i style="width:29%"></i></div></div><span class="tb">Stop</span></div>`
+ :s===3&&web?`<div class="strip">${ic('dl')}<div class="t"><b>Saved 40 of 42 for offline</b>2 pages couldn’t load · 186 images</div><span class="tb">Show downloaded</span><span class="ib">${ic('x')}</span></div>`:'';
+const dlg=(n,where)=>`<div class="scrim"><div class="dlg"><h3>Download ${n} articles?</h3><p>Full text for every article in ${where}. They stay downloaded until 7 days after you read them; saved ones stay.</p><label><span class="box">✓</span>Include images (about 120 MB)</label><div class="acts"><span>Cancel</span><span class="f">Download</span></div></div></div>`;
+function web(){
+  const menu=s===4?`<div class="menu" style="right:14px;top:86px"><div>${ic('dl')}Show downloaded only</div><div class="dis">${ic('dl')}Download these for offline<em>Go online to download</em></div><hr><div>${ic('off')}Go online ✓</div><hr><div class="red">${ic('del')}Delete read articles</div></div>`:s===0?`<div class="menu" style="right:14px;top:50px"><div>${ic('dl')}Show downloaded only</div><div class="new">${ic('dl')}Download these for offline<em>42</em><span class="badge">new</span></div><hr><div>${ic('off')}Go offline</div><hr><div class="red">${ic('del')}Delete read articles</div></div>`:'';
+  const unread=s===1?'':'on',all=s===1?'on':'';
+  document.getElementById('web').innerHTML=`<div class="wbar"><i></i><i></i><i></i></div>${banner(false)}<div class="wbody"><div class="rail"><span></span><span class="${s===5?'':'on'}"></span><span class="${s===5?'on':''}"></span><span></span></div>${s===5?'<div class="panel" style="display:none"></div><div class="list" style="grid-column:2/4">'+lib()+'</div></div>':''}${s===5?'':`<div class="panel"><div>Latest <small>812</small></div><div>Tech <small>164</small></div><div class="on">TechCrunch <small>42</small></div><div>The Verge <small>51</small></div><div>Ars Technica <small>38</small></div><div>News <small>290</small></div></div><div class="list"><div class="hdr"><h2>TechCrunch</h2><span class="ib">${ic('ref')}</span><span class="split">${'✓✓'} Mark all as read ▾</span><span class="ib ${s===0?'act':''}">${ic('dots')}</span></div><div class="filters"><span class="seg"><span class="${unread}">${s===1?'':'<b>42</b> '}Unread</span><span class="${all}">All articles</span><span>Saved</span></span><span class="chip">Today</span><span class="chip">View ▾</span></div>${strip(true)}${wrows()}${menu}${s===1?dlg(186,'TechCrunch · All articles'):''}</div></div>`}`;
+  document.getElementById('wn').textContent=['⋮ gets one new entry under “Show downloaded only”, with the count of what the list shows.','On “All articles” the list has 186 rows, so it asks first. 100 or fewer starts straight away.','A strip under the filters shows progress with Stop. Rows get the Downloaded mark as they finish, and it keeps going if you switch feeds.','When it finishes the strip says what happened, offers Show downloaded, and can be closed.','Offline mode on: a dark banner sits across the top of the whole window, above the rail, with how long you’ve been offline and Go online. ⋮ shows Download these greyed out.','Same banner on every tab (here Library). It stays until you press Go online.'][s];
+}
+function and(){
+  const menu=s===4?`<div class="menu" style="right:8px;top:104px;min-width:236px"><div>${ic('done')}Mark all as read</div><div class="dis">${ic('dl')}Download these for offline</div><div>${ic('dl')}Show downloaded only</div><div>${ic('off')}Go online</div></div>`:s===0?`<div class="menu" style="right:8px;top:70px;min-width:236px"><div>${ic('done')}Mark all as read</div><div class="new">${ic('dl')}Download these for offline<em>42</em></div><div>${ic('dl')}Show downloaded only</div><div>${ic('off')}Go offline</div><div>${ic('sync')}Synchronize feeds</div></div>`:'';
+  const snack=s===3?`<div class="snack"><span>Saved 40 of 42 · 2 couldn’t load</span><b>Show</b></div>`:'';
+  if(s===5){document.getElementById('and').innerHTML=`<div class="sb"><span>9:41</span><span>▾ ▮</span></div>${banner(true)}${lib()}<div class="nav"><div><span></span>Feeds</div><div><span></span>Home</div><div class="on"><span></span>Library</div><div><span></span>More</div></div>`;document.getElementById('an').textContent=AN[s];return}
+  document.getElementById('and').innerHTML=`<div class="sb"><span>9:41</span><span>▾ ▮</span></div>${banner(true)}<div class="tab"><span class="ib">${ic('menu')}</span><h2>TechCrunch</h2><span class="ib">${ic('search')}</span><span class="ib ${s===0?'act':''}">${ic('dots')}</span></div><div class="pchips"><span class="seg"><span class="${s===1?'':'on'}">42 Unread</span><span class="${s===1?'on':''}">All</span><span>Saved</span></span><span class="chip">View</span></div>${strip(false)}${prows()}<div class="fab">${ic('done')}</div>${snack}<div class="nav"><div class="on"><span></span>Feeds</div><div><span></span>Home</div><div><span></span>Library</div><div><span></span>More</div></div>${menu}${s===1?dlg(186,'TechCrunch · All'):''}`;
+  document.getElementById('an').textContent=AN[s];
+}
+const AN=['Same entry in the top bar ⋮, second after Mark all as read.','The same dialog as an M3 alert, with the images switch.','Same strip under the chips. It runs in the app’s background scope, the same way today’s Download for offline does, so leaving the screen doesn’t stop it.','A snackbar says the result. Show opens Show downloaded only.','The banner sits under the status bar on every screen, above the top bar.','Library, Home, Search, Settings and the reader all show it.'];
+const btns=[...document.querySelectorAll('.steps button')];
+const go=(n)=>{s=n;btns.forEach((b,i)=>{b.classList.toggle('on',i===n);b.setAttribute('aria-selected',i===n)});web();and()};
+btns.forEach((b,i)=>b.addEventListener('click',()=>go(i)));
+document.addEventListener('keydown',(e)=>{if(e.key==='ArrowRight')go(Math.min(5,s+1));if(e.key==='ArrowLeft')go(Math.max(0,s-1))});
+go(0);
+}
+</script>
+</body>
+</html>
