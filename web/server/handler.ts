@@ -9,7 +9,7 @@
  *    the Android app uses). Everything sent through here is already encrypted in the browser.
  */
 
-import { handleSync2, syncStoreKind, type Sync2Env } from './sync2'
+import { handlePair, handleSync2, syncStoreKind, type Sync2Env } from './sync2'
 import { handleYouTube } from './youtube'
 
 export interface Env extends Sync2Env {
@@ -267,6 +267,13 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   if (path === 'v2/sync') {
     try {
       return await handleSync2(request, env)
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  if (path === 'v2/pair') {
+    try {
+      return await handlePair(request, env)
     } catch (e) {
       return json(502, { error: e instanceof Error ? e.message : String(e) })
     }
