@@ -6,7 +6,10 @@ crypto/AesCbcWithIntegrity.kt:
   cipher string: base64(iv 16 bytes) ":" base64(mac) ":" base64(ciphertext)
   AES-128-CBC with PKCS#7 padding, HMAC-SHA256 over (iv || ciphertext)
 
-Uses the libcrypto (OpenSSL) that KOReader already ships for HTTPS, through LuaJIT's FFI.
+Uses the libcrypto (OpenSSL/LibreSSL) that KOReader ships, through LuaJIT's FFI, when it exposes
+everything needed (Kindle, Kobo, Linux builds). Android's KOReader links one libkoreader-monolibtic.so
+exporting only what KOReader uses, so there it falls back to plain Lua: feeder_aes.lua, KOReader's
+ffi/sha2.lua and /dev/urandom.
 ]]
 
 local ffi = require("ffi")
@@ -37,14 +40,27 @@ for _, d in ipairs(decls) do
     pcall(ffi.cdef, d) -- KOReader or another plugin may have declared some already
 end
 
-local lib
+local NEEDED = { "EVP_CIPHER_CTX_new", "EVP_CIPHER_CTX_free", "EVP_aes_128_cbc", "EVP_EncryptInit_ex", "EVP_EncryptUpdate",
+    "EVP_EncryptFinal_ex", "EVP_DecryptInit_ex", "EVP_DecryptUpdate", "EVP_DecryptFinal_ex", "EVP_sha256", "HMAC", "SHA256", "RAND_bytes" }
+
+local function complete(l)
+    for _, name in ipairs(NEEDED) do
+        if not pcall(function() return l[name] end) then return false end
+    end
+    return true
+end
+
+local lib -- the libcrypto handle, or false when using the Lua fallback
 local function load()
-    if lib then return lib end
+    if lib ~= nil then return lib or nil end
+    lib = false
+    if os.getenv("FEEDER_CRYPTO_FALLBACK") == "1" then return nil end
     local tries = {}
     if os.getenv("FEEDER_LIBCRYPTO") then table.insert(tries, function() return ffi.load(os.getenv("FEEDER_LIBCRYPTO")) end) end
     if ffi.loadlib then
-        table.insert(tries, function() return ffi.loadlib("crypto", "3") end)
-        table.insert(tries, function() return ffi.loadlib("crypto", "1.1") end)
+        for _, v in ipairs({ "57", "3", "1.1" }) do
+            table.insert(tries, function() return ffi.loadlib("crypto", v) end)
+        end
     end
     -- KOReader builds LibreSSL (libcrypto.so.57 or so) or OpenSSL; find whichever is in libs/
     local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
@@ -58,22 +74,27 @@ local function load()
     for _, name in ipairs({ "libs/libcrypto.so.3", "libs/libcrypto.so.1.1", "libs/libcrypto.so", "libcrypto.so.3", "libcrypto.so.1.1", "crypto" }) do
         table.insert(tries, function() return ffi.load(name) end)
     end
-    local last
     for _, t in ipairs(tries) do
         local ok, l = pcall(t)
-        if ok and l then
-            local ok2 = pcall(function() return l.EVP_sha256 end)
-            if ok2 then
-                lib = l
-                return lib
-            end
-        else
-            last = l
+        if ok and l and complete(l) then
+            lib = l
+            return lib
         end
     end
-    error("Feeder: could not load libcrypto (" .. tostring(last) .. ")")
+    return nil
 end
 M.load = load
+
+--- "libcrypto" or "lua" (the fallback)
+function M.backend()
+    return load() and "libcrypto" or "lua"
+end
+
+local sha2
+local function luaSha2()
+    sha2 = sha2 or require("ffi/sha2") -- ships with KOReader
+    return sha2
+end
 
 -- Base64 (standard alphabet with padding, like Android Base64.NO_WRAP) ----------------------
 
@@ -125,6 +146,10 @@ end
 
 function M.hmac(key, data)
     local l = load()
+    if not l then
+        local h = luaSha2()
+        return h.hex2bin(h.hmac(h.sha256, key, data))
+    end
     local out = ffi.new("unsigned char[32]")
     local len = ffi.new("unsigned int[1]")
     l.HMAC(l.EVP_sha256(), key, #key, data, #data, out, len)
@@ -133,6 +158,10 @@ end
 
 function M.sha256(data)
     local l = load()
+    if not l then
+        local h = luaSha2()
+        return h.hex2bin(h.sha256(data))
+    end
     local out = ffi.new("unsigned char[32]")
     l.SHA256(data, #data, out)
     return ffi.string(out, 32)
@@ -140,6 +169,13 @@ end
 
 function M.random(n)
     local l = load()
+    if not l then
+        local f = assert(io.open("/dev/urandom", "rb"), "no /dev/urandom")
+        local bytes = f:read(n)
+        f:close()
+        assert(bytes and #bytes == n, "short read from /dev/urandom")
+        return bytes
+    end
     local buf = ffi.new("unsigned char[?]", n)
     if l.RAND_bytes(buf, n) ~= 1 then error("RAND_bytes failed") end
     return ffi.string(buf, n)
@@ -147,6 +183,7 @@ end
 
 local function cbc(encrypt, key, iv, input)
     local l = load()
+    if not l then return require("feeder_aes").cbc(encrypt, key, iv, input) end
     local ctx = l.EVP_CIPHER_CTX_new()
     if ctx == nil then error("EVP_CIPHER_CTX_new failed") end
     local out = ffi.new("unsigned char[?]", #input + 32)
@@ -166,6 +203,8 @@ local function cbc(encrypt, key, iv, input)
     if not ok then error(encrypt and "encrypt failed" or "decrypt failed") end
     return ffi.string(out, len1[0] + len2[0])
 end
+
+M._cbc = cbc -- for tests
 
 -- Feeder's format ------------------------------------------------------------------------
 

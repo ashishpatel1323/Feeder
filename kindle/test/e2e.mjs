@@ -167,7 +167,7 @@ async function runKOReader() {
 const dockerExit = await new Promise((resolve) => spawn(
   'docker',
   [
-    'run', '--rm', '-e', 'SDL_VIDEO_DRIVER=dummy', '-e', 'HOME=/home/ko', '-e', 'KO_MULTIUSER=1', '-e', `FEEDER_TEST_DROPBOX=${host}`,
+    'run', '--rm', '-e', 'SDL_VIDEO_DRIVER=dummy', '-e', 'HOME=/home/ko', '-e', 'KO_MULTIUSER=1', '-e', `FEEDER_TEST_DROPBOX=${host}`, '-e', `FEEDER_CRYPTO_FALLBACK=${process.env.FEEDER_CRYPTO_FALLBACK ?? ''}`,
     '-v', `${koDir}:/ko`, '-v', `${join(work, 'e2e')}:/e2e`, '-v', `${join(work, 'home')}:/home/ko`,
     '-v', `${join(kindleDir, 'feeder.koplugin')}:/ko/plugins/feeder.koplugin:ro`,
     '-v', `${join(kindleDir, 'test/e2e/feedertest.koplugin')}:/ko/plugins/feedertest.koplugin:ro`,

@@ -19,6 +19,10 @@ Dropbox download itself.
 
 ## Install
 
+Works on any KOReader: Kindle, Kobo, PocketBook, Android (phones, tablets, e-ink readers), Linux.
+Without a Kindle at hand, KOReader for Android (F-Droid or KOReader's GitHub releases) is the
+quickest way to try it: copy the folder to `koreader/plugins/` on the device's storage.
+
 1. Jailbreak the Kindle and install KOReader: follow <https://kindlemodding.org>.
 2. Download `feeder.koplugin.zip` from Feeder's GitHub releases and unzip it.
 3. Connect the Kindle by USB and copy the `feeder.koplugin` folder into `koreader/plugins/`.
@@ -61,6 +65,7 @@ menu).
 | `main.lua` | KOReader side: menu, book list, events, position jumps, highlight placement |
 | `feeder_sync.lua` | Feeder sync v2 client (`/api/v2/sync`), add-a-Kindle codes (`/api/v2/pair`) |
 | `feeder_crypto.lua` | AES-128-CBC + HMAC-SHA256, the same format as `web/src/lib/crypto.ts`, via KOReader's libcrypto |
+| `feeder_aes.lua` | Plain-Lua AES-128 for KOReader on Android, whose single native library doesn't expose AES-CBC (SHA-256 then comes from KOReader's `ffi/sha2.lua`) |
 | `feeder_cfi.lua` | EPUB CFI (Feeder's foliate-js readers) ↔ KOReader xpointer, from the EPUB itself |
 | `feeder_highlights.lua` | Two-way highlight reconciliation (pure logic) |
 | `feeder_dropbox.lua` | Dropbox list + download with the refresh token Feeder already syncs (kind `dropbox`) |
@@ -75,6 +80,7 @@ From `kindle/`:
 
 ```sh
 sh test/run_lua.sh test/test_crypto.lua         # byte-for-byte against the web's WebCrypto
+FEEDER_CRYPTO_FALLBACK=1 sh test/run_lua.sh test/test_crypto.lua  # same, with the Android fallback
 sh test/run_lua.sh test/test_cfi_roundtrip.lua  # 618 CFIs from foliate-js, both directions
 sh test/run_lua.sh test/test_highlights.lua     # reconcile rules
 ```
@@ -88,6 +94,7 @@ docker run --rm -e SDL_VIDEODRIVER=dummy -e HOME=/tmp -v <koreader>/lib/koreader
 # Whole plugin end to end: Feeder's sync server code + a stand-in Dropbox on this machine, a "web"
 # device, KOReader joining with a code, downloading, syncing positions and highlights both ways
 node --experimental-transform-types test/e2e.mjs <koreader>/lib/koreader
+FEEDER_CRYPTO_FALLBACK=1 node --experimental-transform-types test/e2e.mjs <koreader>/lib/koreader  # Android crypto path
 ```
 
 `test/make_epub.py` and `test/foliate_cfis.mjs` rebuild the fixtures.

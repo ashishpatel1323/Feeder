@@ -87,6 +87,7 @@ function Test:startInFileManager()
     end
     feeder.settings.data.server = cfg.server
     feeder._sync = nil
+    log("crypto backend", require("feeder_crypto").backend())
     log("joining with", cfg.code)
     feeder:joinWithCode(cfg.code)
     local sync = feeder:sync()

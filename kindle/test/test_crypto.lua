@@ -40,5 +40,20 @@ local tmp = os.tmpname(); local f = io.open(tmp, "wb"); f:write(string.rep("a", 
 local expect = sh(NODE .. [[ -e "const c=require('crypto');const b=Buffer.alloc(5*1024*1024,'a');const B=4*1024*1024;const p=[];for(let i=0;i<b.length;i+=B)p.push(c.createHash('sha256').update(b.subarray(i,i+B)).digest());console.log(c.createHash('sha256').update(Buffer.concat(p)).digest('hex'))"]])
 check("dropbox content hash", crypto.dropboxContentHash(tmp) == expect)
 os.remove(tmp)
+-- The plain-Lua AES (Android fallback) matches OpenSSL exactly
+print("backend:", crypto.backend())
+if crypto.backend() == "libcrypto" then
+    local aes = require("feeder_aes")
+    local same = true
+    for n = 0, 70 do
+        local key, iv, data = crypto.random(16), crypto.random(16), crypto.random(n)
+        local e = crypto._cbc(true, key, iv, data)
+        if aes.cbc(true, key, iv, data) ~= e or aes.cbc(false, key, iv, e) ~= data or crypto._cbc(false, key, iv, aes.cbc(true, key, iv, data)) ~= data then
+            same = false
+        end
+    end
+    check("Lua AES-128-CBC matches OpenSSL (lengths 0-70)", same)
+    check("Lua AES rejects bad padding", not pcall(aes.cbc, false, string.rep("k", 16), string.rep("i", 16), string.rep("x", 16)))
+end
 check("uuid", crypto.uuid():match("^%x+%-%x+%-4%x+%-[89ab]%x+%-%x+$") ~= nil)
 os.exit(fails == 0 and 0 or 1)
