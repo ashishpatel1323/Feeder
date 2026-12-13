@@ -64,6 +64,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,6 +83,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
@@ -95,6 +98,7 @@ import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.crypto.AesCbcWithIntegrity
 import com.nononsenseapps.feeder.db.room.ID_UNSET
 import com.nononsenseapps.feeder.db.room.SyncDevice
+import com.nononsenseapps.feeder.sync2.PairCode
 import com.nononsenseapps.feeder.sync2.ThisDevice
 import com.nononsenseapps.feeder.ui.compose.components.safeSemantics
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
@@ -114,6 +118,10 @@ import com.nononsenseapps.feeder.util.KOFI_URL
 import com.nononsenseapps.feeder.util.openKoFiIntent
 import net.glxn.qrgen.android.QRCode
 import net.glxn.qrgen.core.scheme.Url
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import java.net.URL
@@ -463,6 +471,7 @@ fun SyncScreen(
             onDeleteDevice = onDeleteDevice,
             onLeaveSyncChain = onLeaveSyncChain,
             onForceSync = onForceSync,
+            addDeviceLink = viewState.addNewDeviceUrl.toString(),
         )
     }
 
@@ -565,6 +574,7 @@ fun DualSyncScreen(
                         onDeleteDevice = onDeleteDevice,
                         showAddDeviceButton = false,
                         onForceSync = onForceSync,
+                        addDeviceLink = addDeviceUrl.item.toString(),
                         modifier =
                             Modifier
                                 .weight(1f, fill = true),
@@ -848,6 +858,7 @@ fun SyncDeviceListScreen(
     onLeaveSyncChain: () -> Unit,
     modifier: Modifier = Modifier,
     onForceSync: () -> Unit = {},
+    addDeviceLink: String = "",
 ) {
     BackHandler(onBack = onNavigateUp)
     val scrollState = rememberScrollState()
@@ -866,6 +877,7 @@ fun SyncDeviceListScreen(
             onDeleteDevice = onDeleteDevice,
             showAddDeviceButton = true,
             onForceSync = onForceSync,
+            addDeviceLink = addDeviceLink,
             modifier = innerModifier.verticalScroll(scrollState),
         )
     }
@@ -880,7 +892,9 @@ fun SyncDeviceListContent(
     showAddDeviceButton: Boolean,
     modifier: Modifier = Modifier,
     onForceSync: () -> Unit = {},
+    addDeviceLink: String = "",
 ) {
+    var showKindle by remember { mutableStateOf(false) }
     var itemToDelete by remember {
         mutableStateOf(SyncDevice(deviceId = ID_UNSET, deviceName = ""))
     }
@@ -949,6 +963,19 @@ fun SyncDeviceListContent(
                 )
             }
         }
+        // Fork: a short code for the Feeder plugin for KOReader (kindle/ in the repo)
+        if (addDeviceLink.substringAfter("sync_code=", "").take(64).length == 64) {
+            OutlinedButton(
+                onClick = { showKindle = true },
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.add_a_kindle),
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
         // Fork: force sync, always visible on this screen
         OutlinedButton(
             onClick = onForceSync,
@@ -972,6 +999,10 @@ fun SyncDeviceListContent(
         Spacer(modifier = Modifier.size(8.dp))
     }
 
+    if (showKindle) {
+        AddKindleDialog(addDeviceLink = addDeviceLink, onDismiss = { showKindle = false })
+    }
+
     if (itemToDelete.deviceId != ID_UNSET) {
         DeleteDeviceDialog(
             deviceName = itemToDelete.deviceName,
@@ -981,6 +1012,79 @@ fun SyncDeviceListContent(
             itemToDelete = SyncDevice(deviceId = ID_UNSET, deviceName = "")
         }
     }
+}
+
+/** "Add a Kindle": a 10-minute code the Feeder plugin for KOReader types to join this sync (sync2/PairCode.kt). */
+@Composable
+fun AddKindleDialog(
+    addDeviceLink: String,
+    onDismiss: () -> Unit,
+) {
+    val okHttpClient: OkHttpClient by LocalDI.current.instance()
+    var code by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var expiresAt by remember { mutableLongStateOf(0L) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(attempt) {
+        code = null
+        error = null
+        try {
+            code = withContext(Dispatchers.IO) { PairCode.make(okHttpClient, addDeviceLink) }
+            expiresAt = System.currentTimeMillis() + PairCode.TTL_MS
+        } catch (e: Exception) {
+            error = e.message ?: e.toString()
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val left = ((expiresAt - now) / 1000).coerceAtLeast(0)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.add_a_kindle)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.add_a_kindle_how),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(modifier = Modifier.size(16.dp))
+                val c = code
+                when {
+                    error != null -> Text(stringResource(R.string.add_a_kindle_failed, error ?: ""), color = MaterialTheme.colorScheme.error)
+                    c == null -> Text(stringResource(R.string.add_a_kindle_making))
+                    left == 0L -> Text(stringResource(R.string.add_a_kindle_expired))
+                    else -> {
+                        Text(
+                            text = PairCode.format(c),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.add_a_kindle_left, left / 60, left % 60),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton =
+            if (error != null || (code != null && left == 0L)) {
+                { TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.add_a_kindle_new_code)) } }
+            } else {
+                null
+            },
+    )
 }
 
 /** This device's name on progress other devices see ("42% played on Pixel 8"). Saved on Done or leaving the field. */

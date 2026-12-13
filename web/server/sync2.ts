@@ -36,6 +36,13 @@ export interface SyncStore {
    * of every pushed record (so a device whose write lost learns the winner).
    */
   exchange(account: string, push: SyncRecord[], since: number, limit: number): Promise<{ changes: StoredRecord[]; more: boolean }>
+  /**
+   * Short-code joining (handlePair): keeps one encrypted add-device link until `expiresAt`.
+   * Returns false when `max` unexpired links are already waiting.
+   */
+  putPair(id: string, data: string, now: number, expiresAt: number, max: number): Promise<boolean>
+  /** Hands the link out once: deletes it and returns it, or null when unknown or expired. */
+  takePair(id: string, now: number): Promise<string | null>
 }
 
 export const MAX_PUSH = 500
@@ -54,6 +61,7 @@ export function newer(a: SyncRecord, b: SyncRecord): boolean {
 
 export class MemoryStore implements SyncStore {
   private accounts = new Map<string, string>()
+  private pairs = new Map<string, { data: string; expiresAt: number }>()
   private records = new Map<string, Map<string, StoredRecord>>()
   private seq = 0
 
@@ -86,6 +94,19 @@ export class MemoryStore implements SyncStore {
       }
     }
     return { changes: page, more: all.length > limit }
+  }
+
+  async putPair(id: string, data: string, now: number, expiresAt: number, max: number) {
+    for (const [k, v] of this.pairs) if (v.expiresAt <= now) this.pairs.delete(k)
+    if (this.pairs.size >= max && !this.pairs.has(id)) return false
+    this.pairs.set(id, { data, expiresAt })
+    return true
+  }
+
+  async takePair(id: string, now: number) {
+    const p = this.pairs.get(id)
+    this.pairs.delete(id)
+    return p && p.expiresAt > now ? p.data : null
   }
 }
 
@@ -120,6 +141,11 @@ export class PostgresStore implements SyncStore {
           PRIMARY KEY (account, id)
         )`,
         this.sql`CREATE INDEX IF NOT EXISTS feeder_sync_records_seq ON feeder_sync_records (account, seq)`,
+        this.sql`CREATE TABLE IF NOT EXISTS feeder_sync_pairs (
+          id text PRIMARY KEY,
+          data text NOT NULL,
+          expires_at bigint NOT NULL
+        )`,
       ])
       .catch((e) => {
         this.ready = null
@@ -176,6 +202,26 @@ export class PostgresStore implements SyncStore {
     const fresh = results[2].map(toRecord)
     const more = fresh.length > limit
     return { changes: [...fresh.slice(0, limit), ...results[3].map(toRecord)], more }
+  }
+
+  async putPair(id: string, data: string, now: number, expiresAt: number, max: number) {
+    await this.init()
+    const results = await this.sql.transaction([
+      this.sql`DELETE FROM feeder_sync_pairs WHERE expires_at <= ${now}`,
+      this.sql`
+        INSERT INTO feeder_sync_pairs (id, data, expires_at)
+        SELECT ${id}, ${data}, ${expiresAt}
+        WHERE (SELECT count(*) FROM feeder_sync_pairs) < ${max}
+        ON CONFLICT (id) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at
+        RETURNING id`,
+    ])
+    return results[1].length > 0
+  }
+
+  async takePair(id: string, now: number) {
+    await this.init()
+    const rows = await this.sql`DELETE FROM feeder_sync_pairs WHERE id = ${id} RETURNING data, expires_at`
+    return rows.length && Number(rows[0].expires_at) > now ? String(rows[0].data) : null
   }
 }
 
@@ -281,4 +327,44 @@ export async function handleSync2(request: Request, env: Sync2Env, injected?: Sy
     more,
     changes: changes.map((r) => ({ id: r.id, ts: r.ts, data: r.data })),
   })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Joining with a short code (Settings → Sync → Add a Kindle)
+//
+// A device that already syncs makes a short random code, encrypts its add-device link with keys
+// made from that code (the server never sees the code or the link), and leaves it here for 10
+// minutes ({ op: "put", account, auth, id, data }). Only an existing sync account can do that.
+// The new device (the KOReader plugin on a Kindle) types the code, derives the same id and keys,
+// and takes the link once ({ op: "take", id }); it is deleted then.
+
+export const PAIR_TTL_MS = 10 * 60_000
+const MAX_PAIRS = 20
+const PAIR_ID_RE = /^[A-Za-z0-9_-]{20,64}$/
+
+export async function handlePair(request: Request, env: Sync2Env, injected?: SyncStore, now = Date.now()): Promise<Response> {
+  if (request.method !== 'POST') return json(405, { error: 'Use POST' })
+  const store = injected ?? (await storeFor(env))
+  if (!store) return json(503, { error: 'Sync database is not set up (DATABASE_URL is missing)' })
+  let body: { op?: unknown; id?: unknown; data?: unknown; account?: unknown; auth?: unknown }
+  try {
+    body = await request.json()
+  } catch {
+    return json(400, { error: 'Body must be JSON' })
+  }
+  if (typeof body.id !== 'string' || !PAIR_ID_RE.test(body.id)) return json(400, { error: 'Bad id' })
+  if (body.op === 'take') {
+    const data = await store.takePair(body.id, now)
+    return data === null ? json(404, { error: 'No such code, or it ran out' }) : json(200, { data })
+  }
+  if (body.op !== 'put') return json(400, { error: 'op must be put or take' })
+  const { account, auth, data } = body
+  if (typeof account !== 'string' || !ACCOUNT_RE.test(account)) return json(400, { error: 'Bad account' })
+  if (typeof auth !== 'string' || auth.length < 20 || auth.length > 128) return json(400, { error: 'Bad auth' })
+  if (typeof data !== 'string' || data.length > 4096) return json(400, { error: 'Bad data' })
+  const stored = await store.getAuthHash(account)
+  if (stored === null || !safeEqual(stored, await sha256(auth))) return json(403, { error: 'Unknown sync account' })
+  const expiresAt = now + PAIR_TTL_MS
+  if (!(await store.putPair(body.id, data, now, expiresAt, MAX_PAIRS))) return json(429, { error: 'Too many codes waiting; try again in a few minutes' })
+  return json(200, { expiresAt })
 }

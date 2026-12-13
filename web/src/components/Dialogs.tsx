@@ -4,6 +4,7 @@ import { db, type Feed } from '../lib/db'
 import { addFeed, deleteFeed, exportOpml, importOpml, refreshFeeds } from '../lib/refresh'
 import { autoDeviceName, deviceName, setDeviceName } from '../lib/device'
 import { SyncQr } from './SyncQr'
+import { KindlePair } from './KindlePair'
 import { addDeviceLink, createSync, forceSync, getSyncState, joinSync, leaveSync, syncNow } from '../lib/sync2'
 import { parseJoinLink } from '../lib/crypto'
 import { getAccessToken, health, setAccessToken } from '../lib/api'
@@ -234,6 +235,7 @@ export function SyncSection({ toast }: { toast: (m: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showLink, setShowLink] = useState(false)
+  const [showKindle, setShowKindle] = useState(false)
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
@@ -315,6 +317,9 @@ export function SyncSection({ toast }: { toast: (m: string) => void }) {
           Force sync
         </button>
         <button onClick={() => setShowLink(!showLink)}>{showLink ? 'Hide add-device link' : 'Add another device'}</button>
+        <button onClick={() => setShowKindle(!showKindle)} title="A short code for the Feeder plugin for KOReader">
+          {showKindle ? 'Hide Kindle code' : 'Add a Kindle'}
+        </button>
         <button
           className="danger"
           onClick={() => confirm('Turn sync off in this browser? Your feeds stay here.') && run(async () => (await leaveSync(), toast('Sync is off')))}
@@ -331,6 +336,7 @@ export function SyncSection({ toast }: { toast: (m: string) => void }) {
           <button onClick={() => navigator.clipboard.writeText(addDeviceLink(state)).then(() => toast('Link copied'))}>Copy</button>
         </div>
       ) : null}
+      {showKindle ? <KindlePair state={state} onClose={() => setShowKindle(false)} /> : null}
     </section>
   )
 }

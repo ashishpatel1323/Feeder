@@ -277,6 +277,13 @@
   <string name="failed_to_import_saved_articles">"Failed to import saved articles"</string>
   <string name="device_sync">Device sync</string>
   <string name="add_new_device">Add new device</string>
+  <string name="add_a_kindle">Add a Kindle</string>
+  <string name="add_a_kindle_how">On the Kindle, in KOReader, open the menu, then Tools → Feeder → Join Feeder sync, and type this code. It works once, for 10 minutes. Get the Feeder plugin (feeder.koplugin) from Feeder\'s GitHub releases and copy it to koreader/plugins first.</string>
+  <string name="add_a_kindle_making">Making a code…</string>
+  <string name="add_a_kindle_expired">This code ran out.</string>
+  <string name="add_a_kindle_failed">Couldn\'t make a code: %1$s</string>
+  <string name="add_a_kindle_left">%1$d:%2$02d left</string>
+  <string name="add_a_kindle_new_code">New code</string>
   <string name="device_sync_financed_by_community">This service is paid for by the community. Please consider donating if you find it useful.</string>
   <string name="this_device">%1$s (this device)</string>
   <string name="disconnect_device_from_sync">Disconnect device from sync chain</string>
