@@ -10907,6 +10907,22 @@ mark.sr-mark {
   overflow-y: auto;
   padding: var(--sp-1) 0 var(--sp-2);
 }
+/* An ebook page's summary, in the reader's side panel */
+.book-panel > .vsum {
+  flex: 0 1 auto;
+  max-height: none;
+  margin: var(--sp-3);
+}
+.book-panel > .book-sum-empty {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+}
+.book-sum-empty p {
+  margin: 0;
+}
 /* An article's Claude summary, above its text */
 .article-claude-summary {
   margin: var(--sp-3) 0;

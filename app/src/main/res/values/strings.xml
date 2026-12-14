@@ -401,6 +401,8 @@
   <string name="skip_duplicate_articles">Skip duplicate articles</string>
   <string name="skip_duplicate_articles_desc">Articles with links or titles identical to existing articles are ignored</string>
   <string name="summarize">Summarize</string>
+  <string name="ebook_summarise_page">Summarise this page</string>
+  <string name="ebook_this_page">This page</string>
   <string name="summarize_with_api">Summarize with your API</string>
   <string name="summarize_on_open">Summarize on open</string>
   <string name="fetch_og_images">Enhance thumbnails from article metadata</string>

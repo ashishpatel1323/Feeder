@@ -53,6 +53,22 @@ export const MAX_ARTICLE_CHARS = 60_000
 export const articleKey = (itemId: string) => `a:${itemId}`
 export const isArticleKey = (key: string) => key.startsWith('a:')
 
+/** Ebook pages: what this page says, for someone partway through the book. Keyed "p:<book id>:<page CFI>". */
+export const PAGE_PROMPT = [
+  'You are a patient tutor helping someone read a book. They are on the page below and want to understand it.',
+  'Start with a sentence on what happens or what is argued on this page.',
+  'Then explain the parts that need it: who the people are, what places, events, terms or references mean, and how it connects to what the book has been saying, as far as this page shows.',
+  'Use plain words. Never reveal anything from later in the book.',
+  'Write Markdown: short paragraphs, bullets where they help. Keep it short: about 80 to 200 words.',
+].join(' ')
+export const MAX_PAGE_CHARS = 20_000
+export const pageKey = (bookId: string, cfi: string) => `p:${bookId}:${cfi}`
+export const isPageKey = (key: string) => key.startsWith('p:')
+export function pageInput(title: string, text: string): string {
+  const t = text.replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PAGE_CHARS)
+  return `<book>${title.trim() || 'Book'}</book>\n\n<page>\n${t}\n</page>`
+}
+
 export type SummaryState = 'asked' | 'working' | 'done' | 'failed'
 export type SummaryClaude = 'local' | 'cloud'
 
@@ -75,6 +91,8 @@ export interface SummaryValue {
   at?: number
   /** An article's link, so the Mac can read it (articles only) */
   u?: string
+  /** An ebook page's own text, kept only until the Mac has summarised it (pages only) */
+  src?: string
 }
 
 export interface StoredSummary {
@@ -101,6 +119,7 @@ export function summaryFromValue(v: unknown): SummaryValue | null {
   if (typeof r.err === 'string') out.err = r.err
   if (typeof r.at === 'number') out.at = r.at
   if (typeof r.u === 'string') out.u = r.u
+  if (typeof r.src === 'string') out.src = r.src
   return out
 }
 
@@ -283,6 +302,29 @@ export async function summariseVideo(videoId: string, title: string, cues: reado
   }
 }
 
+/** Summarise an ebook page (its text as shown) with the chosen Claude. The Mac gets the text with the ask. */
+export async function summarisePage(bookId: string, cfi: string, title: string, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
+  const key = pageKey(bookId, cfi)
+  const by = deviceName()
+  const base: SummaryValue = { s: 'working', asked: now, t: title, c: claude, ...(by ? { by } : {}) }
+  if (!text.trim()) {
+    await putSummary(key, { ...base, s: 'failed', err: 'This page has no text to summarise', at: Date.now() })
+    return
+  }
+  if (claude === 'local' && !(await claudeCodeHere())) {
+    await putSummary(key, { ...base, s: 'asked', src: text.slice(0, MAX_PAGE_CHARS) })
+    return
+  }
+  await putSummary(key, { ...base, at: now }, now, claude === 'cloud')
+  try {
+    const input = pageInput(title, text)
+    const answer = claude === 'cloud' ? await askClaudeCloud(PAGE_PROMPT, input) : await askClaudeCode(`${PAGE_PROMPT}\n\n${input}`)
+    await putSummary(key, { ...base, s: 'done', via: claude === 'cloud' ? 'cloud' : 'mac', text: answer.trim(), at: Date.now() })
+  } catch (e) {
+    await putSummary(key, { ...base, s: 'failed', err: e instanceof Error ? e.message : String(e), at: Date.now() })
+  }
+}
+
 /** Summarise an article (its full text, else the feed's text) with the chosen Claude. */
 export async function summariseArticle(itemId: string, title: string, link: string | null, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
   const key = articleKey(itemId)
@@ -326,7 +368,10 @@ export async function makeAskedSummaries(
     const stillAsked = async () => (await loadSummaries())[id]?.v.asked === asked.asked
     try {
       let text: string
-      if (isArticleKey(id)) {
+      if (isPageKey(id)) {
+        if (!asked.src?.trim()) throw new Error('This page has no text to summarise')
+        text = await askClaudeCode(`${PAGE_PROMPT}\n\n${pageInput(asked.t, asked.src)}`)
+      } else if (isArticleKey(id)) {
         const body = await loadArticle(id.slice(2), asked.t, asked.u ?? null)
         if (!body.trim()) throw new Error('Couldn’t read this article')
         text = await askClaudeCode(`${ARTICLE_PROMPT}\n\n${articleInput(asked.t, body)}`)
@@ -336,7 +381,9 @@ export async function makeAskedSummaries(
         text = await askClaudeCode(localPrompt(asked.t, transcript))
       }
       if (!(await stillAsked())) continue
-      await putSummary(id, { ...base, s: 'done', via: 'mac', text: text.trim(), at: Date.now() })
+      const done: SummaryValue = { ...base, s: 'done', via: 'mac', text: text.trim(), at: Date.now() }
+      delete done.src // the page's text isn't needed once it's summarised
+      await putSummary(id, done)
       made++
     } catch (e) {
       if (!(await stillAsked())) continue

@@ -33,6 +33,8 @@ data class VideoSummary(
     val at: Long? = null,
     /** An article's link, so the Mac can read it (articles only) */
     val u: String? = null,
+    /** An ebook page's own text, kept only until the Mac has summarised it (pages only) */
+    val src: String? = null,
 ) {
     fun toValue(): Map<String, Any?> =
         buildMap {
@@ -46,6 +48,7 @@ data class VideoSummary(
             err?.let { put("err", it) }
             at?.let { put("at", it) }
             u?.let { put("u", it) }
+            src?.let { put("src", it) }
         }
 
     /** Waiting for the Mac app, and not left hanging for days. */
@@ -75,6 +78,7 @@ data class VideoSummary(
                 err = m["err"] as? String,
                 at = (m["at"] as? Number)?.toLong(),
                 u = m["u"] as? String,
+                src = m["src"] as? String,
             )
         }
     }
@@ -111,6 +115,31 @@ const val ARTICLE_PROMPT =
         "Write Markdown: short paragraphs, bullets for lists. Keep it focused: about 150 to 350 words, shorter for short articles."
 
 const val MAX_ARTICLE_CHARS = 60_000
+
+/** Ebook pages; same text as the web app's PAGE_PROMPT. */
+const val PAGE_PROMPT =
+    "You are a patient tutor helping someone read a book. They are on the page below and want to understand it. " +
+        "Start with a sentence on what happens or what is argued on this page. " +
+        "Then explain the parts that need it: who the people are, what places, events, terms or references mean, and how it connects " +
+        "to what the book has been saying, as far as this page shows. " +
+        "Use plain words. Never reveal anything from later in the book. " +
+        "Write Markdown: short paragraphs, bullets where they help. Keep it short: about 80 to 200 words."
+
+const val MAX_PAGE_CHARS = 20_000
+
+/** An ebook page's summary key, the same on every device: "p:" + book id + ":" + the page's CFI. */
+fun pageSummaryKey(
+    bookId: String,
+    cfi: String,
+): String = "p:$bookId:$cfi"
+
+fun pageInput(
+    title: String,
+    text: String,
+): String {
+    val t = text.replace(Regex("\\s+\n"), "\n").replace(Regex("\n{3,}"), "\n\n").trim().take(MAX_PAGE_CHARS)
+    return "<book>${title.trim().ifBlank { "Book" }}</book>\n\n<page>\n$t\n</page>"
+}
 
 /** An article's summary key, the same on every device: "a:" + feed URL + newline + guid. */
 fun articleSummaryKey(

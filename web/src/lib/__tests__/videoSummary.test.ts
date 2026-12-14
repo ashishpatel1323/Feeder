@@ -10,6 +10,8 @@ import {
   makeAskedSummaries,
   summariseArticle,
   ARTICLE_PROMPT,
+  summarisePage,
+  PAGE_PROMPT,
   needsMac,
   parseStamp,
   putSummary,
@@ -187,6 +189,19 @@ describe('making summaries', () => {
     expect((await loadSummaries())['a:feed\nguid2'].v).toMatchObject({ s: 'done', via: 'mac' })
     expect(claudeCode.at(-1)!.startsWith(ARTICLE_PROMPT)).toBe(true)
     expect(claudeCode.at(-1)).toContain('Full page text')
+  })
+
+  it('ebook pages: a local ask carries the page text, and the Mac drops it once done', async () => {
+    await summarisePage('book1', 'epubcfi(/6/4!/4/2)', 'Belonging — Chapter One', 'Rajiv was twenty-one.', 'local')
+    const key = 'p:book1:epubcfi(/6/4!/4/2)'
+    expect((await loadSummaries())[key].v).toMatchObject({ s: 'asked', src: 'Rajiv was twenty-one.' })
+    await makeAskedSummaries(async () => cues)
+    const done = (await loadSummaries())[key].v
+    expect(done).toMatchObject({ s: 'done', via: 'mac' })
+    expect(done.src).toBeUndefined()
+    expect(claudeCode.at(-1)!.startsWith(PAGE_PROMPT)).toBe(true)
+    expect(claudeCode.at(-1)).toContain('<book>Belonging — Chapter One</book>')
+    expect(claudeCode.at(-1)).toContain('Rajiv was twenty-one.')
   })
 
   it('a newer summary from another device wins, an older one is ignored', async () => {

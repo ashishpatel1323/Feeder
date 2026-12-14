@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Draw
@@ -124,6 +125,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import com.nononsenseapps.feeder.ApplicationCoroutineScope
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.videosummary.pageSummaryKey
+import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
+import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -274,6 +281,24 @@ fun EbookReaderScreen(
         }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
+
+    // Summarise this page with Claude (Settings › Summaries: Claude Code on the Mac or Claude cloud)
+    val videoSummaries: VideoSummaries by di.instance()
+    val summariser: VideoSummariser by di.instance()
+    val appScope: ApplicationCoroutineScope by di.instance()
+    val allSummaries by videoSummaries.all.collectAsState()
+    val pageSummary = loc.cfi.takeIf { it.isNotBlank() }?.let { allSummaries[pageSummaryKey(bookId, it)] }
+
+    fun summariseThisPage(claude: String? = null) {
+        val at = loc
+        if (at.cfi.isBlank()) return
+        val title = listOfNotNull(book?.title?.takeIf { it.isNotBlank() }, at.chapter.takeIf { it.isNotBlank() }).joinToString(" — ")
+        webView?.evaluateJavascript("feeder.pageText()") { json ->
+            val text = runCatching { Json.parseToJsonElement(json).jsonPrimitive.contentOrNull }.getOrNull() ?: ""
+            appScope.launch { summariser.summarisePage(bookId, at.cfi, title, text, claude ?: videoSummaries.claude.value) }
+        }
+        sheet = "summary"
+    }
 
     // History: opened once the first page shows, closed with the reader
     val opening =
@@ -598,6 +623,9 @@ fun EbookReaderScreen(
                     }
                     IconButton(onClick = { sheet = "look" }) {
                         Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.ebook_look))
+                    }
+                    IconButton(onClick = { if (pageSummary != null) sheet = "summary" else summariseThisPage() }, enabled = opened) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = stringResource(R.string.ebook_summarise_page))
                     }
                     IconButton(onClick = { if (reading) ttsStateHolder.play() else startListening() }, enabled = opened) {
                         Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
@@ -956,6 +984,17 @@ fun EbookReaderScreen(
                                         sheet = null
                                     },
                             )
+                        }
+                    }
+
+                "summary" ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        SheetTitle(stringResource(R.string.ebook_this_page))
+                        val claude by videoSummaries.claude.collectAsState()
+                        if (pageSummary != null) {
+                            VideoSummaryCard(summary = pageSummary, claude = claude, onSummarise = { summariseThisPage(it) }, onSeek = {})
+                        } else {
+                            SummariseChip { summariseThisPage() }
                         }
                     }
 

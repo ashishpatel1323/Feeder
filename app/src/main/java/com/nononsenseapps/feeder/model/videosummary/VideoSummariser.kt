@@ -106,6 +106,37 @@ class VideoSummariser(
         summaries.put(key, done)
     }
 
+    /** An ebook page: its text goes with a local ask, so the Mac can summarise it. */
+    suspend fun summarisePage(
+        bookId: String,
+        cfi: String,
+        title: String,
+        text: String,
+        claude: String,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val key = pageSummaryKey(bookId, cfi)
+        val by = ThisDevice.get(app).name.value
+        val base = VideoSummary(s = VideoSummary.WORKING, asked = now, t = title, c = claude, by = by.ifBlank { null })
+        if (text.isBlank()) {
+            summaries.put(key, base.copy(s = VideoSummary.FAILED, err = "This page has no text to summarise", at = System.currentTimeMillis()))
+            return
+        }
+        if (claude != VideoSummary.CLOUD) {
+            summaries.put(key, base.copy(s = VideoSummary.ASKED, src = text.take(MAX_PAGE_CHARS)))
+            return
+        }
+        summaries.put(key, base.copy(at = now))
+        val done =
+            try {
+                val answer = askCloud(PAGE_PROMPT, pageInput(title, text))
+                base.copy(s = VideoSummary.DONE, via = "cloud", text = answer.trim(), at = System.currentTimeMillis())
+            } catch (e: Exception) {
+                base.copy(s = VideoSummary.FAILED, err = e.message ?: e.toString(), at = System.currentTimeMillis())
+            }
+        summaries.put(key, done)
+    }
+
     private suspend fun articleText(
         itemId: Long,
         link: String?,
