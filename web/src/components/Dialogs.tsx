@@ -659,6 +659,17 @@ export function SummariesSettings({ s }: { s: Settings }) {
           </p>
         </>
       ) : null}
+      <label className="row-label">
+        YouTube video summaries
+        <select value={s.videoSummaryClaude} onChange={(e) => updateSettings({ videoSummaryClaude: e.target.value as Settings['videoSummaryClaude'] })}>
+          <option value="local">Claude Code on your Mac (default)</option>
+          <option value="cloud">Claude cloud</option>
+        </select>
+      </label>
+      <p className="muted small">
+        Summarise at the top of a video's transcript. Claude Code runs in the Feeder Mac app with your Claude sign-in; asked for on another device, the Mac app makes it the next time it is open.
+        Claude cloud works from any device with Sync on. Summaries sync, so each video is summarised once.
+      </p>
     </section>
   )
 }

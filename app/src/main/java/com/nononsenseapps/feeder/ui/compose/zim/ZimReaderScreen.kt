@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
@@ -115,8 +116,15 @@ import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
 import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
+import com.nononsenseapps.feeder.ApplicationCoroutineScope
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.videosummary.zimSummaryKey
+import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
+import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -214,6 +222,24 @@ fun ZimReaderScreen(
         }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
+
+    // Summarise this page with Claude (Settings › Summaries: Claude Code on the Mac or Claude cloud)
+    val videoSummaries: VideoSummaries by di.instance()
+    val summariser: VideoSummariser by di.instance()
+    val appScope: ApplicationCoroutineScope by di.instance()
+    val allSummaries by videoSummaries.all.collectAsState()
+    val pageSummary = itemKey?.let { allSummaries[zimSummaryKey(it)] }
+    var summarySheet by remember { mutableStateOf(false) }
+
+    fun summariseThisPage(claude: String? = null) {
+        val key = itemKey ?: return
+        val title = listOf(bookTitle, pageTitle).filter { it.isNotBlank() }.distinct().joinToString(" — ")
+        webView?.evaluateJavascript("document.body ? document.body.innerText : ''") { json ->
+            val text = runCatching { Json.parseToJsonElement(json).jsonPrimitive.contentOrNull }.getOrNull() ?: ""
+            appScope.launch { summariser.summariseZimPage(key, title, text, claude ?: videoSummaries.claude.value) }
+        }
+        summarySheet = true
+    }
 
     // History: opened once the first page shows, closed with the reader
     val opening =
@@ -447,6 +473,9 @@ fun ZimReaderScreen(
                         }
                         IconButton(onClick = { highlightsSheet = true }) {
                             Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
+                        }
+                        IconButton(onClick = { if (pageSummary != null) summarySheet = true else summariseThisPage() }, enabled = pagePath != null) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = stringResource(R.string.ebook_summarise_page))
                         }
                         IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
                             Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
@@ -721,6 +750,20 @@ fun ZimReaderScreen(
                 },
                 onDismiss = { sketchingId = null },
             )
+        }
+    }
+
+    if (summarySheet) {
+        ModalBottomSheet(onDismissRequest = { summarySheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                Text(stringResource(R.string.ebook_this_page), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
+                val claude by videoSummaries.claude.collectAsState()
+                if (pageSummary != null) {
+                    VideoSummaryCard(summary = pageSummary, claude = claude, onSummarise = { summariseThisPage(it) }, onSeek = {})
+                } else {
+                    SummariseChip { summariseThisPage() }
+                }
+            }
         }
     }
 

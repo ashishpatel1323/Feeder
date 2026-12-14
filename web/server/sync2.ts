@@ -280,6 +280,19 @@ export function syncStoreKind(env: Sync2Env): 'postgres' | 'memory' | 'none' {
   return env.DATABASE_URL ? 'postgres' : env.SYNC_MEMORY === '1' ? 'memory' : 'none'
 }
 
+/**
+ * True when [account] exists and [auth] proves it (never creates an account). For routes that
+ * only an existing sync account may use, such as Claude cloud summaries (summarise.ts).
+ */
+export async function provesAccount(env: Sync2Env, account: unknown, auth: unknown, injected?: SyncStore): Promise<boolean | 'no-store'> {
+  if (typeof account !== 'string' || !ACCOUNT_RE.test(account)) return false
+  if (typeof auth !== 'string' || auth.length < 20 || auth.length > 128) return false
+  const store = injected ?? (await storeFor(env))
+  if (!store) return 'no-store'
+  const stored = await store.getAuthHash(account)
+  return stored !== null && safeEqual(stored, await sha256(auth))
+}
+
 export async function handleSync2(request: Request, env: Sync2Env, injected?: SyncStore): Promise<Response> {
   if (request.method !== 'POST') return json(405, { error: 'Use POST' })
   const store = injected ?? (await storeFor(env))

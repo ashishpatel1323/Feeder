@@ -11,8 +11,9 @@
 
 import { handlePair, handleSync2, syncStoreKind, type Sync2Env } from './sync2'
 import { handleYouTube } from './youtube'
+import { handleSummarise, type SummariseEnv } from './summarise'
 
-export interface Env extends Sync2Env {
+export interface Env extends Sync2Env, SummariseEnv {
   /** When set, every request must carry it in the X-Access-Token header. */
   ACCESS_TOKEN?: string
   /** Defaults to Feeder's public sync server. */
@@ -274,6 +275,13 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   if (path === 'v2/pair') {
     try {
       return await handlePair(request, env)
+    } catch (e) {
+      return json(502, { error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  if (path === 'v2/summarise') {
+    try {
+      return await handleSummarise(request, env)
     } catch (e) {
       return json(502, { error: e instanceof Error ? e.message : String(e) })
     }

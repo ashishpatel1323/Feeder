@@ -900,6 +900,8 @@ fun SettingsList(
                     }
                 }
 
+            VideoSummarySetting()
+
             OpenAISection(
                 title = stringResource(R.string.summary_api_settings),
                 info = stringResource(R.string.summary_api_settings_info),
@@ -1840,4 +1842,22 @@ private fun DownloadedModelsSection(
             }
         }
     }
+}
+
+
+/** YouTube video summaries: Claude Code on the Mac (default) or Claude cloud (VideoSummaries). */
+@Composable
+private fun VideoSummarySetting() {
+    val summaries: com.nononsenseapps.feeder.model.videosummary.VideoSummaries by LocalDI.current.instance()
+    val claude by summaries.claude.collectAsState()
+    SwitchSetting(
+        title = stringResource(R.string.video_summary_setting),
+        description = stringResource(R.string.video_summary_setting_info),
+        checked = claude == com.nononsenseapps.feeder.model.videosummary.VideoSummary.CLOUD,
+        onCheckedChange = {
+            summaries.setClaude(
+                if (it) com.nononsenseapps.feeder.model.videosummary.VideoSummary.CLOUD else com.nononsenseapps.feeder.model.videosummary.VideoSummary.LOCAL,
+            )
+        },
+    )
 }

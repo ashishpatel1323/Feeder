@@ -9,5 +9,7 @@ export default function handler(request: Request): Promise<Response> {
     SYNC_SERVER: process.env.SYNC_SERVER,
     DATABASE_URL: process.env.DATABASE_URL ?? process.env.POSTGRES_URL,
     SYNC_MAX_ACCOUNTS: process.env.SYNC_MAX_ACCOUNTS,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    SUMMARY_MODEL: process.env.SUMMARY_MODEL,
   })
 }
