@@ -37,6 +37,7 @@ export interface ZimitJob {
 }
 
 interface Running extends ZimitJob {
+  signIn?: boolean
   container: string
   volume: string
   path?: string
@@ -117,7 +118,7 @@ export interface ZimitRequest {
 }
 
 function publicJob(j: Running): ZimitJob {
-  const { container: _c, volume: _v, path: _p, log: _l, ...rest } = j
+  const { container: _c, volume: _v, path: _p, log: _l, signIn: _s, ...rest } = j
   return rest
 }
 
@@ -144,6 +145,7 @@ export async function startZimit(req: ZimitRequest): Promise<ZimitJob> {
     failed: 0,
     message: 'Starting…',
     startedAt: Date.now(),
+    signIn: !!req.signIn,
     container: `feeder-zimit-${id}`,
     volume: `feeder-zimit-${id}`,
     log: [],
@@ -219,6 +221,9 @@ async function run(bin: string, job: Running, name: string, req: ZimitRequest) {
   try {
     if ((job.state as ZimitState) === 'cancelled') return
     if (code !== 0) throw new Error(failure(job, code))
+    // A site behind a login sends the crawler to its sign-in page: don't make a ZIM of that page
+    const away = redirectedTo(job)
+    if (away && job.crawled <= 1) throw new Error(failure(job, code))
     job.state = 'saving'
     job.message = 'Saving the ZIM file…'
     const tmp = await mkdtemp(join(tmpdir(), 'feeder-zimit-'))
@@ -248,8 +253,33 @@ async function run(bin: string, job: Running, name: string, req: ZimitRequest) {
   }
 }
 
+/** Where the first page sent the crawler, when it left the site (a sign-in page, another host). */
+function redirectedTo(job: Running): string | null {
+  for (const l of job.log) {
+    if (!/redirected out of scope/.test(l)) continue
+    const m = /"newUrl":"([^"]+)"/.exec(l)
+    return m ? m[1] : 'another site'
+  }
+  return null
+}
+
+const looksLikeSignIn = (url: string) => /sso|login|signin|sign-in|auth|oauth|saml|microsoftonline|okta|accounts\./i.test(url)
+
 function failure(job: Running, code: number | null): string {
-  if (job.crawled <= 1 && job.log.some((l) => /redirected out of scope/.test(l))) return 'The site sent the crawler somewhere else (a sign-in page?). Try with "Use my saved sign-in", or a more exact address.'
+  const away = redirectedTo(job)
+  if (job.crawled <= 1 && away) {
+    if (looksLikeSignIn(away))
+      return job.signIn
+        ? 'The site still asked for sign-in, so your saved sign-in has expired. Create it again with "Sign in first".'
+        : 'This site needs you to sign in. Create it again with "Sign in first".'
+    let host = away
+    try {
+      host = new URL(away).host
+    } catch {
+      // keep it as it is
+    }
+    return `The site sent the crawler to ${host}. Try that address instead.`
+  }
   if (job.crawled === 0) return `Nothing could be crawled from ${job.url}. ${lastError(job)}`.trim()
   return `zimit stopped (${code ?? 'error'}). ${lastError(job)}`.trim()
 }
@@ -312,6 +342,7 @@ export async function zimitApi(req: IncomingMessage, res: ServerResponse, origin
   try {
     if (action === 'status' && req.method === 'GET') return send(200, await zimitStatus())
     if (action === 'jobs' && req.method === 'GET') return send(200, [...jobs.values()].map(publicJob))
+    if (action === 'login' && req.method === 'GET') return send(200, loginStatus())
     if (action === 'file' && req.method === 'GET') {
       const job = jobs.get(id ?? '')
       if (!job?.path) return send(404, { error: 'Not found' })
@@ -323,6 +354,18 @@ export async function zimitApi(req: IncomingMessage, res: ServerResponse, origin
     if (action === 'cancel') {
       await cancelZimit(id ?? '')
       return send(200, { ok: true })
+    }
+    if (action === 'login') {
+      if (id === 'save') return send(200, await saveLogin())
+      if (id === 'cancel') {
+        await cancelLogin()
+        return send(200, { ok: true })
+      }
+      const chunks: Buffer[] = []
+      for await (const c of req) chunks.push(c as Buffer)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as { url?: string }
+      if (!body.url) return send(400, { error: 'No address' })
+      return send(200, await startLogin(body.url))
     }
     if (action === 'taken') {
       jobs.delete(id ?? '')
@@ -341,9 +384,98 @@ export async function zimitApi(req: IncomingMessage, res: ServerResponse, origin
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sign in first: zimit's create-login-profile runs a browser in Docker that you sign in to (at
+// http://localhost:9223, which shows it over VNC on port 6080: both ports are fixed by the image).
+// Saving the sign-in keeps its cookies as PROFILE_DIR/profile.tar.gz for the crawls.
+
+const LOGIN = 'feeder-zimit-login'
+let login: { url: string; state: 'starting' | 'open' | 'saving' | 'saved' | 'failed'; message: string } | null = null
+
+export function loginStatus() {
+  return login
+}
+
+export async function startLogin(rawUrl: string) {
+  const url = new URL(/^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`)
+  const bin = await findDocker()
+  if (!bin) throw new Error('Docker is not installed on this Mac')
+  login = { url: url.href, state: 'starting', message: 'Starting a browser to sign in…' }
+  const me = login
+  void (async () => {
+    await ensureDocker(bin, (m) => (me.message = m))
+    await docker(bin, ['rm', '-f', LOGIN]).catch(() => undefined)
+    // Only one sign-in browser can use these ports: stop older ones (crawl-site.sh's login.sh too)
+    await docker(bin, ['rm', '-f', 'zimit-login']).catch(() => undefined)
+    await docker(bin, ['run', '-d', '--name', LOGIN, '-p', '6080:6080', '-p', '9223:9223', ZIMIT_IMAGE, 'create-login-profile', '--url', url.href, '--filename', '/crawls/profiles/profile.tar.gz'])
+    const until = Date.now() + 120_000
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 1500))
+      const ok = await fetch('http://localhost:9223/').then((r) => r.ok, () => false)
+      if (ok) {
+        await new Promise((r) => setTimeout(r, 1500))
+        execFile('open', ['http://localhost:9223/'])
+        me.state = 'open'
+        me.message = 'Sign in in the browser window that opened, then come back and click Done.'
+        return
+      }
+    }
+    throw new Error('The sign-in browser did not start')
+  })().catch((e) => {
+    me.state = 'failed'
+    me.message = (e as Error).message ?? String(e)
+  })
+  return login
+}
+
+/** Done signing in: save the browser's sign-in as the profile the crawls use. */
+export async function saveLogin() {
+  const bin = await findDocker()
+  if (!bin || !login) throw new Error('No sign-in is open')
+  login.state = 'saving'
+  login.message = 'Saving your sign-in…'
+  // The page's own "Create Profile" button does the same; it's fine if it was already used
+  await fetch('http://localhost:9223/createProfileJS', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined)
+  const until = Date.now() + 120_000
+  while (Date.now() < until) {
+    const state = await docker(bin, ['inspect', '-f', '{{.State.Running}}', LOGIN]).catch(() => 'false')
+    if (state.trim() !== 'true') break
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+  const tmp = await mkdtemp(join(tmpdir(), 'feeder-zimit-login-'))
+  try {
+    await docker(bin, ['cp', `${LOGIN}:/crawls/profiles/profile.tar.gz`, join(tmp, 'profile.tar.gz')], 120_000)
+    const size = (await stat(join(tmp, 'profile.tar.gz'))).size
+    if (size < 1000) throw new Error('The sign-in was not saved')
+    await mkdir(PROFILE_DIR, { recursive: true })
+    const dest = join(PROFILE_DIR, 'profile.tar.gz')
+    // Keep the previous sign-in, just in case
+    if (await access(dest).then(() => true, () => false)) await rename(dest, join(PROFILE_DIR, 'profile.previous.tar.gz')).catch(() => undefined)
+    const { copyFile } = await import('node:fs/promises')
+    await copyFile(join(tmp, 'profile.tar.gz'), dest)
+    login.state = 'saved'
+    login.message = 'Signed in'
+  } catch (e) {
+    login.state = 'failed'
+    login.message = `Could not save the sign-in: ${(e as Error).message}`
+    throw new Error(login.message)
+  } finally {
+    await rm(tmp, { recursive: true, force: true })
+    await docker(bin, ['rm', '-f', LOGIN]).catch(() => undefined)
+  }
+  return login
+}
+
+export async function cancelLogin() {
+  login = null
+  const bin = await findDocker()
+  if (bin) await docker(bin, ['rm', '-f', LOGIN]).catch(() => undefined)
+}
+
 /** On quit: stop crawls that are still running, so no container is left behind. */
 export function stopZimit() {
   if (!dockerBin) return
+  if (login) spawn(dockerBin, ['rm', '-f', LOGIN], { env: dockerEnv(dockerBin), detached: true, stdio: 'ignore' }).unref()
   for (const job of jobs.values()) {
     if (job.state === 'done' || job.state === 'failed') continue
     spawn(dockerBin, ['rm', '-f', job.container], { env: dockerEnv(dockerBin), detached: true, stdio: 'ignore' }).unref()
