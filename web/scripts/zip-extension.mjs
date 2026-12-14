@@ -1,6 +1,6 @@
 // Packs web/extension into public/feeder-page-helper.zip (served by the app, linked from the
 // Web page pane). A plain "stored" zip: no compression library needed for a few small files.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = new URL('../extension/', import.meta.url).pathname
@@ -17,7 +17,10 @@ const crc32 = (buf) => {
   return (c ^ 0xffffffff) >>> 0
 }
 
-const files = readdirSync(dir).filter((f) => !f.startsWith('.')).sort()
+// Files only: Chrome adds a _metadata folder when this folder is loaded unpacked
+const files = readdirSync(dir)
+  .filter((f) => !f.startsWith('.') && !f.startsWith('_') && statSync(join(dir, f)).isFile())
+  .sort()
 const locals = []
 const centrals = []
 let offset = 0
