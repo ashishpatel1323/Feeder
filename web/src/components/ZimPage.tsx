@@ -441,6 +441,23 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   )
 }
 
+/** The book's own path for a web address, when the page is in the book (zimit keeps pages under host/path), else null. */
+async function pageInBook(id: string, url: URL): Promise<string | null> {
+  if (!/^https?:$/.test(url.protocol)) return null
+  try {
+    const book = await openBook(id)
+    const path = decodeURIComponent(url.pathname)
+    const candidates = [`${url.host}${path}${url.search}`, `${url.host}${path}`, ...(path.endsWith('/') ? [`${url.host}${path}index.html`] : [])]
+    for (const c of candidates) {
+      const d = await book.findByUrlPath(c)
+      if (d) return book.urlPath(d)
+    }
+  } catch {
+    // Not readable: treat it as a link out
+  }
+  return null
+}
+
 /** Create ZIM from URL: the address and a few zimit options; the crawl runs on this Mac. */
 function CreateZimDialog(p: { status: ZimitStatus; signedInDropbox: boolean; onClose: () => void; onStarted: (j: ZimitJob, andUpload: boolean) => void }) {
   const [url, setUrl] = useState('')
@@ -768,7 +785,12 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         const url = new URL(a.href, w.location.href)
         if (url.origin !== location.origin || !url.pathname.startsWith('/zim/')) {
           e.preventDefault()
-          window.open(url.href, '_blank', 'noopener')
+          // Sites made with zimit run its replay script, which shows links with the site's real
+          // address (https://site/page.html) even though the page is in the book: open those here
+          void pageInBook(id, url).then((inBook) => {
+            if (inBook === null) window.open(url.href, '_blank', 'noopener')
+            else w.location.href = zimUrl(id, inBook) + url.hash
+          })
         }
       })
       // Selecting text offers to highlight it
