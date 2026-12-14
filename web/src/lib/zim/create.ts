@@ -57,3 +57,16 @@ export const zimitTaken = (id: string) => fetch(`/api/zimit/taken/${encodeURICom
 
 /** Where the finished file is served; the last part is the file name the library keeps. */
 export const zimitFileUrl = (j: ZimitJob) => `/api/zimit/file/${encodeURIComponent(j.id)}/${encodeURIComponent(j.file ?? 'site.zim')}`
+
+/** Sign in first (sites behind a login): a browser in Docker on this Mac that you sign in to. */
+export interface ZimitLogin {
+  url: string
+  state: 'starting' | 'open' | 'saving' | 'saved' | 'failed'
+  message: string
+}
+
+export const startZimitLogin = (url: string): Promise<ZimitLogin> =>
+  fetch('/api/zimit/login', { method: 'POST', headers: { ...appHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ url }) }).then((r) => json<ZimitLogin>(r))
+export const zimitLogin = (): Promise<ZimitLogin | null> => fetch('/api/zimit/login', { headers: appHeaders }).then((r) => json<ZimitLogin | null>(r))
+export const saveZimitLogin = (): Promise<ZimitLogin> => fetch('/api/zimit/login/save', { method: 'POST', headers: appHeaders }).then((r) => json<ZimitLogin>(r))
+export const cancelZimitLogin = () => fetch('/api/zimit/login/cancel', { method: 'POST', headers: appHeaders }).then(() => undefined)

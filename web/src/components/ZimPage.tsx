@@ -51,7 +51,7 @@ import { summariseZimPage, useVideoSummary, zimKey, type SummaryClaude } from '.
 import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 import { Player } from './Player'
 import { confirmDelete, confirmDeleteHighlight } from '../lib/confirmDelete'
-import { cancelZimit, startZimit, zimitFileUrl, zimitJobs, zimitStatus, zimitTaken, type ZimitJob, type ZimitStatus } from '../lib/zim/create'
+import { cancelZimit, cancelZimitLogin, saveZimitLogin, startZimit, startZimitLogin, zimitFileUrl, zimitJobs, zimitLogin, zimitStatus, zimitTaken, type ZimitJob, type ZimitLogin, type ZimitStatus } from '../lib/zim/create'
 import { Modal } from './Dialogs'
 
 /**
@@ -464,23 +464,79 @@ function CreateZimDialog(p: { status: ZimitStatus; signedInDropbox: boolean; onC
   const [title, setTitle] = useState('')
   const [scope, setScope] = useState<'host' | 'prefix'>('host')
   const [limit, setLimit] = useState('')
-  const [signIn, setSignIn] = useState(false)
+  /** none: open site; saved: use the saved sign-in; fresh: sign in first */
+  const [auth, setAuth] = useState<'none' | 'saved' | 'fresh'>('none')
   const [andUpload, setAndUpload] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [login, setLogin] = useState<ZimitLogin | null>(null)
+  const crawl = async (signIn: boolean) => p.onStarted(await startZimit({ url, title, scope, pageLimit: Number(limit) || 0, signIn }), andUpload)
+
+  // Follow the sign-in browser while it starts
+  useEffect(() => {
+    if (!login || login.state !== 'starting') return
+    const t = setInterval(() => void zimitLogin().then((l) => l && setLogin(l)), 1500)
+    return () => clearInterval(t)
+  }, [login])
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      p.onStarted(await startZimit({ url, title, scope, pageLimit: Number(limit) || 0, signIn }), andUpload)
+      if (auth === 'fresh') {
+        setLogin(await startZimitLogin(url))
+        setBusy(false)
+      } else await crawl(auth === 'saved')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setBusy(false)
     }
   }
+  const doneSigningIn = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      setLogin(await saveZimitLogin())
+      await crawl(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+  const close = () => {
+    if (login && login.state !== 'saved') void cancelZimitLogin()
+    p.onClose()
+  }
+
+  if (login)
+    return (
+      <Modal title="Sign in to the site" onClose={close}>
+        <div className="form">
+          <p>{login.state === 'failed' ? login.message : login.state === 'starting' ? login.message : busy ? 'Saving your sign-in and starting the crawl…' : 'A browser window opened (localhost:9223). Sign in to the site there. When you see the site itself, come back here and click Done.'}</p>
+          <p className="muted">Your sign-in is kept on this Mac only, for crawling sites that need it.</p>
+          {error ? <p className="error">{error}</p> : null}
+          <div className="form-actions">
+            <button type="button" onClick={close}>
+              Cancel
+            </button>
+            {login.state === 'open' || login.state === 'saving' ? (
+              <>
+                <button type="button" onClick={() => window.open('http://localhost:9223/', '_blank')} disabled={busy}>
+                  Open sign-in window
+                </button>
+                <button type="button" className="primary" onClick={() => void doneSigningIn()} disabled={busy}>
+                  {busy ? 'Saving…' : "Done, I've signed in"}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </Modal>
+    )
+
   return (
-    <Modal title="Create ZIM from URL" onClose={p.onClose}>
+    <Modal title="Create ZIM from URL" onClose={close}>
       <form onSubmit={submit} className="form">
         <p className="muted">
           This Mac crawls the site with zimit (in {p.status.running ? 'Docker' : 'Docker, which Feeder starts for you'}) and adds the ZIM to your library. A copy is kept in {p.status.library.replace(/^\/Users\/[^/]+/, '~')}.
@@ -504,11 +560,14 @@ function CreateZimDialog(p: { status: ZimitStatus; signedInDropbox: boolean; onC
           Page limit (optional)
           <input type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="No limit" />
         </label>
-        {p.status.hasProfile ? (
-          <label className="check">
-            <input type="checkbox" checked={signIn} onChange={(e) => setSignIn(e.target.checked)} /> Use my saved sign-in (for sites behind a login, like the Zeta docs)
-          </label>
-        ) : null}
+        <label>
+          Sign-in
+          <select value={auth} onChange={(e) => setAuth(e.target.value as 'none' | 'saved' | 'fresh')}>
+            <option value="none">Not needed</option>
+            <option value="fresh">Sign in first (opens a browser to sign in)</option>
+            {p.status.hasProfile ? <option value="saved">Use my last sign-in (may have expired)</option> : null}
+          </select>
+        </label>
         {p.signedInDropbox ? (
           <label className="check">
             <input type="checkbox" checked={andUpload} onChange={(e) => setAndUpload(e.target.checked)} /> Upload to Dropbox when done
@@ -516,11 +575,11 @@ function CreateZimDialog(p: { status: ZimitStatus; signedInDropbox: boolean; onC
         ) : null}
         {error ? <p className="error">{error}</p> : null}
         <div className="form-actions">
-          <button type="button" onClick={p.onClose}>
+          <button type="button" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? 'Starting…' : 'Create'}
+            {busy ? 'Starting…' : auth === 'fresh' ? 'Sign in…' : 'Create'}
           </button>
         </div>
       </form>
