@@ -90,13 +90,16 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(async () => {
-  const { startServer, stopMcp } = require('./dist/server.cjs')
+  const { startServer, stopMcp, stopZimit } = require('./dist/server.cjs')
   // Settings > Version: newer Mac builds from GitHub Releases, installed in the background
   const updater = require('./updater.cjs').createUpdater()
   const root = path.join(__dirname, 'web')
   // The MCP server (Settings › AI agents) ships in Resources/mcp; in development it's web/mcp
   const mcpDir = app.isPackaged ? path.join(process.resourcesPath, 'mcp') : path.join(__dirname, '..', 'mcp')
-  app.on('before-quit', () => stopMcp())
+  app.on('before-quit', () => {
+    stopMcp()
+    stopZimit()
+  })
   try {
     await startServer(root, PORT, { mcpDir, nodeBin: process.execPath, updater })
   } catch (e) {

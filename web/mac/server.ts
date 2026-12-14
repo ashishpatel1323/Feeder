@@ -13,9 +13,11 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { handle } from '../server/handler'
 import { ytdlMiddleware } from '../server/ytdl'
+import { zimitApi } from './zimit'
 import { configureMcp, disableMcp, enableMcp, mcpCrashes, mcpStatus, resumeMcp, stopMcp } from './mcp'
 
 export { stopMcp }
+export { stopZimit } from './zimit'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -275,6 +277,7 @@ export function startServer(root: string, port: number, opts: { mcpDir?: string;
       if (req.url?.startsWith('/api/mcp/')) return mcpApi(req, res, origin)
       if (req.url?.startsWith('/api/bookaudio/')) return bookAudioApi(req, res, origin)
       if (req.url?.startsWith('/api/brief/')) return briefApi(req, res, origin)
+      if (req.url?.startsWith('/api/zimit/')) return zimitApi(req, res, origin)
       if (req.url?.startsWith('/api/update/')) return updateApi(req, res, origin, opts.updater)
       if (req.url?.startsWith('/api/ytdl/')) return ytdlMiddleware(req, res, () => undefined)
       if (req.url?.startsWith('/api/')) return api(req, res)
