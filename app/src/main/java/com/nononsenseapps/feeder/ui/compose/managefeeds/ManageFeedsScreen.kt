@@ -151,7 +151,7 @@ private val OPENERS =
     listOf(
         OPEN_ARTICLE_WITH_APPLICATION_DEFAULT to R.string.manage_feeds_default,
         PREF_VAL_OPEN_WITH_READER to R.string.open_in_reader,
-        PREF_VAL_OPEN_WITH_WEBVIEW to R.string.open_in_webview,
+        PREF_VAL_OPEN_WITH_WEBVIEW to R.string.open_in_web_page,
         PREF_VAL_OPEN_WITH_BROWSER to R.string.open_in_default_browser,
         PREF_VAL_OPEN_WITH_CUSTOM_TAB to R.string.open_in_custom_tab,
     )

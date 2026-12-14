@@ -41,6 +41,7 @@ class CreateFeedScreenViewModel(
     }
     override var feedTitle: String by mutableSavedStateOf(state, "")
     override var feedTag: String by mutableSavedStateOf(state, "")
+
     // Fork: fetch the full article by default for every new feed
     override var fullTextByDefault: Boolean by mutableSavedStateOf(state, true)
     override var skipDuplicates: Boolean by mutableSavedStateOf(state, false)
@@ -72,6 +73,9 @@ class CreateFeedScreenViewModel(
 
     override val isOpenItemWithReader: Boolean
         get() = articleOpener == PREF_VAL_OPEN_WITH_READER
+
+    override val isOpenItemWithWebPage: Boolean
+        get() = articleOpener == PREF_VAL_OPEN_WITH_WEBVIEW
 
     override val isOpenItemWithAppDefault: Boolean
         get() =

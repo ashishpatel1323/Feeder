@@ -5,6 +5,7 @@ import { countWords, findFeedLinks, htmlToText, parseFeed, type ParsedArticle, t
 import { makeFilter } from './filterrules'
 import { getSyncState, knownStateFor } from './sync2'
 import { noteFeedChange, noteFeedsDeleted } from './recent'
+import { isPageFeedUrl, pageFeedParts, parsePageFeed } from './pageFeed'
 
 export const MAX_ITEMS_PER_FEED_KEY = 'maxItemsPerFeed'
 
@@ -26,9 +27,19 @@ export function newestArticles(articles: ParsedArticle[], max: number): ParsedAr
   return articles.filter((_, i) => keep.has(i))
 }
 
+/** Downloads and parses a feed, or the page behind a page feed (pageFeed.ts). */
+async function downloadFeed(feed: Feed): Promise<ParsedFeed> {
+  const page = pageFeedParts(feed.url)
+  if (page) {
+    const { text, finalUrl } = await proxyFetch(page.page)
+    return parsePageFeed(text, feed.url, finalUrl)
+  }
+  return parseFeed((await proxyFetch(feed.url)).text, feed.url, feed.alternateId)
+}
+
 /** Downloads (unless [prefetched], the feed just downloaded for adding it) and stores a feed's articles. */
 async function fetchOne(feed: Feed, prefetched?: ParsedFeed): Promise<number> {
-  const parsed = prefetched ?? parseFeed((await proxyFetch(feed.url)).text, feed.url, feed.alternateId)
+  const parsed = prefetched ?? (await downloadFeed(feed))
   const keep = makeFilter(feed.blockRules, feed.allowRules)
   const now = Date.now()
   const max = await getKv<number>(MAX_ITEMS_PER_FEED_KEY, 200)
@@ -152,6 +163,17 @@ export async function refreshFeeds(urls?: string[], onProgress?: (p: RefreshProg
   return added
 }
 
+/** The page has no feed of its own: [html] is kept so a page feed can be made from it. */
+export class NoFeedOnPage extends Error {
+  constructor(
+    readonly pageUrl: string,
+    readonly html: string,
+    readonly finalUrl: string,
+  ) {
+    super('No feed found on that page')
+  }
+}
+
 /**
  * Adds a feed from a feed URL or a website URL (looks for an advertised feed).
  * Returns the URL actually subscribed.
@@ -159,17 +181,21 @@ export async function refreshFeeds(urls?: string[], onProgress?: (p: RefreshProg
 export async function addFeed(input: string, tag = ''): Promise<string> {
   let url = input.trim()
   if (!/^https?:\/\//i.test(url)) url = `https://${url}`
-  const { text, finalUrl, contentType } = await proxyFetch(url)
   let feedUrl = url
   let parsed: ParsedFeed
-  try {
-    parsed = parseFeed(text, url)
-  } catch {
-    if (!/html/i.test(contentType) && !/<html/i.test(text)) throw new Error('That address is not a feed')
-    const links = findFeedLinks(text, finalUrl)
-    if (!links.length) throw new Error('No feed found on that page')
-    feedUrl = links[0].url
-    parsed = parseFeed((await proxyFetch(feedUrl)).text, feedUrl)
+  if (isPageFeedUrl(url)) {
+    parsed = await downloadFeed(newFeed(url))
+  } else {
+    const { text, finalUrl, contentType } = await proxyFetch(url)
+    try {
+      parsed = parseFeed(text, url)
+    } catch {
+      if (!/html/i.test(contentType) && !/<html/i.test(text)) throw new Error('That address is not a feed')
+      const links = findFeedLinks(text, finalUrl)
+      if (!links.length) throw new NoFeedOnPage(url, text, finalUrl)
+      feedUrl = links[0].url
+      parsed = parseFeed((await proxyFetch(feedUrl)).text, feedUrl)
+    }
   }
   const existing = await db.feeds.get(feedUrl)
   if (existing) {

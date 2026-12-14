@@ -668,11 +668,14 @@ export async function deleteTag(tag: string, feedsMode: 'keep' | 'unsubscribe'):
 
 /**
  * Per-feed "open articles with", using the Android app's values (SettingsStore.kt). "" follows the
- * app default (the reader on the web). The web opens web view and custom tab as a browser tab.
+ * app default (the reader on the web). Web page ('1', Android's web view) shows the article's own
+ * page in the reader pane on both; custom tab opens a browser tab on the web.
  */
 export const OPEN_WITH_READER = '0'
+export const OPEN_WITH_WEB_PAGE = '1'
 export const OPEN_WITH_BROWSER = '2'
-export const opensInBrowser = (f: Pick<Feed, 'openArticlesWith'> | undefined) => !!f && ['1', '2', '3'].includes(f.openArticlesWith)
+export const opensInBrowser = (f: Pick<Feed, 'openArticlesWith'> | undefined) => !!f && ['2', '3'].includes(f.openArticlesWith)
+export const opensAsWebPage = (f: Pick<Feed, 'openArticlesWith'> | undefined) => !!f && f.openArticlesWith === OPEN_WITH_WEB_PAGE
 
 /**
  * Deletes articles for good: they disappear here, never come back when their feed is

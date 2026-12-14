@@ -1,6 +1,5 @@
 package com.nononsenseapps.feeder.ui.compose.settings
 
-import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -93,6 +92,7 @@ import com.nononsenseapps.feeder.archmodel.SwipeAsRead
 import com.nononsenseapps.feeder.archmodel.SyncFrequency
 import com.nononsenseapps.feeder.archmodel.ThemeOptions
 import com.nononsenseapps.feeder.localtranslation.LanguagePairInfo
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import com.nononsenseapps.feeder.ui.compose.components.SwitchExpressive
 import com.nononsenseapps.feeder.ui.compose.components.safeSemantics
 import com.nononsenseapps.feeder.ui.compose.dialog.EditableListDialog
@@ -785,6 +785,7 @@ fun SettingsList(
                 values =
                     immutableListHolderOf(
                         ItemOpener.READER.asItemOpenerOption(),
+                        ItemOpener.WEB_PAGE.asItemOpenerOption(),
                         ItemOpener.CUSTOM_TAB.asItemOpenerOption(),
                         ItemOpener.DEFAULT_BROWSER.asItemOpenerOption(),
                     ),
@@ -1840,4 +1841,3 @@ private fun DownloadedModelsSection(
         }
     }
 }
-

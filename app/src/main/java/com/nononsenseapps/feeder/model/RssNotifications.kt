@@ -226,7 +226,7 @@ internal fun getArticleNotificationIntent(
     articleOpener: ItemOpener,
 ): Intent =
     when {
-        link == null || articleOpener == ItemOpener.READER ->
+        link == null || articleOpener == ItemOpener.READER || articleOpener == ItemOpener.WEB_PAGE ->
             Intent(
                 Intent.ACTION_VIEW,
                 "$DEEP_LINK_BASE_URI/article/$feedItemId".toUri(),

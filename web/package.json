@@ -5,7 +5,9 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
+    "predev": "node scripts/zip-extension.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/zip-extension.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

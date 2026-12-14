@@ -11,6 +11,7 @@ import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Article
 import com.nononsenseapps.feeder.archmodel.Enclosure
+import com.nononsenseapps.feeder.archmodel.ItemOpener
 import com.nononsenseapps.feeder.archmodel.LinkOpener
 import com.nononsenseapps.feeder.archmodel.OpenAISettings
 import com.nononsenseapps.feeder.archmodel.Repository
@@ -250,6 +251,19 @@ class ArticleViewModel(
         viewModelScope.launch {
             val (previous, next) = repository.getArticleSwipeNeighbors(itemId)
             _swipeNeighbors.value = ArticleSwipeNeighbors(previousId = previous, nextId = next)
+        }
+    }
+
+    init {
+        // A feed set to open articles as "Web page" starts on the article's own page
+        if (!state.contains("showOriginalPage")) {
+            viewModelScope.launch {
+                val webPage = repository.getArticleOpener(itemId) == ItemOpener.WEB_PAGE && !repository.getLink(itemId).isNullOrBlank()
+                if (webPage && !state.contains("showOriginalPage")) {
+                    state["showOriginalPage"] = true
+                    _showOriginalPage.value = true
+                }
+            }
         }
     }
 

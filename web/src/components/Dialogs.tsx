@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Feed } from '../lib/db'
-import { addFeed, deleteFeed, exportOpml, importOpml, refreshFeeds } from '../lib/refresh'
+import { addFeed, deleteFeed, exportOpml, importOpml, NoFeedOnPage, refreshFeeds } from '../lib/refresh'
+import { findPageLists, makePageFeedUrl, type PageList } from '../lib/pageFeed'
 import { autoDeviceName, deviceName, setDeviceName } from '../lib/device'
 import { SyncQr } from './SyncQr'
 import { KindlePair } from './KindlePair'
@@ -44,22 +45,38 @@ export function AddFeedDialog({ onClose, toast }: { onClose: () => void; toast: 
   const [tag, setTag] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The page has no feed: the lists of links found on it, to follow one as a page feed
+  const [page, setPage] = useState<{ url: string; lists: PageList[] } | null>(null)
+  const [picked, setPicked] = useState(0)
+  const [selector, setSelector] = useState('')
   const tags = useLiveQuery(async () => [...new Set((await db.feeds.toArray()).map((f) => f.tag).filter(Boolean))].sort(), []) ?? []
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const subscribe = async (address: string) => {
     setBusy(true)
     setError('')
     try {
-      await addFeed(url, tag.trim())
+      await addFeed(address, tag.trim())
       syncNow().catch(() => undefined)
       toast('Feed added')
       onClose()
     } catch (err) {
-      setError(errText(err))
+      if (err instanceof NoFeedOnPage) {
+        const lists = findPageLists(err.html, err.finalUrl)
+        if (lists.length) {
+          setPage({ url: err.finalUrl || err.pageUrl, lists })
+          setPicked(0)
+          setSelector(lists[0].selector)
+        } else setError("This page has no feed, and no list of article links that Feeder could follow.")
+      } else setError(errText(err))
     } finally {
       setBusy(false)
     }
+  }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (page) void subscribe(makePageFeedUrl(page.url, selector))
+    else void subscribe(url)
   }
 
   return (
@@ -67,8 +84,48 @@ export function AddFeedDialog({ onClose, toast }: { onClose: () => void; toast: 
       <form onSubmit={submit} className="form">
         <label>
           Feed or website address
-          <input autoFocus required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/feed.xml" />
+          <input
+            autoFocus
+            required
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value)
+              setPage(null)
+            }}
+            placeholder="https://example.com/feed.xml"
+          />
         </label>
+        {page ? (
+          <fieldset className="page-lists">
+            <legend>This page has no feed. Follow one of its lists of links instead:</legend>
+            {page.lists.map((l, i) => (
+              <label key={l.selector} className={`page-list${picked === i ? ' on' : ''}`}>
+                <input
+                  type="radio"
+                  name="page-list"
+                  checked={picked === i}
+                  onChange={() => {
+                    setPicked(i)
+                    setSelector(l.selector)
+                  }}
+                />
+                <span>
+                  <b>{l.count} links</b>
+                  {l.samples.map((t) => (
+                    <span key={t} className="page-list-sample">
+                      {t}
+                    </span>
+                  ))}
+                </span>
+              </label>
+            ))}
+            <p className="muted">New links in the list become articles, dated when Feeder first sees them.</p>
+            <details>
+              <summary>CSS selector</summary>
+              <input value={selector} onChange={(e) => setSelector(e.target.value)} aria-label="CSS selector of the links" spellCheck={false} />
+            </details>
+          </fieldset>
+        ) : null}
         <label>
           Tag (optional)
           <input value={tag} onChange={(e) => setTag(e.target.value)} list="tag-list" />
@@ -83,8 +140,8 @@ export function AddFeedDialog({ onClose, toast }: { onClose: () => void; toast: 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? 'Adding…' : 'Add'}
+          <button type="submit" className="primary" disabled={busy || (!!page && !selector.trim())}>
+            {busy ? 'Adding…' : page ? 'Follow this list' : 'Add'}
           </button>
         </div>
       </form>

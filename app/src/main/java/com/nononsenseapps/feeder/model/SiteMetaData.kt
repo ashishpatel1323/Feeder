@@ -8,6 +8,8 @@ data class SiteMetaData(
     val url: URL,
     val alternateFeedLinks: List<AlternateLink>,
     val feedImage: String?,
+    /** Lists of links on a page without feeds, to follow one as a page feed (only when asked for). */
+    val pageLists: List<PageFeed.PageList> = emptyList(),
 )
 
 @Immutable

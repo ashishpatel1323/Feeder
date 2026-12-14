@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        { "header": "x-frame-options", "operation": "remove" },
+        { "header": "content-security-policy", "operation": "remove" }
+      ]
+    },
+    "condition": {
+      "initiatorDomains": ["localhost", "127.0.0.1", "feeder-web-snowy.vercel.app"],
+      "resourceTypes": ["sub_frame"]
+    }
+  }
+]

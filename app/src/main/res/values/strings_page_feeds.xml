@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Add feed: a page with no RSS offers its lists of links as feeds (PageFeed.kt) -->
+    <string name="page_feed_result_title">Follow %1$d links on %2$s (no RSS)</string>
+    <string name="open_in_web_page">Web page</string>
+</resources>

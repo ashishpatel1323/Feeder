@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nononsenseapps.feeder.FeederApplication
+import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.base.DIAwareViewModel
 import com.nononsenseapps.feeder.data.suggestions.SuggestedFeedRepository
@@ -12,6 +13,7 @@ import com.nononsenseapps.feeder.model.FeedParserError
 import com.nononsenseapps.feeder.model.HttpError
 import com.nononsenseapps.feeder.model.NoAlternateFeeds
 import com.nononsenseapps.feeder.model.NotInitializedYet
+import com.nononsenseapps.feeder.model.PageFeed
 import com.nononsenseapps.feeder.model.SiteMetaData
 import com.nononsenseapps.feeder.util.Either
 import com.nononsenseapps.feeder.util.flatMap
@@ -48,7 +50,7 @@ class SearchFeedViewModel(
 
     fun searchForFeeds(initialUrl: URL): Flow<Either<FeedParserError, SearchResult>> =
         flow {
-            siteMetaData = feedParser.getSiteMetaData(initialUrl)
+            siteMetaData = feedParser.getSiteMetaData(initialUrl, findPageLists = true)
             // Flow collection makes this block concurrent with map below
             val initialSiteMetaData = siteMetaData
 
@@ -64,7 +66,13 @@ class SearchFeedViewModel(
                         }
                     }
                     if (metaData.alternateFeedLinks.isEmpty()) {
-                        emit(Either.Left(NoAlternateFeeds(initialUrl.toString())))
+                        // No feed: offer the page's lists of links as page feeds (see PageFeed)
+                        metaData.pageLists.forEach {
+                            emit(Either.Right(URL(PageFeed.makeUrl(initialUrl.toString(), it.selector))))
+                        }
+                        if (metaData.pageLists.isEmpty()) {
+                            emit(Either.Left(NoAlternateFeeds(initialUrl.toString())))
+                        }
                     }
                 }.onLeft {
                     if (it is HttpError) {
@@ -74,6 +82,7 @@ class SearchFeedViewModel(
                 }
         }.map { urlResult ->
             urlResult.flatMap { url ->
+                pageListResult(url)?.let { return@flatMap Either.Right(it) }
                 // Header only: a big podcast feed is megabytes of episodes nobody sees here
                 feedParser
                     .parseFeedPreviewUrl(url)
@@ -101,6 +110,18 @@ class SearchFeedViewModel(
                     }
             }
         }.flowOn(Dispatchers.Default)
+
+    /** A result for a page feed offered above: built from the page already read, no download. */
+    private fun pageListResult(url: URL): SearchResult? {
+        val (_, selector) = PageFeed.parts(url.toString()) ?: return null
+        val list = siteMetaData.getOrNull()?.pageLists?.firstOrNull { it.selector == selector } ?: return null
+        return SearchResult(
+            title = application.getString(R.string.page_feed_result_title, list.count, url.host),
+            url = url.toString(),
+            description = list.samples.joinToString("\n"),
+            feedImage = siteMetaData.getOrNull()?.feedImage ?: "",
+        )
+    }
 
     private suspend fun handleHttpError(httpError: HttpError) {
         httpError.retryAfterSeconds?.let { retryAfterSeconds ->
