@@ -36,6 +36,8 @@
   --text-3: #5c6760;
   --border: #d6ddd7;
   --accent: #1f7a4d;
+  /* Backing for other sites' pages shown in Feeder (Web page pane): they expect white in every theme */
+  --page-white: #fff;
   --accent-ink: #ffffff;
   --accent-soft: #cdeedb;
   --danger: #b3261e;
@@ -15063,11 +15065,11 @@ html.offline-on #root {
   width: 100%;
   border: 0;
   /* Web pages are made for a white page, whatever Feeder's theme */
-  background: #fff;
+  background: var(--page-white);
 }
 [data-theme='paper'] .web-page-loading {
   animation: none;
-  background: #000;
+  background: var(--text);
 }
 [data-theme='paper'] .web-page-frame {
   filter: grayscale(1);
@@ -15123,12 +15125,12 @@ html.offline-on #root {
   font-size: var(--fs-sm);
 }
 [data-theme='paper'] .form label.page-list.on {
-  background: #000;
-  color: #fff;
-  border-color: #000;
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
 }
 [data-theme='paper'] .form label.page-list.on .page-list-sample {
-  color: #fff;
+  color: var(--bg);
 }
 .web-page-ask {
   flex: 1;
