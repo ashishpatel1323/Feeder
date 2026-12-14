@@ -11,6 +11,7 @@ import {
   summariseArticle,
   ARTICLE_PROMPT,
   summarisePage,
+  summariseZimPage,
   PAGE_PROMPT,
   needsMac,
   parseStamp,
@@ -202,6 +203,15 @@ describe('making summaries', () => {
     expect(claudeCode.at(-1)!.startsWith(PAGE_PROMPT)).toBe(true)
     expect(claudeCode.at(-1)).toContain('<book>Belonging — Chapter One</book>')
     expect(claudeCode.at(-1)).toContain('Rajiv was twenty-one.')
+  })
+
+  it('ZIM pages: summarised like an article from the page text, which travels with a local ask', async () => {
+    await summariseZimPage('zim:book9:A/Hub', 'Hub — Hub Architecture', 'Hub connects people.', 'local')
+    expect((await loadSummaries())['z:zim:book9:A/Hub'].v).toMatchObject({ s: 'asked', src: 'Hub connects people.' })
+    await makeAskedSummaries(async () => cues)
+    expect((await loadSummaries())['z:zim:book9:A/Hub'].v).toMatchObject({ s: 'done', via: 'mac' })
+    expect(claudeCode.at(-1)!.startsWith(ARTICLE_PROMPT)).toBe(true)
+    expect(claudeCode.at(-1)).toContain('<article>\nHub connects people.\n</article>')
   })
 
   it('a newer summary from another device wins, an older one is ignored', async () => {

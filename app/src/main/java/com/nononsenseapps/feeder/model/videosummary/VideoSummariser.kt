@@ -113,9 +113,26 @@ class VideoSummariser(
         title: String,
         text: String,
         claude: String,
+    ) = summariseShownText(pageSummaryKey(bookId, cfi), title, text, claude, PAGE_PROMPT, ::pageInput, MAX_PAGE_CHARS)
+
+    /** The ZIM page that's open, summarised like an article; its text goes with a local ask. */
+    suspend fun summariseZimPage(
+        highlightKey: String,
+        title: String,
+        text: String,
+        claude: String,
+    ) = summariseShownText(zimSummaryKey(highlightKey), title, text, claude, ARTICLE_PROMPT, ::articleInput, MAX_ZIM_SRC_CHARS)
+
+    private suspend fun summariseShownText(
+        key: String,
+        title: String,
+        text: String,
+        claude: String,
+        prompt: String,
+        input: (String, String) -> String,
+        maxSrc: Int,
         now: Long = System.currentTimeMillis(),
     ) {
-        val key = pageSummaryKey(bookId, cfi)
         val by = ThisDevice.get(app).name.value
         val base = VideoSummary(s = VideoSummary.WORKING, asked = now, t = title, c = claude, by = by.ifBlank { null })
         if (text.isBlank()) {
@@ -123,13 +140,13 @@ class VideoSummariser(
             return
         }
         if (claude != VideoSummary.CLOUD) {
-            summaries.put(key, base.copy(s = VideoSummary.ASKED, src = text.take(MAX_PAGE_CHARS)))
+            summaries.put(key, base.copy(s = VideoSummary.ASKED, src = text.take(maxSrc)))
             return
         }
         summaries.put(key, base.copy(at = now))
         val done =
             try {
-                val answer = askCloud(PAGE_PROMPT, pageInput(title, text))
+                val answer = askCloud(prompt, input(title, text))
                 base.copy(s = VideoSummary.DONE, via = "cloud", text = answer.trim(), at = System.currentTimeMillis())
             } catch (e: Exception) {
                 base.copy(s = VideoSummary.FAILED, err = e.message ?: e.toString(), at = System.currentTimeMillis())

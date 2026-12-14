@@ -64,6 +64,10 @@ export const PAGE_PROMPT = [
 export const MAX_PAGE_CHARS = 20_000
 export const pageKey = (bookId: string, cfi: string) => `p:${bookId}:${cfi}`
 export const isPageKey = (key: string) => key.startsWith('p:')
+/** ZIM pages: keyed "z:" + the page's highlight item id (zim:<book>:<path>); the text travels with a phone's ask */
+export const zimKey = (zimItemId: string) => `z:${zimItemId}`
+export const isZimKey = (key: string) => key.startsWith('z:')
+export const MAX_ZIM_SRC_CHARS = 40_000
 export function pageInput(title: string, text: string): string {
   const t = text.replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PAGE_CHARS)
   return `<book>${title.trim() || 'Book'}</book>\n\n<page>\n${t}\n</page>`
@@ -303,8 +307,25 @@ export async function summariseVideo(videoId: string, title: string, cues: reado
 }
 
 /** Summarise an ebook page (its text as shown) with the chosen Claude. The Mac gets the text with the ask. */
-export async function summarisePage(bookId: string, cfi: string, title: string, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
-  const key = pageKey(bookId, cfi)
+export function summarisePage(bookId: string, cfi: string, title: string, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
+  return summariseShownText(pageKey(bookId, cfi), title, text, claude, PAGE_PROMPT, pageInput, MAX_PAGE_CHARS, now)
+}
+
+/** Summarise the ZIM page that's open (its text as shown), like an article. The Mac gets the text with the ask. */
+export function summariseZimPage(zimItemId: string, title: string, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
+  return summariseShownText(zimKey(zimItemId), title, text, claude, ARTICLE_PROMPT, articleInput, MAX_ZIM_SRC_CHARS, now)
+}
+
+async function summariseShownText(
+  key: string,
+  title: string,
+  text: string,
+  claude: SummaryClaude,
+  prompt: string,
+  input: (title: string, text: string) => string,
+  maxSrc: number,
+  now: number,
+): Promise<void> {
   const by = deviceName()
   const base: SummaryValue = { s: 'working', asked: now, t: title, c: claude, ...(by ? { by } : {}) }
   if (!text.trim()) {
@@ -312,13 +333,12 @@ export async function summarisePage(bookId: string, cfi: string, title: string, 
     return
   }
   if (claude === 'local' && !(await claudeCodeHere())) {
-    await putSummary(key, { ...base, s: 'asked', src: text.slice(0, MAX_PAGE_CHARS) })
+    await putSummary(key, { ...base, s: 'asked', src: text.slice(0, maxSrc) })
     return
   }
   await putSummary(key, { ...base, at: now }, now, claude === 'cloud')
   try {
-    const input = pageInput(title, text)
-    const answer = claude === 'cloud' ? await askClaudeCloud(PAGE_PROMPT, input) : await askClaudeCode(`${PAGE_PROMPT}\n\n${input}`)
+    const answer = claude === 'cloud' ? await askClaudeCloud(prompt, input(title, text)) : await askClaudeCode(`${prompt}\n\n${input(title, text)}`)
     await putSummary(key, { ...base, s: 'done', via: claude === 'cloud' ? 'cloud' : 'mac', text: answer.trim(), at: Date.now() })
   } catch (e) {
     await putSummary(key, { ...base, s: 'failed', err: e instanceof Error ? e.message : String(e), at: Date.now() })
@@ -371,6 +391,9 @@ export async function makeAskedSummaries(
       if (isPageKey(id)) {
         if (!asked.src?.trim()) throw new Error('This page has no text to summarise')
         text = await askClaudeCode(`${PAGE_PROMPT}\n\n${pageInput(asked.t, asked.src)}`)
+      } else if (isZimKey(id)) {
+        if (!asked.src?.trim()) throw new Error('This page has no text to summarise')
+        text = await askClaudeCode(`${ARTICLE_PROMPT}\n\n${articleInput(asked.t, asked.src)}`)
       } else if (isArticleKey(id)) {
         const body = await loadArticle(id.slice(2), asked.t, asked.u ?? null)
         if (!body.trim()) throw new Error('Couldn’t read this article')

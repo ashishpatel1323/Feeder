@@ -141,6 +141,11 @@ fun pageInput(
     return "<book>${title.trim().ifBlank { "Book" }}</book>\n\n<page>\n$t\n</page>"
 }
 
+/** A ZIM page's summary key: "z:" + its highlight key (the same on every device). */
+fun zimSummaryKey(highlightKey: String): String = "z:$highlightKey"
+
+const val MAX_ZIM_SRC_CHARS = 40_000
+
 /** An article's summary key, the same on every device: "a:" + feed URL + newline + guid. */
 fun articleSummaryKey(
     feedUrl: String,
