@@ -1,6 +1,13 @@
 package com.nononsenseapps.feeder.ui.compose.transcript
 
 import android.content.ClipData
+import com.nononsenseapps.feeder.db.room.FeedItemDao
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.youtube.youtubeVideoId
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
@@ -115,6 +122,28 @@ fun TranscriptPanel(
     LaunchedEffect(itemId) { transcripts.load(itemId) }
     val state by remember(itemId) { transcripts.state(itemId) }.collectAsState(transcripts.current(itemId))
 
+    // Videos: Summarise with Claude (VideoSummaries)
+    val summaries: VideoSummaries by di.instance()
+    val summariser: VideoSummariser by di.instance()
+    val itemDao: FeedItemDao by di.instance()
+    val scope = rememberCoroutineScope()
+    val videoRef by produceState<Pair<String, String>?>(null, itemId, video) {
+        value =
+            if (!video) {
+                null
+            } else {
+                withContext(Dispatchers.IO) { itemDao.loadFeedItem(itemId) }?.let { item ->
+                    youtubeVideoId(item.link)?.let { it to item.plainTitle }
+                }
+            }
+    }
+    val allSummaries by summaries.all.collectAsState()
+    val claude by summaries.claude.collectAsState()
+    val summary = videoRef?.let { allSummaries[it.first] }
+    val summarise: (String) -> Unit = { c ->
+        videoRef?.let { (id, title) -> scope.launch { summariser.summarise(id, title, state.cues, c) } }
+    }
+
     TranscriptView(
         cues = state.cues,
         positionMs = positionMs,
@@ -123,6 +152,12 @@ fun TranscriptPanel(
         copyText = { transcripts.plainText(itemId) },
         chapters = chapters,
         modifier = modifier,
+        headActions = {
+            if (videoRef != null && summary == null && state.cues.isNotEmpty()) SummariseChip { summarise(claude) }
+        },
+        top = {
+            if (summary != null) VideoSummaryCard(summary = summary, claude = claude, onSummarise = summarise, onSeek = onSeek)
+        },
         status = {
             TranscriptStatusRow(
                 state = state,
@@ -152,6 +187,10 @@ fun TranscriptView(
     modifier: Modifier = Modifier,
     chapters: List<TranscriptChapter>? = null,
     pendingText: String? = null,
+    /** More buttons before Search and Copy (Summarise on videos) */
+    headActions: @Composable () -> Unit = {},
+    /** Above the lines, which scroll on their own (a video's summary) */
+    top: @Composable () -> Unit = {},
     status: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -174,6 +213,7 @@ fun TranscriptView(
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.Top) {
             Box(modifier = Modifier.weight(1f)) { status() }
+            if (!searchOpen) headActions()
             if (cues.isNotEmpty() && !searchOpen) {
                 IconButton(onClick = { searchOpen = true }) {
                     Icon(Icons.Default.Search, contentDescription = stringResource(R.string.transcript_search))
@@ -209,6 +249,7 @@ fun TranscriptView(
                 },
             )
         }
+        top()
         val sections = remember(cues, chapters) { chapters?.let { transcriptSections(cues, it) }.orEmpty() }
         if (cues.isNotEmpty() && sections.isNotEmpty() && !(searchOpen && query.isNotBlank())) {
             SectionedTranscriptLines(

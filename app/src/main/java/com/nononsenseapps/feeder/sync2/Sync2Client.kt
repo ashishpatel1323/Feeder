@@ -87,6 +87,8 @@ const val SYNC2_SERVER = "https://feeder-web-snowy.vercel.app"
  *     audiobook's transcript, in book time ([AudiobookTranscripts]). Never changes; not kept in sync2_known
  *   abtxon (key: audiobook id)    {"on": true/false}: "Transcribe this book" turned on or off, newest
  *     ts wins, so the Mac works ahead for a book turned on here. Not kept in sync2_known
+ *   ytsum (key: YouTube video id) [com.nononsenseapps.feeder.model.videosummary.VideoSummary]: a
+ *                                video's summary from its transcript, asked for on any device
  *   brief (key: playlist id)     [com.nononsenseapps.feeder.model.briefs.Brief]: a playlist's brief,
  *     asked for on any device and written by Claude Code in Feeder for Mac (newest wins)
  *
@@ -114,6 +116,7 @@ class Sync2Client(
     private val recent: CentralHistory by instance()
     private val audiobookTranscripts: com.nononsenseapps.feeder.model.audiobooks.AudiobookTranscripts by instance()
     private val briefs: com.nononsenseapps.feeder.model.briefs.PlaylistBriefs by instance()
+    private val videoSummaries: com.nononsenseapps.feeder.model.videosummary.VideoSummaries by instance()
     private val app: android.app.Application by instance()
     private val thisDevice by lazy { ThisDevice.get(app) }
 
@@ -609,6 +612,13 @@ class Sync2Client(
             if (kn == null || b.ts > kn.ts) out += Pending(BRIEF, id, b.v.toValue(), maxOf(b.ts, (kn?.ts ?: 0) + 1))
         }
 
+        // Video summaries asked for or made here since they were last exchanged
+        val knownSums = dao.getKnownWithPrefix("$YTSUM\n").associateBy { it.k.removePrefix("$YTSUM\n") }
+        for ((id, b) in videoSummaries.all.value) {
+            val kn = knownSums[id]
+            if (kn == null || b.ts > kn.ts) out += Pending(YTSUM, id, b.v.toValue(), maxOf(b.ts, (kn?.ts ?: 0) + 1))
+        }
+
         // History events noted here and not sent yet
         for (e in history.unsynced()) out += Pending(HISTORY, e.id, e.toValue(), maxOf(1L, e.at))
 
@@ -856,6 +866,7 @@ class Sync2Client(
                 }
 
                 BRIEF -> briefs.applyRemote(key, v, ts)
+                YTSUM -> videoSummaries.applyRemote(key, v, ts)
 
                 "bookcover" -> {
                     (v as? Map<*, *>)?.let { m -> (m["url"] as? String)?.let { shelfMarks.applyRemoteCover(key, it, ts) } }
@@ -1005,6 +1016,7 @@ class Sync2Client(
         const val PLAYLIST_ORDER_KEY = "main"
         const val ABTXON = "abtxon"
         const val BRIEF = "brief"
+        const val YTSUM = "ytsum"
         const val RECENT = "recent"
 
         /** The Dropbox sign-in as synced, in the same field order as the web app's DropboxLink. */
