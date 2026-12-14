@@ -2,6 +2,15 @@ package com.nononsenseapps.feeder.model.videosummary
 
 import android.app.Application
 import com.nononsenseapps.feeder.archmodel.Repository
+import com.nononsenseapps.feeder.blob.blobFile
+import com.nononsenseapps.feeder.blob.blobFullFile
+import com.nononsenseapps.feeder.blob.blobFullInputStream
+import com.nononsenseapps.feeder.blob.blobInputStream
+import com.nononsenseapps.feeder.db.room.FeedItemDao
+import com.nononsenseapps.feeder.db.room.FeedItemForFetching
+import com.nononsenseapps.feeder.model.FullTextParser
+import com.nononsenseapps.feeder.util.FilePathProvider
+import org.jsoup.Jsoup
 import com.nononsenseapps.feeder.crypto.AesCbcWithIntegrity
 import com.nononsenseapps.feeder.model.transcript.TranscriptCue
 import com.nononsenseapps.feeder.sync2.SYNC2_SERVER
@@ -32,6 +41,9 @@ class VideoSummariser(
     private val repository: Repository by instance()
     private val okHttpClient: OkHttpClient by instance()
     private val summaries: VideoSummaries by instance()
+    private val itemDao: FeedItemDao by instance()
+    private val fullTextParser: FullTextParser by instance()
+    private val filePathProvider: FilePathProvider by instance()
     private val client by lazy { okHttpClient.newBuilder().readTimeout(5, TimeUnit.MINUTES).callTimeout(6, TimeUnit.MINUTES).build() }
 
     suspend fun summarise(
@@ -55,7 +67,7 @@ class VideoSummariser(
         summaries.put(videoId, base.copy(at = now))
         val done =
             try {
-                val text = askCloud(title, transcript)
+                val text = askCloud(SUMMARY_PROMPT, summaryInput(title, transcript))
                 base.copy(s = VideoSummary.DONE, via = "cloud", text = text.trim(), at = System.currentTimeMillis())
             } catch (e: Exception) {
                 base.copy(s = VideoSummary.FAILED, err = e.message ?: e.toString(), at = System.currentTimeMillis())
@@ -63,9 +75,62 @@ class VideoSummariser(
         summaries.put(videoId, done)
     }
 
+    /**
+     * An article: local asks the Mac (it reads the page itself); cloud sends the full text when it
+     * can be had, else the feed's text.
+     */
+    suspend fun summariseArticle(
+        itemId: Long,
+        claude: String,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val item = withContext(Dispatchers.IO) { itemDao.loadFeedItemWithFeed(itemId) } ?: return
+        val key = articleSummaryKey(item.feedUrl.toString(), item.guid)
+        val title = item.plainTitle
+        val by = ThisDevice.get(app).name.value
+        val base = VideoSummary(s = VideoSummary.WORKING, asked = now, t = title, c = claude, by = by.ifBlank { null }, u = item.link)
+        if (claude != VideoSummary.CLOUD) {
+            summaries.put(key, base.copy(s = VideoSummary.ASKED))
+            return
+        }
+        summaries.put(key, base.copy(at = now))
+        val done =
+            try {
+                val text = articleText(itemId, item.link)
+                if (text.isBlank()) throw IllegalStateException("This article has no text to summarise")
+                val answer = askCloud(ARTICLE_PROMPT, articleInput(title, text))
+                base.copy(s = VideoSummary.DONE, via = "cloud", text = answer.trim(), at = System.currentTimeMillis())
+            } catch (e: Exception) {
+                base.copy(s = VideoSummary.FAILED, err = e.message ?: e.toString(), at = System.currentTimeMillis())
+            }
+        summaries.put(key, done)
+    }
+
+    private suspend fun articleText(
+        itemId: Long,
+        link: String?,
+    ): String =
+        withContext(Dispatchers.IO) {
+            if (!blobFullFile(itemId, filePathProvider.fullArticleDir).isFile && link != null) {
+                fullTextParser.parseFullArticleIfMissing(
+                    object : FeedItemForFetching {
+                        override val id = itemId
+                        override val link = link
+                    },
+                )
+            }
+            val stream =
+                when {
+                    blobFullFile(itemId, filePathProvider.fullArticleDir).isFile -> blobFullInputStream(itemId, filePathProvider.fullArticleDir)
+                    blobFile(itemId, filePathProvider.articleDir).isFile -> blobInputStream(itemId, filePathProvider.articleDir)
+                    else -> null
+                }
+            stream?.use { Jsoup.parse(it, null, link ?: "").body().wholeText() } ?: ""
+        }
+
     private suspend fun askCloud(
-        title: String,
-        transcript: String,
+        system: String,
+        input: String,
     ): String {
         val remote = repository.getSyncRemote()
         if (!remote.hasSyncChain() || remote.secretKey.isBlank()) throw IllegalStateException("Claude cloud needs Sync turned on (Settings › Sync)")
@@ -75,8 +140,8 @@ class VideoSummariser(
             JSONObject()
                 .put("account", keys.account)
                 .put("auth", keys.auth)
-                .put("system", SUMMARY_PROMPT)
-                .put("input", summaryInput(title, transcript))
+                .put("system", system)
+                .put("input", input)
                 .toString()
         return withContext(Dispatchers.IO) {
             val request =

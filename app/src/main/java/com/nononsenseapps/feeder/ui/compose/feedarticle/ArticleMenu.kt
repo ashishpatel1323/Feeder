@@ -70,6 +70,8 @@ class ArticleMenuActions(
     val onToggleWebPage: (() -> Unit)? = null,
     val onOpenInBrowser: (() -> Unit)? = null,
     val onSummarize: (() -> Unit)? = null,
+    /** The older summary through your own OpenAI-style API (Settings), when one is set up */
+    val onSummarizeApi: (() -> Unit)? = null,
     val translated: Boolean = false,
     val onTranslate: (() -> Unit)? = null,
     val fastReading: Boolean = false,
@@ -158,6 +160,7 @@ private fun ArticleMenuItems(
     val hasTools = menu.onSummarize != null || menu.onTranslate != null || menu.onToggleFastReading != null || menu.onSpeedRead != null
     if (hasTools) HorizontalDivider()
     menu.onSummarize?.let { MenuEntry(Icons.Outlined.AutoAwesome, stringResource(R.string.summarize), run(it)) }
+    menu.onSummarizeApi?.let { MenuEntry(Icons.Outlined.AutoAwesome, stringResource(R.string.summarize_with_api), run(it)) }
     menu.onTranslate?.let {
         MenuEntry(
             Icons.Default.Translate,

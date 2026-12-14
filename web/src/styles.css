@@ -10907,6 +10907,21 @@ mark.sr-mark {
   overflow-y: auto;
   padding: var(--sp-1) 0 var(--sp-2);
 }
+/* An article's Claude summary, above its text */
+.article-claude-summary {
+  margin: var(--sp-3) 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+}
+.article-claude-summary .vsum-text {
+  font-size: 15px;
+}
+.article-claude-summary .vsum {
+  max-height: none;
+  margin: 0;
+  background: transparent;
+}
 /* A video's summary above its transcript (VideoSummaryCard.tsx) */
 .vsum-start {
   margin: 6px 6px 0 0;

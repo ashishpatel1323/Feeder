@@ -134,7 +134,7 @@ class MacBrief {
       // Video summaries other devices asked Claude Code for (videoSummary.ts)
       const { makeAskedSummaries } = await import('./videoSummary')
       const { loadVideoCues } = await import('./youtubeTranscript')
-      if (await makeAskedSummaries(loadVideoCues)) await sync()
+      if (await makeAskedSummaries(loadVideoCues, (id, t, u) => fullArticleText({ id, t, u }))) await sync()
     } finally {
       this.running = false
     }

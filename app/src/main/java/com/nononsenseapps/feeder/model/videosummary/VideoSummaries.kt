@@ -31,6 +31,8 @@ data class VideoSummary(
     val text: String? = null,
     val err: String? = null,
     val at: Long? = null,
+    /** An article's link, so the Mac can read it (articles only) */
+    val u: String? = null,
 ) {
     fun toValue(): Map<String, Any?> =
         buildMap {
@@ -43,6 +45,7 @@ data class VideoSummary(
             text?.let { put("text", it) }
             err?.let { put("err", it) }
             at?.let { put("at", it) }
+            u?.let { put("u", it) }
         }
 
     /** Waiting for the Mac app, and not left hanging for days. */
@@ -71,6 +74,7 @@ data class VideoSummary(
                 text = m["text"] as? String,
                 err = m["err"] as? String,
                 at = (m["at"] as? Number)?.toLong(),
+                u = m["u"] as? String,
             )
         }
     }
@@ -96,6 +100,32 @@ const val SUMMARY_PROMPT =
         "over 30 minutes."
 
 const val MAX_TRANSCRIPT_CHARS = 200_000
+
+/** Articles get the same summary; same text as the web app's ARTICLE_PROMPT. */
+const val ARTICLE_PROMPT =
+    "You are a patient tutor. The person wants to learn what this article says, from its text. " +
+        "Start with the big picture in a sentence or two: what the article is about and its main point. " +
+        "Then go through its main parts in order and show how they connect, with a concrete example from the article where it helps. " +
+        "Use plain words and define jargon the first time it appears. Skip ads, newsletter plugs and links to other stories. " +
+        "Never add claims the article doesn't make. End with **Key takeaways**: 3 to 5 bullets. " +
+        "Write Markdown: short paragraphs, bullets for lists. Keep it focused: about 150 to 350 words, shorter for short articles."
+
+const val MAX_ARTICLE_CHARS = 60_000
+
+/** An article's summary key, the same on every device: "a:" + feed URL + newline + guid. */
+fun articleSummaryKey(
+    feedUrl: String,
+    guid: String,
+): String = "a:$feedUrl\n$guid"
+
+fun articleInput(
+    title: String,
+    text: String,
+): String {
+    val t = text.replace(Regex("\n{3,}"), "\n\n").trim()
+    val body = if (t.length > MAX_ARTICLE_CHARS) "${t.take(MAX_ARTICLE_CHARS)}\n[The rest of the article was cut: it is too long.]" else t
+    return "<title>${title.trim().ifBlank { "Article" }}</title>\n\n<article>\n$body\n</article>"
+}
 
 /** 75 000 ms → "1:15", 3 723 000 → "1:02:03" (same as the web app) */
 fun summaryStamp(ms: Long): String {

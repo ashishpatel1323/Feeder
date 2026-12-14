@@ -428,6 +428,10 @@ fun ArticleScreen(
     var showTextSize by remember { mutableStateOf(false) }
     if (showTextSize) ReaderTextSizeSheet(onDismiss = { showTextSize = false })
     val isArticle = itemKindHere == ItemKind.ARTICLE
+    // Summarise: Claude (Settings › Summaries chooses Claude Code on the Mac or Claude cloud)
+    val summariseWithClaude =
+        com.nononsenseapps.feeder.ui.compose.transcript
+            .rememberSummariseArticle()
     val hasLink = !viewState.articleLink.isNullOrBlank()
     val menuActions =
         ArticleMenuActions(
@@ -443,7 +447,8 @@ fun ArticleScreen(
             webPage = showOriginalPage,
             onToggleWebPage = if (isArticle && hasLink) onToggleOriginalPage else null,
             onOpenInBrowser = if (hasLink) onOpenInCustomTab else null,
-            onSummarize = if (viewState.showSummarize) onSummarize else null,
+            onSummarize = if (isArticle && viewState.articleId > ID_UNSET) ({ summariseWithClaude(viewState.articleId, null) }) else null,
+            onSummarizeApi = if (viewState.showSummarize) onSummarize else null,
             translated = viewState.isShowingTranslated,
             onTranslate = if (viewState.showTranslate) onTranslate else null,
             fastReading = fastReading,
@@ -923,6 +928,17 @@ fun ArticleContent(
             } ?: LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        if (viewState.articleId > ID_UNSET) {
+            // Always one child (empty until a summary is asked for), so offsetCounter stays right
+            offsetCounter++
+            androidx.compose.foundation.layout.Box {
+                com.nononsenseapps.feeder.ui.compose.transcript.ArticleSummaryCard(
+                    itemId = viewState.articleId,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
 
         if (viewState.openAiSummary !is OpenAISummaryState.Empty) {

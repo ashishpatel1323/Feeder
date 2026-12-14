@@ -66,4 +66,12 @@ class VideoSummaryTest {
         assertTrue(SUMMARY_PROMPT.startsWith("You are a patient tutor."))
         assertTrue(SUMMARY_PROMPT.contains("Key takeaways"))
     }
+
+    @Test
+    fun articleKeyAndInputMatchTheWebApp() {
+        assertEquals("a:https://x/feed.xml\nguid-1", articleSummaryKey("https://x/feed.xml", "guid-1"))
+        assertEquals("<title>Tigers</title>\n\n<article>\nOne.\n\nTwo.\n</article>", articleInput(" Tigers ", "One.\n\n\n\nTwo."))
+        val v = VideoSummary(s = VideoSummary.ASKED, asked = 1, t = "T", u = "https://x/a")
+        assertEquals("https://x/a", VideoSummary.fromValue(v.toValue())?.u)
+    }
 }

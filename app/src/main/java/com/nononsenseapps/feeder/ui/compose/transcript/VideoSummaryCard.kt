@@ -34,7 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,7 +55,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.db.room.FeedItemDao
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.videosummary.articleSummaryKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.kodein.di.compose.LocalDI
+import org.kodein.di.instance
 import com.nononsenseapps.feeder.model.videosummary.StoredVideoSummary
 import com.nononsenseapps.feeder.model.videosummary.VideoSummary
 import com.nononsenseapps.feeder.model.videosummary.parseSummaryStamp
@@ -295,4 +307,41 @@ internal fun summaryBlocks(text: String): List<SummaryBlock> {
     }
     flush()
     return out
+}
+
+/** Summarise an article with the chosen Claude, from anywhere (keeps going if the screen closes). */
+@Composable
+fun rememberSummariseArticle(): (itemId: Long, claude: String?) -> Unit {
+    val di = LocalDI.current
+    val summariser: VideoSummariser by di.instance()
+    val summaries: VideoSummaries by di.instance()
+    val appScope: ApplicationCoroutineScope by di.instance()
+    return remember(summariser) {
+        { itemId, claude -> appScope.launch { summariser.summariseArticle(itemId, claude ?: summaries.claude.value) } }
+    }
+}
+
+/** An article's Claude summary, above its text (nothing until one is asked for). */
+@Composable
+fun ArticleSummaryCard(
+    itemId: Long,
+    modifier: Modifier = Modifier,
+) {
+    val di = LocalDI.current
+    val summaries: VideoSummaries by di.instance()
+    val itemDao: FeedItemDao by di.instance()
+    val key by produceState<String?>(null, itemId) {
+        value = withContext(Dispatchers.IO) { itemDao.loadFeedItemWithFeed(itemId) }?.let { articleSummaryKey(it.feedUrl.toString(), it.guid) }
+    }
+    val all by summaries.all.collectAsState()
+    val claude by summaries.claude.collectAsState()
+    val summarise = rememberSummariseArticle()
+    val summary = key?.let { all[it] } ?: return
+    VideoSummaryCard(
+        summary = summary,
+        claude = claude,
+        onSummarise = { summarise(itemId, it) },
+        onSeek = {},
+        modifier = modifier,
+    )
 }

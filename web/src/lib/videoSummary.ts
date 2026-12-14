@@ -40,6 +40,19 @@ export const SUMMARY_PROMPT = [
   'over 30 minutes.',
 ].join(' ')
 
+/** Articles get the same summary (Learn-style), keyed "a:<item id>" in the same store. */
+export const ARTICLE_PROMPT = [
+  'You are a patient tutor. The person wants to learn what this article says, from its text.',
+  'Start with the big picture in a sentence or two: what the article is about and its main point.',
+  'Then go through its main parts in order and show how they connect, with a concrete example from the article where it helps.',
+  'Use plain words and define jargon the first time it appears. Skip ads, newsletter plugs and links to other stories.',
+  "Never add claims the article doesn't make. End with **Key takeaways**: 3 to 5 bullets.",
+  'Write Markdown: short paragraphs, bullets for lists. Keep it focused: about 150 to 350 words, shorter for short articles.',
+].join(' ')
+export const MAX_ARTICLE_CHARS = 60_000
+export const articleKey = (itemId: string) => `a:${itemId}`
+export const isArticleKey = (key: string) => key.startsWith('a:')
+
 export type SummaryState = 'asked' | 'working' | 'done' | 'failed'
 export type SummaryClaude = 'local' | 'cloud'
 
@@ -60,6 +73,8 @@ export interface SummaryValue {
   err?: string
   /** When it was written */
   at?: number
+  /** An article's link, so the Mac can read it (articles only) */
+  u?: string
 }
 
 export interface StoredSummary {
@@ -85,6 +100,7 @@ export function summaryFromValue(v: unknown): SummaryValue | null {
   if (typeof r.text === 'string') out.text = r.text
   if (typeof r.err === 'string') out.err = r.err
   if (typeof r.at === 'number') out.at = r.at
+  if (typeof r.u === 'string') out.u = r.u
   return out
 }
 
@@ -143,6 +159,12 @@ export function summaryInput(title: string, transcript: string): string {
 /** For `claude -p`, which takes one prompt: instructions, then the video. */
 export function localPrompt(title: string, transcript: string): string {
   return `${SUMMARY_PROMPT}\n\n${summaryInput(title, transcript)}`
+}
+
+export function articleInput(title: string, text: string): string {
+  const t = text.replace(/\n{3,}/g, '\n\n').trim()
+  const body = t.length > MAX_ARTICLE_CHARS ? `${t.slice(0, MAX_ARTICLE_CHARS)}\n[The rest of the article was cut: it is too long.]` : t
+  return `<title>${title.trim() || 'Article'}</title>\n\n<article>\n${body}\n</article>`
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,7 +241,7 @@ export async function askClaudeCode(prompt: string): Promise<string> {
 }
 
 /** Claude cloud through this app's backend, proved with the sync account. */
-export async function askClaudeCloud(title: string, transcript: string): Promise<string> {
+export async function askClaudeCloud(system: string, input: string): Promise<string> {
   const { getSyncState, deriveKeys } = await import('./sync2')
   const state = await getSyncState()
   if (!state) throw new Error('Claude cloud needs Sync turned on (Settings › Sync)')
@@ -228,7 +250,7 @@ export async function askClaudeCloud(title: string, transcript: string): Promise
   const res = await fetch('/api/v2/summarise', {
     method: 'POST',
     headers: apiHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify({ account: keys.account, auth: keys.auth, system: SUMMARY_PROMPT, input: summaryInput(title, transcript) }),
+    body: JSON.stringify({ account: keys.account, auth: keys.auth, system, input }),
   })
   const j = (await res.json().catch(() => ({}))) as { text?: string; error?: string }
   if (!res.ok || typeof j.text !== 'string') throw new Error(j.error || `Claude cloud failed (${res.status})`)
@@ -254,10 +276,33 @@ export async function summariseVideo(videoId: string, title: string, cues: reado
   }
   await putSummary(videoId, { ...base, at: now }, now, claude === 'cloud')
   try {
-    const text = claude === 'cloud' ? await askClaudeCloud(title, transcript) : await askClaudeCode(localPrompt(title, transcript))
+    const text = claude === 'cloud' ? await askClaudeCloud(SUMMARY_PROMPT, summaryInput(title, transcript)) : await askClaudeCode(localPrompt(title, transcript))
     await putSummary(videoId, { ...base, s: 'done', via: claude === 'cloud' ? 'cloud' : 'mac', text: text.trim(), at: Date.now() })
   } catch (e) {
     await putSummary(videoId, { ...base, s: 'failed', err: e instanceof Error ? e.message : String(e), at: Date.now() })
+  }
+}
+
+/** Summarise an article (its full text, else the feed's text) with the chosen Claude. */
+export async function summariseArticle(itemId: string, title: string, link: string | null, text: string, claude: SummaryClaude, now = Date.now()): Promise<void> {
+  const key = articleKey(itemId)
+  const by = deviceName()
+  const base: SummaryValue = { s: 'working', asked: now, t: title, c: claude, ...(by ? { by } : {}), ...(link ? { u: link } : {}) }
+  if (claude === 'local' && !(await claudeCodeHere())) {
+    await putSummary(key, { ...base, s: 'asked' })
+    return
+  }
+  if (!text.trim()) {
+    await putSummary(key, { ...base, s: 'failed', err: 'This article has no text to summarise', at: Date.now() })
+    return
+  }
+  await putSummary(key, { ...base, at: now }, now, claude === 'cloud')
+  try {
+    const input = articleInput(title, text)
+    const answer = claude === 'cloud' ? await askClaudeCloud(ARTICLE_PROMPT, input) : await askClaudeCode(`${ARTICLE_PROMPT}\n\n${input}`)
+    await putSummary(key, { ...base, s: 'done', via: claude === 'cloud' ? 'cloud' : 'mac', text: answer.trim(), at: Date.now() })
+  } catch (e) {
+    await putSummary(key, { ...base, s: 'failed', err: e instanceof Error ? e.message : String(e), at: Date.now() })
   }
 }
 
@@ -265,7 +310,11 @@ export async function summariseVideo(videoId: string, title: string, cues: reado
  * Mac app: makes the summaries other devices asked Claude Code for, from the captions yt-dlp
  * gets here. Called from the Morning brief's loop (macBrief.ts).
  */
-export async function makeAskedSummaries(loadCues: (videoId: string) => Promise<TranscriptCue[]>, now = Date.now()): Promise<number> {
+export async function makeAskedSummaries(
+  loadCues: (videoId: string) => Promise<TranscriptCue[]>,
+  loadArticle: (itemId: string, title: string, link: string | null) => Promise<string> = async () => '',
+  now = Date.now(),
+): Promise<number> {
   let made = 0
   for (const [id, sum] of Object.entries(await loadSummaries())) {
     if (!needsMac(sum.v, now)) continue
@@ -276,9 +325,16 @@ export async function makeAskedSummaries(loadCues: (videoId: string) => Promise<
     await putSummary(id, base)
     const stillAsked = async () => (await loadSummaries())[id]?.v.asked === asked.asked
     try {
-      const transcript = transcriptText(await loadCues(id))
-      if (!transcript) throw new Error('This video has no captions to summarise')
-      const text = await askClaudeCode(localPrompt(asked.t, transcript))
+      let text: string
+      if (isArticleKey(id)) {
+        const body = await loadArticle(id.slice(2), asked.t, asked.u ?? null)
+        if (!body.trim()) throw new Error('Couldn’t read this article')
+        text = await askClaudeCode(`${ARTICLE_PROMPT}\n\n${articleInput(asked.t, body)}`)
+      } else {
+        const transcript = transcriptText(await loadCues(id))
+        if (!transcript) throw new Error('This video has no captions to summarise')
+        text = await askClaudeCode(localPrompt(asked.t, transcript))
+      }
       if (!(await stillAsked())) continue
       await putSummary(id, { ...base, s: 'done', via: 'mac', text: text.trim(), at: Date.now() })
       made++

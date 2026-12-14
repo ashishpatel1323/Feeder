@@ -8,6 +8,8 @@ import {
   applyRemoteSummary,
   loadSummaries,
   makeAskedSummaries,
+  summariseArticle,
+  ARTICLE_PROMPT,
   needsMac,
   parseStamp,
   putSummary,
@@ -166,6 +168,25 @@ describe('making summaries', () => {
     const made = await makeAskedSummaries(async () => cues)
     expect(made).toBe(1)
     expect((await loadSummaries()).vid3.v).toMatchObject({ s: 'done', via: 'mac', text: 'From the Mac', t: 'Asked on phone' })
+  })
+
+  it('articles: cloud uses the article prompt; a local ask is made by the Mac from the page', async () => {
+    await summariseArticle('feed\nguid1', 'Tigers', 'https://x/t', 'The tiger was moved.', 'cloud')
+    expect((await loadSummaries())['a:feed\nguid1'].v).toMatchObject({ s: 'done', via: 'cloud', u: 'https://x/t' })
+    expect(anthropic.at(-1)!.system).toBe(ARTICLE_PROMPT)
+    expect(anthropic.at(-1)!.input).toContain('<article>\nThe tiger was moved.\n</article>')
+
+    await summariseArticle('feed\nguid2', 'Asked', 'https://x/a', 'text', 'local')
+    expect((await loadSummaries())['a:feed\nguid2'].v.s).toBe('asked')
+    const read: string[] = []
+    await makeAskedSummaries(async () => cues, async (id, _t, u) => {
+      read.push(`${id} ${u}`)
+      return 'Full page text'
+    })
+    expect(read).toEqual(['feed\nguid2 https://x/a'])
+    expect((await loadSummaries())['a:feed\nguid2'].v).toMatchObject({ s: 'done', via: 'mac' })
+    expect(claudeCode.at(-1)!.startsWith(ARTICLE_PROMPT)).toBe(true)
+    expect(claudeCode.at(-1)).toContain('Full page text')
   })
 
   it('a newer summary from another device wins, an older one is ignored', async () => {

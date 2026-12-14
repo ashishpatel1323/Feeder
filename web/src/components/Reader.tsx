@@ -29,6 +29,8 @@ import { TypeBadge, useItemFacts } from './ItemRow'
 import { LocalVideo, VideoOfflineControls } from './Offline'
 import { preferSavedImages, useOnline } from '../lib/offline'
 import { fullTextErrorText } from '../lib/fetchError'
+import { articleKey, summariseArticle, useVideoSummary, type SummaryClaude } from '../lib/videoSummary'
+import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 
 interface Props {
   item: Item
@@ -473,6 +475,14 @@ export function Reader(p: Props) {
     }
   }
 
+  // Summarise with Claude (the same as videos): Claude Code on the Mac by default, or Claude cloud
+  const claudeSummary = useVideoSummary(articleKey(item.id))
+  const summariseWithClaude = async (c: SummaryClaude) => {
+    let source = item.fullHtml || ''
+    if (!source && online) source = await loadFullText(item).catch(() => '')
+    void summariseArticle(item.id, item.title, item.link, htmlToText(source || item.contentHtml || item.snippet || ''), c)
+  }
+
   const doSummary = async () => {
     setSummaryState('loading')
     try {
@@ -524,6 +534,15 @@ export function Reader(p: Props) {
         {playing || !isArticle ? null : (
           <IconButton icon="headphones" label="Listen: read aloud (R)" text="Listen" kbd="R" onClick={() => readAloud.play()} disabled={!readAloud.supported} className="bar-primary" />
         )}
+        {isArticle ? (
+          <IconButton
+            icon="summarize"
+            label={`Summarise with ${claudeName(p.settings.videoSummaryClaude)}`}
+            text="Summarise"
+            onClick={() => void summariseWithClaude(p.settings.videoSummaryClaude)}
+            disabled={claudeSummary?.v.s === 'working'}
+          />
+        ) : null}
         <button
           type="button"
           className={`hl-chip${railOpen ? ' on' : ''}`}
@@ -544,7 +563,13 @@ export function Reader(p: Props) {
             { icon: 'textSize', label: 'Text size', onClick: () => setTextSizeOpen(true) },
             { icon: 'open', label: 'Open original page', kbd: 'O', onClick: () => item.link && window.open(item.link, '_blank', 'noopener,noreferrer'), hidden: !item.link },
             'separator',
-            { icon: 'summarize', label: summaryState === 'loading' ? 'Summarizing…' : 'Summarize', onClick: doSummary, disabled: summaryState === 'loading' },
+            {
+              icon: 'summarize',
+              label: summaryState === 'loading' ? 'Summarizing…' : 'Summarize with your API',
+              onClick: doSummary,
+              disabled: summaryState === 'loading',
+              hidden: p.settings.summaryProvider === 'none',
+            },
             { icon: 'speed', label: 'Speed read', kbd: 'V', onClick: showWord, disabled: !readAloud.supported, hidden: !isArticle || playing },
             { icon: 'formatBold', label: 'Bold word starts', kbd: 'B', checked: fastReading, onClick: () => updateSettings({ fastReading: !fastReading }), hidden: !isArticle },
             { icon: 'autoScroll', label: 'Auto scroll', kbd: 'A', checked: auto.active, onClick: auto.toggle, disabled: playing, hidden: !isArticle },
@@ -624,6 +649,11 @@ export function Reader(p: Props) {
                 feedTitle={feedDisplayTitle(feed)}
                 searchFocus={p.searchFocus && p.searchFocus.atMs != null ? { query: p.searchFocus.query, atMs: p.searchFocus.atMs } : null}
               /> : null}
+            {claudeSummary ? (
+              <div className="article-claude-summary">
+                <VideoSummaryCard summary={claudeSummary} claude={p.settings.videoSummaryClaude} onSummarise={(c) => void summariseWithClaude(c)} onSeek={() => undefined} />
+              </div>
+            ) : null}
             {item.summary ? (
               <aside className="summary">
                 <div className="summary-head">
