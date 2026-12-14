@@ -21,6 +21,14 @@ export function pickTrack(tracks: { lang: string; vtt: string }[]): { lang: stri
   return tracks.find((t) => /^en/i.test(t.lang)) ?? tracks[0] ?? null
 }
 
+/** A video's captions as cues (empty when it has none), for summaries made on the Mac. */
+export async function loadVideoCues(videoId: string): Promise<TranscriptCue[]> {
+  const t = await fetchTranscript(videoId)
+  if (t.status === 'failed') throw new Error(`Couldn't get the captions: ${t.error ?? 'unknown error'}`)
+  if (t.status === 'unavailable') throw new Error('yt-dlp is not available on this Mac')
+  return t.cues
+}
+
 async function fetchTranscript(videoId: string): Promise<VideoTranscript> {
   if (!(await videoSavingAvailable())) return { status: 'unavailable', cues: [] }
   const res = await fetch(ytdlUrl('subs', videoId), { method: 'POST' })

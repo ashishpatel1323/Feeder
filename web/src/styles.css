@@ -10382,9 +10382,15 @@ mark.sr-mark {
   position: sticky;
   top: 56px;
   margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 72px);
 }
+/* The lines take what the head and a summary leave */
 .ytw-side .vtp-scroll {
-  max-height: calc(100vh - 88px);
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 .ytw-sheet-backdrop {
   position: fixed;
@@ -10900,6 +10906,97 @@ mark.sr-mark {
   max-height: 380px;
   overflow-y: auto;
   padding: var(--sp-1) 0 var(--sp-2);
+}
+/* A video's summary above its transcript (VideoSummaryCard.tsx) */
+.vsum-start {
+  margin: 6px 6px 0 0;
+  color: var(--text);
+}
+.vsum {
+  flex: none;
+  margin: var(--sp-1) var(--sp-2) var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.vsum.is-failed {
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+}
+.vsum-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 28px;
+}
+.vsum-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vsum-title {
+  font-weight: 600;
+}
+.vsum-meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vsum-note {
+  margin: var(--sp-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.vsum-text {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.vsum-text h4 {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: var(--fs-sm);
+}
+.vsum-text p,
+.vsum-text ul,
+.vsum-text ol {
+  margin: var(--sp-2) 0;
+}
+.vsum-text ul,
+.vsum-text ol {
+  padding-left: 1.3em;
+}
+.vsum-text li + li {
+  margin-top: 2px;
+}
+.vsum-time {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vsum-time:hover {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.vsum-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
 }
 .vtp-section {
   position: relative;

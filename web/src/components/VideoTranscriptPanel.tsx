@@ -1,18 +1,26 @@
 /**
  * The YouTube video's transcript under its chapter headings (option B, same as Android's full
  * screen panel), with Search and Copy: ChapterTranscript, the same view audiobooks use. Chapters
- * come from the description's time stamps; no chapters = 5-minute blocks.
+ * come from the description's time stamps; no chapters = 5-minute blocks. Summarise (top of the
+ * panel) asks Claude for a summary of the transcript, shown above the lines (videoSummary.ts).
  */
 import { useEffect, useMemo, useState } from 'react'
+import { useSettings } from '../lib/settings'
 import { descriptionChapters, transcriptSections } from '../lib/transcriptSections'
+import { summariseVideo, useVideoSummary, type SummaryClaude } from '../lib/videoSummary'
 import { useVideoTranscript } from '../lib/youtubeTranscript'
 import { ChapterTranscript } from './ChapterTranscript'
+import { Icon } from './Icon'
+import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 import type { YTPlayer } from './YouTubeFrame'
 
 export { formatCueTime } from './ChapterTranscript'
 
-export function VideoTranscriptPanel({ videoId, description, player }: { videoId: string; description: string | null; player: YTPlayer | null }) {
+export function VideoTranscriptPanel({ videoId, title, description, player }: { videoId: string; title: string; description: string | null; player: YTPlayer | null }) {
   const t = useVideoTranscript(videoId, true)
+  const settings = useSettings()
+  const summary = useVideoSummary(videoId)
+  const summarise = (c: SummaryClaude) => void summariseVideo(videoId, title, t.cues, c)
   const chapters = useMemo(() => descriptionChapters(description), [description])
   const sections = useMemo(() => transcriptSections(t.cues, chapters), [t.cues, chapters])
   const [positionMs, setPositionMs] = useState(0)
@@ -53,6 +61,14 @@ export function VideoTranscriptPanel({ videoId, description, player }: { videoId
       resetKey={videoId}
       title="YouTube video"
       ready={t.status === 'ready'}
+      headActions={
+        !summary && (t.status === 'ready' || t.status === 'unavailable') ? (
+          <button type="button" className="chip small vsum-start" title={`Summarise with ${claudeName(settings.videoSummaryClaude)}`} onClick={() => summarise(settings.videoSummaryClaude)}>
+            <Icon name="summarize" size={16} /> Summarise
+          </button>
+        ) : null
+      }
+      top={summary ? <VideoSummaryCard summary={summary} claude={settings.videoSummaryClaude} onSummarise={summarise} onSeek={seek} /> : null}
     />
   )
 }
