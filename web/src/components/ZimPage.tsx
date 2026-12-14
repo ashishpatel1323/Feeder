@@ -51,6 +51,8 @@ import { summariseZimPage, useVideoSummary, zimKey, type SummaryClaude } from '.
 import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 import { Player } from './Player'
 import { confirmDelete, confirmDeleteHighlight } from '../lib/confirmDelete'
+import { cancelZimit, startZimit, zimitFileUrl, zimitJobs, zimitStatus, zimitTaken, type ZimitJob, type ZimitStatus } from '../lib/zim/create'
+import { Modal } from './Dialogs'
 
 /**
  * The ZIM tab: offline websites (Wikipedia, Stack Exchange, docs made with zimit…) kept on this
@@ -87,6 +89,15 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   const [problem, setProblem] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const dbx = useDropbox()
+  // Create ZIM from URL (Mac app only): crawls running on this Mac
+  const [zimit, setZimit] = useState<ZimitStatus | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [crawls, setCrawls] = useState<ZimitJob[]>([])
+  const handled = useRef(new Set<string>())
+  const uploadWhenDone = useRef(new Set<string>())
+  useEffect(() => {
+    void zimitStatus().then(setZimit)
+  }, [])
   const prefs = useShelfPrefs('zim', 'cards')
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('zim:').toArray(), []) ?? []
   // When each site was last opened, on any device (History syncs)
@@ -179,6 +190,41 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
     [run, toast, refreshRemote],
   )
   const added = (label: string) => () => toast(`${label} is ready to read on this device`)
+
+  // Follow the Mac's crawls; take each finished file into the library
+  const crawling = crawls.some((c) => c.state !== 'done' && c.state !== 'failed')
+  useEffect(() => {
+    if (!zimit) return
+    let live = true
+    const poll = () =>
+      zimitJobs().then((list) => {
+        if (!live) return
+        setCrawls(list)
+        for (const j of list) {
+          if (handled.current.has(j.id)) continue
+          if (j.state === 'failed') {
+            handled.current.add(j.id)
+            toast(`Could not create ${j.title}: ${j.message}`)
+            void zimitTaken(j.id)
+          } else if (j.state === 'done') {
+            handled.current.add(j.id)
+            const andUpload = uploadWhenDone.current.has(j.id)
+            run(`Adding ${j.title}`, (prog, signal) => downloadUrl(zimitFileUrl(j), prog, signal), (file) => {
+              void zimitTaken(j.id)
+              toast(`${j.title} is ready to read (${j.message})`)
+              if (andUpload) upload(file, j.title)
+            })
+          }
+        }
+      }, () => undefined)
+    void poll()
+    const t = crawling ? setInterval(poll, 2000) : undefined
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zimit, crawling])
 
   const onFiles = (files: File[]) => {
     for (const f of files) run(f.name, (prog, signal) => importFile(f, prog, signal), added(f.name))
@@ -328,6 +374,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
       addActions={[
         { icon: 'explore', label: 'Get ZIM files…', run: () => setCatalog((c) => !c) },
         { icon: 'upload', label: 'Add .zim file…', run: () => fileInput.current?.click() },
+        ...(zimit ? [{ icon: 'public' as const, label: 'Create ZIM from URL…', run: () => setCreating(true) }] : []),
       ]}
       dropboxFolder="ZIM"
       signedIn={dbx.signedIn}
@@ -336,9 +383,23 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
       onRefresh={refreshRemote}
       refreshLabel="Check Dropbox for ZIM files"
       loading={books === null}
-      jobs={jobs
-        .filter((j) => !onlyInDropbox.some((f) => f.name === j.label) && !j.label.startsWith('Uploading '))
-        .map((j) => ({ key: j.key, label: j.label, done: j.done, total: j.total, onCancel: () => j.abort.abort() }))}
+      jobs={[
+        ...crawls
+          .filter((c) => c.state !== 'done' && c.state !== 'failed')
+          .map((c) => ({
+            key: `zimit:${c.id}`,
+            label: `Creating ${c.title}`,
+            detail: c.message,
+            done: c.state === 'crawling' ? c.crawled : 0,
+            total: c.state === 'crawling' ? c.total : 0,
+            onCancel: () => {
+              void cancelZimit(c.id).then(() => setCrawls((l) => l.filter((x) => x.id !== c.id)))
+            },
+          })),
+        ...jobs
+          .filter((j) => !onlyInDropbox.some((f) => f.name === j.label) && !j.label.startsWith('Uploading '))
+          .map((j) => ({ key: j.key, label: j.label, done: j.done, total: j.total, onCancel: () => j.abort.abort() })),
+      ]}
       extra={catalog ? <Catalog onDownload={download} /> : null}
       footer={
         <>
@@ -352,6 +413,19 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
       }
       onDropFiles={onFiles}
     >
+      {creating && zimit ? (
+        <CreateZimDialog
+          status={zimit}
+          signedInDropbox={dbx.signedIn}
+          onClose={() => setCreating(false)}
+          onStarted={(j, andUpload) => {
+            if (andUpload) uploadWhenDone.current.add(j.id)
+            setCrawls((l) => [...l.filter((x) => x.id !== j.id), j])
+            setCreating(false)
+            toast(`Creating ${j.title}. You can keep using Feeder; it will appear here when done.`)
+          }}
+        />
+      ) : null}
       <input
         ref={fileInput}
         type="file"
@@ -364,6 +438,76 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
         }}
       />
     </LibraryListing>
+  )
+}
+
+/** Create ZIM from URL: the address and a few zimit options; the crawl runs on this Mac. */
+function CreateZimDialog(p: { status: ZimitStatus; signedInDropbox: boolean; onClose: () => void; onStarted: (j: ZimitJob, andUpload: boolean) => void }) {
+  const [url, setUrl] = useState('')
+  const [title, setTitle] = useState('')
+  const [scope, setScope] = useState<'host' | 'prefix'>('host')
+  const [limit, setLimit] = useState('')
+  const [signIn, setSignIn] = useState(false)
+  const [andUpload, setAndUpload] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      p.onStarted(await startZimit({ url, title, scope, pageLimit: Number(limit) || 0, signIn }), andUpload)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Create ZIM from URL" onClose={p.onClose}>
+      <form onSubmit={submit} className="form">
+        <p className="muted">
+          This Mac crawls the site with zimit (in {p.status.running ? 'Docker' : 'Docker, which Feeder starts for you'}) and adds the ZIM to your library. A copy is kept in {p.status.library.replace(/^\/Users\/[^/]+/, '~')}.
+        </p>
+        <label>
+          Website address
+          <input autoFocus required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.example.com/" inputMode="url" />
+        </label>
+        <label>
+          Title (optional)
+          <input value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} placeholder="The site's name" />
+        </label>
+        <label>
+          What to crawl
+          <select value={scope} onChange={(e) => setScope(e.target.value as 'host' | 'prefix')}>
+            <option value="host">The whole site</option>
+            <option value="prefix">Only pages under this address</option>
+          </select>
+        </label>
+        <label>
+          Page limit (optional)
+          <input type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="No limit" />
+        </label>
+        {p.status.hasProfile ? (
+          <label className="check">
+            <input type="checkbox" checked={signIn} onChange={(e) => setSignIn(e.target.checked)} /> Use my saved sign-in (for sites behind a login, like the Zeta docs)
+          </label>
+        ) : null}
+        {p.signedInDropbox ? (
+          <label className="check">
+            <input type="checkbox" checked={andUpload} onChange={(e) => setAndUpload(e.target.checked)} /> Upload to Dropbox when done
+          </label>
+        ) : null}
+        {error ? <p className="error">{error}</p> : null}
+        <div className="form-actions">
+          <button type="button" onClick={p.onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? 'Starting…' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
