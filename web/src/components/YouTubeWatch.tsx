@@ -135,7 +135,7 @@ export function YouTubeWatch(p: {
     p.toast('Link copied')
   }
 
-  const transcript = <VideoTranscriptPanel videoId={videoId} description={next?.description ?? null} player={player} />
+  const transcript = <VideoTranscriptPanel videoId={videoId} title={title} description={next?.description ?? null} player={player} />
   // Beside the video, unless the screen is narrow or Feeder's full screen shows it with the video
   const sidePanel = panel && !p.mini && !narrow && !fullscreen
   const metaLine = [shortViews(next?.viewsText), next?.dateText || (item ? ageText(item.sortTime) : '')].filter(Boolean).join(' · ')

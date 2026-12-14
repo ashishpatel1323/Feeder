@@ -11,6 +11,7 @@
  *    read in full chosen from the reader's taste (readerTaste), sign-off (long playlists are
  *    summarised in batches first),
  *  - writes the brief back ("done", or "failed" with the reason).
+ * The same loop makes YouTube video summaries asked for on other devices (videoSummary.ts).
  */
 import { db, type Item } from './db'
 import { loadFullText } from './extras'
@@ -130,6 +131,10 @@ class MacBrief {
         await this.make(id, b.v)
         await sync()
       }
+      // Video summaries other devices asked Claude Code for (videoSummary.ts)
+      const { makeAskedSummaries } = await import('./videoSummary')
+      const { loadVideoCues } = await import('./youtubeTranscript')
+      if (await makeAskedSummaries(loadVideoCues, (id, t, u) => fullArticleText({ id, t, u }))) await sync()
     } finally {
       this.running = false
     }

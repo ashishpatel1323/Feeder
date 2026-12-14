@@ -344,4 +344,6 @@ function ttsClear() {
   goToSection: (index: number) => void view?.goTo(index),
   ttsMark,
   ttsClear,
+  /** The text of the page shown now, for Summarise this page */
+  pageText: () => view?.lastLocation?.range?.toString() ?? '',
 }

@@ -174,6 +174,15 @@ val networkModule =
                     .AddToPlaylistRequests()
             }
         bind<Transcripts>() with singleton { Transcripts(di) }
+        bind<com.nononsenseapps.feeder.model.videosummary.VideoSummaries>() with
+            singleton {
+                val nudge = instance<SyncNudge>()
+                com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+                    .get(instance<android.app.Application>())
+                    .also { store -> store.onChanged = { nudge.changed(false) } }
+            }
+        bind<com.nononsenseapps.feeder.model.videosummary.VideoSummariser>() with
+            singleton { com.nononsenseapps.feeder.model.videosummary.VideoSummariser(di) }
         bind<com.nononsenseapps.feeder.model.audiobooks.AudiobookTranscripts>() with
             singleton {
                 com.nononsenseapps.feeder.model.audiobooks

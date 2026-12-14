@@ -47,6 +47,8 @@ import { HighlightBar } from './Highlights'
 import { SketchEditor } from './SketchEditor'
 import { HistoryList } from './History'
 import { Icon, IconButton } from './Icon'
+import { summariseZimPage, useVideoSummary, zimKey, type SummaryClaude } from '../lib/videoSummary'
+import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 import { Player } from './Player'
 import { confirmDelete, confirmDeleteHighlight } from '../lib/confirmDelete'
 
@@ -457,7 +459,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   const [editing, setEditing] = useState<Highlight | null>(null)
   /** A margin sketch being drawn: for a selection (anchor) or an existing sketch. */
   const [sketching, setSketching] = useState<{ anchor: { text: string; start: number; prefix: string } } | { id: string } | null>(null)
-  const [panel, setPanel] = useState<false | 'highlights' | 'history'>(false)
+  const [panel, setPanel] = useState<false | 'highlights' | 'history' | 'summary'>(false)
   const [ra, setRa] = useState<ReadAloudState>(readAloud.state)
   /** History: the page shown now, and when the book was opened and closed */
   const here = useRef<{ path: string; title: string } | null>(null)
@@ -480,6 +482,16 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     } catch {
       return null
     }
+  }
+
+  // Summarise this page with Claude (Settings › Summaries: Claude Code on the Mac or Claude cloud)
+  const pageSummary = useVideoSummary(itemId ? zimKey(itemId) : '')
+  const summariseThisPage = (c: SummaryClaude = settings.videoSummaryClaude) => {
+    const d = doc()
+    if (!itemId || !d?.body) return
+    const name = [title, pageTitle && pageTitle !== title ? pageTitle : ''].filter(Boolean).join(' — ')
+    void summariseZimPage(itemId, name, d.body.innerText ?? d.body.textContent ?? '', c)
+    setPanel('summary')
   }
 
 
@@ -733,12 +745,35 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         <IconButton icon="home" label="Main page" onClick={() => go('')} />
         <IconButton icon="highlight" label={`Highlights in this book (${bookHighlights.length})`} onClick={() => setPanel((x) => (x === 'highlights' ? false : 'highlights'))} />
         <IconButton icon="history" label="History" onClick={() => setPanel((x) => (x === 'history' ? false : 'history'))} />
+        <IconButton
+          icon="summarize"
+          label={`Summarise this page with ${claudeName(settings.videoSummaryClaude)}`}
+          onClick={() => (panel === 'summary' ? setPanel(false) : pageSummary ? setPanel('summary') : summariseThisPage())}
+          disabled={!itemId}
+        />
         <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={!itemId} className="bar-primary" />
       </header>
       {textSizeOpen ? <TextSizePopover s={settings} onClose={() => setTextSizeOpen(false)} /> : null}
       <div className="zim-body">
         {error ? <p className="muted zim-error">{error}</p> : ready ? <iframe ref={frame} className="zim-frame" src={src} title={title} onLoad={onLoad} /> : null}
-        {panel === 'history' ? (
+        {panel === 'summary' ? (
+          <aside className="book-panel" aria-label="This page">
+            <div className="book-panel-head">
+              <h2>This page</h2>
+              <IconButton icon="close" label="Close" onClick={() => setPanel(false)} />
+            </div>
+            {pageSummary ? (
+              <VideoSummaryCard summary={pageSummary} claude={settings.videoSummaryClaude} onSummarise={(c) => summariseThisPage(c)} onSeek={() => undefined} />
+            ) : (
+              <div className="book-sum-empty">
+                <p className="muted">No summary of this page yet.</p>
+                <button type="button" className="chip" onClick={() => summariseThisPage()}>
+                  <Icon name="summarize" size={18} /> Summarise this page
+                </button>
+              </div>
+            )}
+          </aside>
+        ) : panel === 'history' ? (
           <aside className="book-panel" aria-label="History">
             <div className="book-panel-head">
               <h2>History</h2>

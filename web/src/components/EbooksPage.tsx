@@ -45,6 +45,8 @@ import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { takeListen } from '../lib/homeBooks'
 import { confirmDelete, confirmDeleteHighlight } from '../lib/confirmDelete'
+import { pageKey, summarisePage, useVideoSummary, type SummaryClaude } from '../lib/videoSummary'
+import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 
 /**
  * The Ebooks tab: books from Dropbox (/Ebooks) and this device, read with foliate-js.
@@ -281,9 +283,9 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   )
 }
 
-const PANEL_TITLES = { toc: 'Contents', highlights: 'Highlights', look: 'Text and theme', history: 'History' } as const
+const PANEL_TITLES = { toc: 'Contents', highlights: 'Highlights', look: 'Text and theme', history: 'History', summary: 'This page' } as const
 
-type Panel = null | 'toc' | 'highlights' | 'look' | 'history'
+type Panel = null | 'toc' | 'highlights' | 'look' | 'history' | 'summary'
 
 /** Where a book is, for its history: "p. 41 of 310" (or "37%"), the chapter, and the CFI. */
 function bookWhere(l: Location, fixed: boolean): Where {
@@ -608,6 +610,17 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     setEditing(null)
   }
 
+  // Summarise this page with Claude (Settings › Summaries: Claude Code on the Mac or Claude cloud)
+  const pageCfi = loc?.cfi ?? null
+  const pageSummary = useVideoSummary(pageCfi ? pageKey(id, pageCfi) : '')
+  const summariseThisPage = (c: SummaryClaude = settings.videoSummaryClaude) => {
+    const l = viewRef.current?.lastLocation
+    if (!l?.cfi) return
+    const title = [book?.title, l.tocItem?.label].filter(Boolean).join(' — ')
+    void summarisePage(id, l.cfi, title, l.range?.toString() ?? '', c)
+    setPanel('summary')
+  }
+
   const fraction = Number.isFinite(loc?.fraction) ? loc!.fraction : 0
   const chapter = loc?.tocItem?.label ?? ''
   const pages = pageNumbers(loc, !!viewRef.current?.isFixedLayout)
@@ -626,6 +639,12 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
           <IconButton icon="highlight" label={`Highlights (${highlights.length})`} onClick={() => setPanel(panel === 'highlights' ? null : 'highlights')} />
           <IconButton icon="textSize" label="Text size and theme" onClick={() => setPanel(panel === 'look' ? null : 'look')} />
           <IconButton icon="history" label="History" onClick={() => setPanel(panel === 'history' ? null : 'history')} />
+          <IconButton
+            icon="summarize"
+            label={`Summarise this page with ${claudeName(settings.videoSummaryClaude)}`}
+            onClick={() => (panel === 'summary' ? setPanel(null) : pageSummary ? setPanel('summary') : summariseThisPage())}
+            disabled={status.loading || !!status.error}
+          />
           <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={status.loading || !!status.error} className="bar-primary" />
         </span>
       </header>
@@ -694,6 +713,17 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
                 </div>
               ) : (
                 <p className="muted">Select text in the book to highlight it.</p>
+              )
+            ) : panel === 'summary' ? (
+              pageSummary ? (
+                <VideoSummaryCard summary={pageSummary} claude={settings.videoSummaryClaude} onSummarise={(c) => summariseThisPage(c)} onSeek={() => undefined} />
+              ) : (
+                <div className="book-sum-empty">
+                  <p className="muted">No summary of this page yet.</p>
+                  <button type="button" className="chip" onClick={() => summariseThisPage()}>
+                    <Icon name="summarize" size={18} /> Summarise this page
+                  </button>
+                </div>
               )
             ) : panel === 'history' ? (
               <HistoryList

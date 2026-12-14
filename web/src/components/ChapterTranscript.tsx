@@ -30,6 +30,8 @@ export function ChapterTranscript({
   title,
   pendingText = null,
   ready = true,
+  headActions = null,
+  top = null,
 }: {
   cues: TranscriptCue[]
   sections: TranscriptSection[]
@@ -45,6 +47,10 @@ export function ChapterTranscript({
   pendingText?: string | null
   /** False while there is nothing to follow (the Now playing button stays hidden) */
   ready?: boolean
+  /** More buttons before Search and Copy (Summarise on videos) */
+  headActions?: ReactNode
+  /** Above the lines with its own scroll, so following playback never moves it (a video's summary) */
+  top?: ReactNode
 }) {
   const current = cueIndexAt(cues, positionMs)
   const currentSection = Math.max(0, sectionIndexAt(sections, positionMs))
@@ -162,6 +168,7 @@ export function ChapterTranscript({
     <div className="vtp" aria-label="Transcript">
       <div className="transcript-head">
         <div className="transcript-head-status">{status}</div>
+        {!searchOpen ? headActions : null}
         {cues.length && !searchOpen ? (
           <>
             <button type="button" className="icon-btn transcript-search-btn" title="Search the transcript" aria-label="Search the transcript" onClick={() => setSearchOpen(true)}>
@@ -206,6 +213,7 @@ export function ChapterTranscript({
           </button>
         </div>
       ) : null}
+      {top}
       <div className="vtp-scroll" ref={list} onWheel={onHandScroll} onTouchMove={onHandScroll}>
         {body}
       </div>

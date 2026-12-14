@@ -38,6 +38,9 @@
  *                                 turned on on the phone
  *   brief    playlist id          BriefValue (briefs.ts): a playlist's brief, asked for on any device
  *                                 and written by Claude on the Mac. Newest wins
+ *   ytsum    YouTube video id     SummaryValue (videoSummary.ts): a video's summary from its transcript,
+ *                                 asked for on any device, written by Claude Code on the Mac or
+ *                                 Claude cloud. Newest wins
  *
  * New kinds (Read later links, …) can be added later: devices keep records of kinds they
  * don't know and the server never looks inside.
@@ -53,6 +56,7 @@ import { applyDropboxLink, dropboxLink, DROPBOX_TS_KEY, type DropboxLink } from 
 import { eventFromValue, historyValue } from './history'
 import { applyRecent, recentValue } from './recent'
 import { briefFromValue, BRIEFS_KEY, loadBriefs, type StoredBrief } from './briefs'
+import { loadSummaries, summaryFromValue, YTSUMS_KEY, type StoredSummary } from './videoSummary'
 import { fillCoverData, isStatus } from './shelfMarks'
 import { applyRemoteShelf, recordValue } from './libraryCatalog'
 import { applyRemoteDetails, applyRemoteGroup, detailsValue, groupTabOf, isGroupRow } from './bookMeta'
@@ -86,7 +90,7 @@ export interface SyncState {
   lastError?: string | null
 }
 
-export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'bookmeta' | 'booksgroup' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'abtxon' | 'brief'
+export type Kind = 'feed' | 'read' | 'saved' | 'hidden' | 'layout' | 'video' | 'playlist' | 'plorder' | 'highlight' | 'bookpos' | 'audiopos' | 'shelfstatus' | 'bookcover' | 'bookmeta' | 'booksgroup' | 'shelf' | 'dropbox' | 'history' | 'recent' | 'abtx' | 'abtxon' | 'brief' | 'ytsum'
 
 /** The plaintext inside a record. */
 export interface Payload {
@@ -679,6 +683,14 @@ export async function collectChanges(now = Date.now()): Promise<Pending[]> {
     if (!kn || (b.ts > kn.ts && !same(kn.v, b.v))) out.push({ k: 'brief', key: id, v: b.v, ts: Math.max(b.ts, (kn?.ts ?? 0) + 1) })
   })
 
+  // Video summaries asked for or written here since they were last exchanged
+  const sums = Object.entries(await loadSummaries())
+  const knownSums = await db.syncKnown.bulkGet(sums.map(([id]) => knownKey('ytsum', id)))
+  sums.forEach(([id, b], n) => {
+    const kn = knownSums[n]
+    if (!kn || (b.ts > kn.ts && !same(kn.v, b.v))) out.push({ k: 'ytsum', key: id, v: b.v, ts: Math.max(b.ts, (kn?.ts ?? 0) + 1) })
+  })
+
   // Audiobook transcript pieces made here and not sent yet
   for (const p of await (await abtx()).unsyncedPieces()) out.push({ k: 'abtx', key: p.key, v: p.v, ts: now })
   // "Transcribe this book" turned on or off here and not sent yet
@@ -889,6 +901,14 @@ export async function applyRemote(p: Payload, ts: number, result: ApplyResult): 
         if (brief) {
           const all = await getKv<Record<string, StoredBrief>>(BRIEFS_KEY, {})
           if ((all[p.key]?.ts ?? 0) < ts) await setKv(BRIEFS_KEY, { ...all, [p.key]: { v: brief, ts } })
+        }
+        break
+      }
+      case 'ytsum': {
+        const sum = summaryFromValue(p.v)
+        if (sum) {
+          const all = await getKv<Record<string, StoredSummary>>(YTSUMS_KEY, {})
+          if ((all[p.key]?.ts ?? 0) < ts) await setKv(YTSUMS_KEY, { ...all, [p.key]: { v: sum, ts } })
         }
         break
       }

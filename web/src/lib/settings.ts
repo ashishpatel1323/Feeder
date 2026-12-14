@@ -51,6 +51,8 @@ export interface Settings {
   summaryBaseUrl: string
   summaryApiKey: string
   summaryModel: string
+  /** YouTube transcript summaries: Claude Code on the Mac ('local', the default) or Claude cloud (videoSummary.ts). */
+  videoSummaryClaude: 'local' | 'cloud'
   /** Offline mode: use only what is saved here, no network (offline.ts), even with internet. */
   offlineMode: boolean
   /** When Offline mode was switched on (epoch ms), for the banner's "since"; 0 when unknown or off. */
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   summaryBaseUrl: 'http://localhost:11434/v1',
   summaryApiKey: '',
   summaryModel: 'llama3.2',
+  videoSummaryClaude: 'local',
   offlineMode: false,
   offlineSince: 0,
   homeGroup: 'folders',
@@ -121,6 +124,7 @@ export function normalizeSettings(stored: Record<string, unknown> | undefined): 
     s.show = old.includes('saved') ? 'saved' : old.includes('unread') && !old.includes('read') ? 'unread' : 'all'
     s.today = old.includes('today')
   }
+  if (s.videoSummaryClaude !== 'cloud') s.videoSummaryClaude = 'local'
   if (!SHOWS.includes(s.show)) s.show = DEFAULT_SETTINGS.show
   if (!GROUPINGS.includes(s.grouping)) s.grouping = 'date'
   if (!isListLayout(s.layout)) s.layout = DEFAULT_SETTINGS.layout
