@@ -3,6 +3,7 @@ import { Readability } from '@mozilla/readability'
 import { parseHtml } from './dom.js'
 import type { Db } from './db.js'
 import { countWords, htmlToText, parseFeed } from './vendor/feedparse.js'
+import { pageFeedParts, parsePageFeed } from './vendor/pageFeed.js'
 import { bestTranscriptLink, type TranscriptLink } from './vendor/transcriptFormats.js'
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 feeder-mcp'
@@ -22,8 +23,10 @@ interface FeedRow {
 export async function fetchFeed(db: Db, feed: FeedRow): Promise<number> {
   const now = Date.now()
   try {
-    const { text } = await fetchText(feed.url)
-    const parsed = parseFeed(text, feed.url, !!feed.alternate_id)
+    // A page feed (pageFeed.ts): the page itself, read with the selector in the feed's address
+    const page = pageFeedParts(feed.url)
+    const { text, url: finalUrl } = await fetchText(page ? page.page : feed.url)
+    const parsed = page ? parsePageFeed(text, feed.url, finalUrl) : parseFeed(text, feed.url, !!feed.alternate_id)
     const transcripts = /podcast:transcript/i.test(text) ? transcriptIndex(text) : null
     const exists = db.prepare('SELECT id, sort_time FROM items WHERE id = ?')
     const upsert = db.prepare(

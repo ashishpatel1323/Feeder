@@ -281,10 +281,23 @@ class RssLocalSync(
                 response.use {
                     if (response.isSuccessful) {
                         response.body?.let { responseBody ->
-                            feedParser.parseFeedResponse(
-                                response.request.url.toUrl(),
-                                responseBody,
-                            )
+                            if (PageFeed.isPageFeedUrl(url.toString())) {
+                                // A page with no RSS: its list of links (see PageFeed)
+                                Either.catching(
+                                    onCatch = { t -> RSSParseError(url = url.toString(), throwable = t) },
+                                ) {
+                                    PageFeed.parse(
+                                        html = responseBody.string(),
+                                        feedUrl = url.toString(),
+                                        finalUrl = response.request.url.toString(),
+                                    )
+                                }
+                            } else {
+                                feedParser.parseFeedResponse(
+                                    response.request.url.toUrl(),
+                                    responseBody,
+                                )
+                            }
                         } ?: NoBody(url = url.toString()).left()
                     } else {
                         response.retryAfterSeconds?.let { retryAfterSeconds ->

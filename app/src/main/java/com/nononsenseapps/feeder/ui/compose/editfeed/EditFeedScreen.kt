@@ -72,6 +72,7 @@ import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.PREF_VAL_OPEN_WITH_BROWSER
 import com.nononsenseapps.feeder.archmodel.PREF_VAL_OPEN_WITH_CUSTOM_TAB
 import com.nononsenseapps.feeder.archmodel.PREF_VAL_OPEN_WITH_READER
+import com.nononsenseapps.feeder.archmodel.PREF_VAL_OPEN_WITH_WEBVIEW
 import com.nononsenseapps.feeder.model.ArticleRuleError
 import com.nononsenseapps.feeder.ui.compose.components.AutoCompleteResults
 import com.nononsenseapps.feeder.ui.compose.components.ConfirmDeleteDialog
@@ -619,6 +620,15 @@ fun ColumnScope.RightContent(
         minHeight = 48.dp,
     )
     RadioButtonSetting(
+        title = stringResource(id = R.string.open_in_web_page),
+        selected = viewState.isOpenItemWithWebPage,
+        onClick = {
+            viewState.articleOpener = PREF_VAL_OPEN_WITH_WEBVIEW
+        },
+        icon = null,
+        minHeight = 48.dp,
+    )
+    RadioButtonSetting(
         title = stringResource(id = R.string.open_in_custom_tab),
         selected = viewState.isOpenItemWithCustomTab,
         onClick = {
@@ -760,6 +770,7 @@ interface EditFeedScreenState {
     val isOpenItemWithBrowser: Boolean
     val isOpenItemWithCustomTab: Boolean
     val isOpenItemWithReader: Boolean
+    val isOpenItemWithWebPage: Boolean
     val isOpenItemWithAppDefault: Boolean
     val allTags: List<String>
     val defaultTitle: String
@@ -774,6 +785,7 @@ private class ScreenState(
     override val isOpenItemWithBrowser: Boolean = false,
     override val isOpenItemWithCustomTab: Boolean = false,
     override val isOpenItemWithReader: Boolean = false,
+    override val isOpenItemWithWebPage: Boolean = false,
     override val isOpenItemWithAppDefault: Boolean = false,
     override val allTags: List<String> = emptyList(),
     override val defaultTitle: String = "",

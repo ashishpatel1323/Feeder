@@ -504,6 +504,7 @@ class SettingsStore(
                     ItemOpener.READER -> PREF_VAL_OPEN_WITH_READER
                     ItemOpener.CUSTOM_TAB -> PREF_VAL_OPEN_WITH_CUSTOM_TAB
                     ItemOpener.DEFAULT_BROWSER -> PREF_VAL_OPEN_WITH_BROWSER
+                    ItemOpener.WEB_PAGE -> PREF_VAL_OPEN_WITH_WEBVIEW
                 },
             ).apply()
     }
@@ -1058,6 +1059,9 @@ enum class ItemOpener(
     READER(R.string.open_in_reader),
     CUSTOM_TAB(R.string.open_in_custom_tab),
     DEFAULT_BROWSER(R.string.open_in_default_browser),
+
+    /** The reader with the article's own page shown in it (Web page), as the web app's reader pane. */
+    WEB_PAGE(R.string.open_in_web_page),
 }
 
 enum class LinkOpener(
@@ -1130,9 +1134,8 @@ fun linkOpenerFromString(value: String): LinkOpener =
 fun itemOpenerFromString(value: String) =
     when (value) {
         PREF_VAL_OPEN_WITH_BROWSER -> ItemOpener.DEFAULT_BROWSER
-        PREF_VAL_OPEN_WITH_WEBVIEW,
-        PREF_VAL_OPEN_WITH_CUSTOM_TAB,
-        -> ItemOpener.CUSTOM_TAB
+        PREF_VAL_OPEN_WITH_WEBVIEW -> ItemOpener.WEB_PAGE
+        PREF_VAL_OPEN_WITH_CUSTOM_TAB -> ItemOpener.CUSTOM_TAB
 
         else -> ItemOpener.READER
     }

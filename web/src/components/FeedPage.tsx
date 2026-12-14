@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { feedDisplayTitle, getKv, setKv, OPEN_WITH_BROWSER, OPEN_WITH_READER, opensInBrowser, updateFeed, type Feed, type Item } from '../lib/db'
+import { feedDisplayTitle, getKv, setKv, OPEN_WITH_BROWSER, OPEN_WITH_READER, OPEN_WITH_WEB_PAGE, opensAsWebPage, opensInBrowser, updateFeed, type Feed, type Item } from '../lib/db'
 import { detectKind, FEED_KINDS, FEED_KINDS_KEY, KIND_LABELS, type FeedKind } from '../lib/home'
 import { computeFeedStats, noStats, timeAgo } from '../lib/feedstats'
 import { syncNow } from '../lib/sync2'
@@ -46,7 +46,7 @@ export function FeedPage(p: Props) {
   }
 
   const title = feedDisplayTitle(f)
-  const openWith = opensInBrowser(f) ? OPEN_WITH_BROWSER : f.openArticlesWith === OPEN_WITH_READER ? OPEN_WITH_READER : ''
+  const openWith = opensInBrowser(f) ? OPEN_WITH_BROWSER : opensAsWebPage(f) ? OPEN_WITH_WEB_PAGE : f.openArticlesWith === OPEN_WITH_READER ? OPEN_WITH_READER : ''
   const remove = async () => {
     if (!(await confirmDeleteFeed(title, stats.stored, stats.saved))) return
     await deleteFeedEverywhere(f.url)
@@ -105,6 +105,7 @@ export function FeedPage(p: Props) {
             <select className="mf-select" value={openWith} onChange={(e) => setOpenWith(e.target.value)} title="How articles from this feed open">
               <option value="">Default</option>
               <option value={OPEN_WITH_READER}>Reader</option>
+              <option value={OPEN_WITH_WEB_PAGE}>Web page</option>
               <option value={OPEN_WITH_BROWSER}>Browser tab</option>
             </select>
           </label>

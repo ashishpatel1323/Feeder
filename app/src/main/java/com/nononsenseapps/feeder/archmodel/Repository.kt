@@ -777,6 +777,7 @@ class Repository(
             PREF_VAL_OPEN_WITH_BROWSER -> ItemOpener.DEFAULT_BROWSER
             PREF_VAL_OPEN_WITH_CUSTOM_TAB -> ItemOpener.CUSTOM_TAB
             PREF_VAL_OPEN_WITH_READER -> ItemOpener.READER
+            PREF_VAL_OPEN_WITH_WEBVIEW -> ItemOpener.WEB_PAGE
             else -> itemOpener.value // Global default
         }
 

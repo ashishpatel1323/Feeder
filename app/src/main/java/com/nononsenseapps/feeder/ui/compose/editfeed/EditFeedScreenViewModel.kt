@@ -92,6 +92,9 @@ class EditFeedScreenViewModel(
     override val isOpenItemWithReader: Boolean
         get() = articleOpener == PREF_VAL_OPEN_WITH_READER
 
+    override val isOpenItemWithWebPage: Boolean
+        get() = articleOpener == PREF_VAL_OPEN_WITH_WEBVIEW
+
     override val isOpenItemWithAppDefault: Boolean
         get() =
             when (articleOpener) {

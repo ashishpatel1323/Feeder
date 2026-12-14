@@ -66,21 +66,24 @@ class FeedParser(
      * Parses all relevant information from a main site so duplicate calls aren't needed
      *
      * @param quick use short timeouts, for best-effort lookups such as a feed's home page icon
+     * @param findPageLists when the page has no feed, also look for lists of links to follow (Add feed)
      */
     suspend fun getSiteMetaData(
         url: URL,
         quick: Boolean = false,
+        findPageLists: Boolean = false,
     ): Either<FeedParserError, SiteMetaData> =
         (if (quick) quickClient else client)
             .curl(url)
             .flatMap { html ->
-                getSiteMetaDataInHtml(url, html)
+                getSiteMetaDataInHtml(url, html, findPageLists)
             }
 
     @VisibleForTesting
     internal fun getSiteMetaDataInHtml(
         url: URL,
         html: String,
+        findPageLists: Boolean = false,
     ): Either<FeedParserError, SiteMetaData> {
         if (!html.contains("<head>", ignoreCase = true)) {
             // Probably a a feed URL and not a page
@@ -94,10 +97,17 @@ class FeedParser(
                 }
             },
         ) {
+            val alternateFeedLinks = getAlternateFeedLinksInHtml(html, baseUrl = url)
             SiteMetaData(
                 url = url,
-                alternateFeedLinks = getAlternateFeedLinksInHtml(html, baseUrl = url),
+                alternateFeedLinks = alternateFeedLinks,
                 feedImage = getFeedIconInHtml(html, baseUrl = url),
+                pageLists =
+                    if (findPageLists && alternateFeedLinks.isEmpty()) {
+                        runCatching { PageFeed.findPageLists(html, url.toString()) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    },
             )
         }
     }

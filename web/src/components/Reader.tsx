@@ -2,7 +2,7 @@ import { useScreenWakeLock } from '../lib/wakeLock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { hasEpisode, PodcastEpisode } from './Podcast'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, feedDisplayTitle, hideItems, unhideItems, type Feed, type Highlight, type HighlightColor, type Item } from '../lib/db'
+import { db, feedDisplayTitle, hideItems, opensAsWebPage, unhideItems, type Feed, type Highlight, type HighlightColor, type Item } from '../lib/db'
 import { anchorOf, articlePicture, applyHighlights, deleteHighlight, newHighlight, quoteText, saveHighlight, updateHighlight } from '../lib/highlights'
 import { confirmDeleteHighlight } from '../lib/confirmDelete'
 import { syncNow } from '../lib/sync2'
@@ -29,6 +29,7 @@ import { TypeBadge, useItemFacts } from './ItemRow'
 import { LocalVideo, VideoOfflineControls } from './Offline'
 import { preferSavedImages, useOnline } from '../lib/offline'
 import { fullTextErrorText } from '../lib/fetchError'
+import { WebPageFrame } from './WebPageFrame'
 import { articleKey, summariseArticle, useVideoSummary, type SummaryClaude } from '../lib/videoSummary'
 import { claudeName, VideoSummaryCard } from './VideoSummaryCard'
 
@@ -81,6 +82,9 @@ export function Reader(p: Props) {
   // Videos and episodes have no article text to extract: they show the feed's description
   const fullByDefault = !!feed?.fullTextByDefault && !youtubeVideoId(item.link) && facts.kind === 'article'
   const [fullMode, setFullMode] = useState<boolean>(fullByDefault)
+  // The article's own page in this pane, as Android's "Web page"; the feed can open articles this way
+  const webPageByDefault = !!item.link && opensAsWebPage(feed) && facts.kind === 'article'
+  const [webPage, setWebPage] = useState<boolean>(webPageByDefault)
   const [fullState, setFullState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [fullError, setFullError] = useState('')
   // A saved video plays from the offline copy unless switched to YouTube's player
@@ -96,13 +100,14 @@ export function Reader(p: Props) {
   // New article: reset view state
   useEffect(() => {
     setFullMode(fullByDefault)
+    setWebPage(webPageByDefault)
     setUseLocal(true)
     setFullState('idle')
     setPill(null)
     readAloud.showTapWord(null)
     scrollRef.current?.scrollTo({ top: 0 })
     updateProgress()
-  }, [item.id, fullByDefault])
+  }, [item.id, fullByDefault, webPageByDefault])
 
   // Load full text when needed
   useEffect(() => {
@@ -434,13 +439,15 @@ export function Reader(p: Props) {
   // V shows the word (or hides it again while reading), A toggles auto scroll, Delete deletes
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key !== 'v' && e.key !== 'a' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey) return
+      if ((e.key !== 'v' && e.key !== 'a' && e.key !== 'w' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (document.querySelector('.modal-backdrop')) return
       e.preventDefault()
       if (e.key === 'Delete') void remove()
-      else if (e.key === 'v') {
+      else if (e.key === 'w') {
+        if (item.link) setWebPage((v) => !v)
+      } else if (e.key === 'v') {
         if (playing && ra.status === 'playing' && p.settings.readAloudShowWord) void updateSettings({ readAloudShowWord: false })
         else showWord()
       } else if (!playing) auto.toggle()
@@ -559,7 +566,8 @@ export function Reader(p: Props) {
             { icon: item.read ? 'unread' : 'read', label: facts.readLabel, kbd: 'M', onClick: toggleRead },
             { icon: 'playlistAdd', label: 'Add to playlist', onClick: () => openAddToPlaylist([item.id], item.title, { x: Math.max(8, window.innerWidth - 340), y: 64 }) },
             'separator',
-            { icon: 'article', label: 'Full text', checked: fullMode, onClick: () => setFullMode(!fullMode), hidden: !isArticle },
+            { icon: 'article', label: 'Full text', checked: fullMode, onClick: () => setFullMode(!fullMode), hidden: !isArticle || webPage },
+            { icon: 'public', label: 'Web page', kbd: 'W', checked: webPage, onClick: () => setWebPage(!webPage), hidden: !item.link },
             { icon: 'textSize', label: 'Text size', onClick: () => setTextSizeOpen(true) },
             { icon: 'open', label: 'Open original page', kbd: 'O', onClick: () => item.link && window.open(item.link, '_blank', 'noopener,noreferrer'), hidden: !item.link },
             'separator',
@@ -583,7 +591,9 @@ export function Reader(p: Props) {
         <div className="read-progress" aria-hidden="true">
           <i ref={progressRef} />
         </div>
+        {webPage && item.link ? <WebPageFrame url={item.link} title={item.title} /> : null}
         <div
+          style={webPage && item.link ? { display: 'none' } : undefined}
           className={hasMargin ? 'reader-scroll has-margin' : 'reader-scroll'}
           ref={scrollRef}
           data-scroll

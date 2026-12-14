@@ -12,7 +12,9 @@ import {
     moveFeedsToTag,
     OPEN_WITH_BROWSER,
     OPEN_WITH_READER,
+    opensAsWebPage,
     opensInBrowser,
+    OPEN_WITH_WEB_PAGE,
     placeFolder,
     renameFeed,
     renameTag,
@@ -464,7 +466,7 @@ export function ManageFeeds(p: Props) {
         const title = feedDisplayTitle(f)
         const isRenaming = renaming?.url === f.url
         const open = statsOpen.has(f.url)
-        const openWith = opensInBrowser(f) ? OPEN_WITH_BROWSER : f.openArticlesWith === OPEN_WITH_READER ? OPEN_WITH_READER : ''
+        const openWith = opensInBrowser(f) ? OPEN_WITH_BROWSER : opensAsWebPage(f) ? OPEN_WITH_WEB_PAGE : f.openArticlesWith === OPEN_WITH_READER ? OPEN_WITH_READER : ''
         const cls = [
             'mf-row',
             selected.has(f.url) ? 'sel' : '',
@@ -577,6 +579,7 @@ export function ManageFeeds(p: Props) {
                         >
                             <option value="">Default</option>
                             <option value={OPEN_WITH_READER}>Reader</option>
+                            <option value={OPEN_WITH_WEB_PAGE}>Web page</option>
                             <option value={OPEN_WITH_BROWSER}>Browser tab</option>
                         </select>
                         <span className="mf-only-narrow">{fullSwitch}</span>

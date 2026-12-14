@@ -1,6 +1,6 @@
 // Feeder for Mac: the web app in its own window, with a built-in server on 127.0.0.1
 // (feed fetching, sync proxy, yt-dlp video saving). Data lives in this app's own storage.
-const { app, BrowserWindow, Menu, shell } = require('electron')
+const { app, BrowserWindow, Menu, session, shell } = require('electron')
 const path = require('node:path')
 const os = require('node:os')
 
@@ -53,6 +53,36 @@ function openDropboxSignIn(url) {
   authWin.webContents.setWindowOpenHandler(() => ({ action: 'allow' }))
   authWin.on('closed', () => (authWin = null))
   authWin.loadURL(url)
+}
+
+/**
+ * The reader's "Web page" shows an article's own page in a frame. Most sites forbid that
+ * (X-Frame-Options, CSP frame-ancestors), so drop those two rules for frames inside Feeder.
+ * Pages opened on their own (Dropbox sign-in, the browser) keep every header.
+ */
+function allowPagesInFrames() {
+  session.defaultSession.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    if (details.resourceType !== 'subFrame' || !details.responseHeaders) return callback({})
+    const headers = {}
+    for (const [name, value] of Object.entries(details.responseHeaders)) {
+      const key = name.toLowerCase()
+      if (key === 'x-frame-options') continue
+      if (key === 'content-security-policy') {
+        const kept = value
+          .map((policy) =>
+            policy
+              .split(';')
+              .filter((d) => !/^\s*frame-ancestors\b/i.test(d))
+              .join(';'),
+          )
+          .filter((policy) => policy.trim())
+        if (kept.length) headers[name] = kept
+        continue
+      }
+      headers[name] = value
+    }
+    callback({ responseHeaders: headers })
+  })
 }
 
 function createWindow() {
@@ -116,6 +146,7 @@ app.whenReady().then(async () => {
       { role: 'windowMenu' },
     ]),
   )
+  allowPagesInFrames()
   createWindow()
   updater.start()
   app.on('activate', () => {
