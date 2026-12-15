@@ -104,3 +104,21 @@ export function popupPlace(at: { x: number; y: number }, size: { width: number; 
     top: Math.max(gap, Math.min(top, win.height - size.height - gap)),
   }
 }
+
+/** Where the highlight options open: at the pointer, or beside text (selected, or a saved highlight's). */
+export type HighlightPlace = { x: number; y: number } | { beside: Range }
+
+/**
+ * Top left of a popup beside text: centered under it and its touch handles, or over it and the
+ * system's own Copy bar where there is no room below. Always inside the window.
+ */
+export function besidePlace([left, top, right, bottom]: [number, number, number, number], size: { width: number; height: number }, win: { width: number; height: number }, gap = 8): { left: number; top: number } {
+  const under = bottom + 32
+  const over = top - 72 - size.height
+  const lowest = win.height - size.height - gap
+  return {
+    left: Math.max(gap, Math.min((left + right - size.width) / 2, win.width - size.width - gap)),
+    // No room on either side (a long selection): over the text, in the middle of the window
+    top: under <= lowest ? under : over >= gap ? over : Math.max(gap, (win.height - size.height) / 2),
+  }
+}

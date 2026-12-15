@@ -7,8 +7,9 @@ import { anchorOf, articlePicture, applyHighlights, deleteHighlight, newHighligh
 import { confirmDeleteHighlight } from '../lib/confirmDelete'
 import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
-import { copyText, HighlightBar, HighlightsRail } from './Highlights'
-import { newPress, watchRightClick } from '../lib/rightClick'
+import { HighlightPopup } from './HighlightPopup'
+import { copyText, HighlightsRail } from './Highlights'
+import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { withInkSketches } from '../lib/sketch'
 import { combinedSubject, ShareDialog, type ShareSubject } from './ShareDialog'
@@ -142,8 +143,8 @@ export function Reader(p: Props) {
 
   // Highlights, in reading order
   const [bar, setBar] = useState<BarTarget | null>(null)
-  /** Right-clicked with a mouse: the highlight options open here instead of at the bottom. */
-  const [popupAt, setPopupAt] = useState<{ x: number; y: number } | null>(null)
+  /** Where the highlight options open: at the pointer, or beside the text */
+  const [popupAt, setPopupAt] = useState<HighlightPlace | null>(null)
   const press = useRef(newPress())
   const [railOpen, setRailOpen] = useState(false)
   const [share, setShare] = useState<ShareSubject | null>(null)
@@ -162,7 +163,7 @@ export function Reader(p: Props) {
   // A text selection in the article opens the highlight bar; with a mouse, a right-click on it
   // opens the options at the pointer
   useEffect(() => {
-    const takeSelection = (at: { x: number; y: number } | null) => {
+    const takeSelection = (at?: { x: number; y: number }) => {
       const sel = window.getSelection()
       const body = bodyRef.current
       if (!sel || sel.isCollapsed || !sel.rangeCount || !body) return false
@@ -173,13 +174,13 @@ export function Reader(p: Props) {
       setPill(null)
       readAloud.showTapWord(null)
       if (press.current.mouse && !at) return false
-      setPopupAt(at)
+      setPopupAt(at ?? { beside: range.cloneRange() })
       setBar({ kind: 'new', anchor })
       // Keep the chosen text marked while typing a note, when the selection itself goes away
       if (pendingHighlightsSupported) CSS.highlights.set('hl-pending', new window.Highlight(range.cloneRange()))
       return true
     }
-    const onSel = () => void takeSelection(null)
+    const onSel = () => void takeSelection()
     document.addEventListener('selectionchange', onSel)
     const unwatch = watchRightClick(document, press.current, {
       highlight: (e) => {
@@ -212,6 +213,16 @@ export function Reader(p: Props) {
     clearPending()
     window.getSelection()?.removeAllRanges()
   }, [])
+
+  /** Beside a saved highlight's text (mid-window when the text shown doesn't have it). */
+  const besideHighlight = (id: string): HighlightPlace => {
+    const marks = bodyRef.current?.querySelectorAll(`mark[data-hl="${CSS.escape(id)}"]`)
+    if (!marks?.length) return { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const range = document.createRange()
+    range.setStartBefore(marks[0])
+    range.setEndAfter(marks[marks.length - 1])
+    return { beside: range }
+  }
 
   const flash = (id: string) => {
     const marks = bodyRef.current?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"], .feeder-sketch[data-sketch="${CSS.escape(id)}"]`)
@@ -405,7 +416,7 @@ export function Reader(p: Props) {
       setPill(null)
       readAloud.showTapWord(null)
       clearPending()
-      setPopupAt(press.current.mouse ? press.current.at : null)
+      setPopupAt(press.current.at)
       setBar({ kind: 'edit', id: mark.dataset.hl })
       return
     }
@@ -754,7 +765,7 @@ export function Reader(p: Props) {
             onEdit={(h) => {
               if (h.sketch) setSketching({ kind: 'edit', id: h.id })
               else {
-                setPopupAt(null)
+                setPopupAt(besideHighlight(h.id))
                 setBar({ kind: 'edit', id: h.id })
               }
               flash(h.id)
@@ -767,11 +778,11 @@ export function Reader(p: Props) {
         ) : null}
       </div>
 
-      {bar && (bar.kind === 'new' || editing) ? (
-        <HighlightBar
-          text={bar.kind === 'new' ? bar.anchor.text : editing!.text}
+      {popupAt && bar && (bar.kind === 'new' || editing) ? (
+        <HighlightPopup
+          key={'x' in popupAt ? `${popupAt.x},${popupAt.y}` : editing?.id}
+          place={popupAt}
           existing={editing}
-          at={popupAt}
           onSave={saveFromBar}
           onShare={shareFromBar}
           onCopyText={copyFromBar}

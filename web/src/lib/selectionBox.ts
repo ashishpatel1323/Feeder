@@ -1,27 +1,35 @@
+type Box = [left: number, top: number, right: number, bottom: number]
+
 /**
- * Where a range shows on screen, in CSS pixels of the app's web view (left, top, right, bottom):
- * the app opens its highlight toolbar beside it. Counts the page's pinch zoom and, for ebooks, the
- * chapter's own (scaled) iframe. Only the part on screen counts; null when none of it is.
+ * Where a range shows in the app's window, also from inside a page's (scaled) iframe. Only the part
+ * inside the window counts; null when none of it is.
  */
-export function selectionBox(range: Range): [number, number, number, number] | null {
+export function rangeBox(range: Range): Box | null {
   const own = range.startContainer.ownerDocument?.defaultView
   if (!own) return null
   const frame = own.frameElement as HTMLElement | null
   const host = frame?.ownerDocument.defaultView ?? own
   const at = frame?.getBoundingClientRect()
   const scale = at && frame?.offsetWidth ? at.width / frame.offsetWidth : 1
-  const vv = host.visualViewport
-  const zoom = vv?.scale ?? 1
-  const x = (v: number) => ((at?.left ?? 0) + v * scale - (vv?.offsetLeft ?? 0)) * zoom
-  const y = (v: number) => ((at?.top ?? 0) + v * scale - (vv?.offsetTop ?? 0)) * zoom
-  const width = (vv?.width ?? host.innerWidth) * zoom
-  const height = (vv?.height ?? host.innerHeight) * zoom
-  let box: [number, number, number, number] | null = null
+  let box: Box | null = null
   for (const r of range.getClientRects()) {
     if (!r.width || !r.height) continue
-    const [left, top, right, bottom] = [x(r.left), y(r.top), x(r.right), y(r.bottom)]
-    if (right <= 0 || bottom <= 0 || left >= width || top >= height) continue
+    const left = (at?.left ?? 0) + r.left * scale
+    const top = (at?.top ?? 0) + r.top * scale
+    const right = left + r.width * scale
+    const bottom = top + r.height * scale
+    if (right <= 0 || bottom <= 0 || left >= host.innerWidth || top >= host.innerHeight) continue
     box = box ? [Math.min(box[0], left), Math.min(box[1], top), Math.max(box[2], right), Math.max(box[3], bottom)] : [left, top, right, bottom]
   }
   return box
+}
+
+/** The same for the Android app, which places its toolbar over the web view: counts the page's pinch zoom. */
+export function selectionBox(range: Range): Box | null {
+  const box = rangeBox(range)
+  const own = range.startContainer.ownerDocument?.defaultView
+  const vv = (own?.frameElement?.ownerDocument.defaultView ?? own)?.visualViewport
+  if (!box || !vv) return box
+  const [left, top, right, bottom] = box.map((v, i) => (v - (i % 2 ? vv.offsetTop : vv.offsetLeft)) * vv.scale) as Box
+  return right <= 0 || bottom <= 0 || left >= vv.width * vv.scale || top >= vv.height * vv.scale ? null : [left, top, right, bottom]
 }

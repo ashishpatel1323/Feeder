@@ -29,7 +29,11 @@ class HighlightPopupPositionTest {
     fun opensOverTheCopyBarNearTheBottom() = assertEquals(IntOffset(250, 580), beside(IntRect(350, 700, 450, 740)))
 
     @Test
-    fun staysAtTheBottomForAFullScreenSelection() = assertEquals(IntOffset(350, 750), beside(IntRect(0, 20, 1000, 790)))
+    fun opensMidWindowForAFullScreenSelection() = assertEquals(IntOffset(350, 375), beside(IntRect(0, 20, 1000, 790)))
+
+    @Test
+    fun opensMidWindowWhenTheCopyBarHasNoRoomAbove() =
+        assertEquals(IntOffset(350, 375), besideSelection(IntRect(0, 180, 1000, 790), popup, window, below = 30, above = 70, pageTop = 150))
 
     @Test
     fun keepsAMarginAtTheSides() =

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { newPress, popupPlace, watchRightClick } from '../rightClick'
+import { besidePlace, newPress, popupPlace, watchRightClick } from '../rightClick'
 
 const win = { width: 1000, height: 800 }
 const size = { width: 300, height: 50 }
@@ -8,6 +8,12 @@ describe('popupPlace', () => {
   it('opens below and right of the pointer', () => expect(popupPlace({ x: 100, y: 200 }, size, win)).toEqual({ left: 108, top: 208 }))
   it('flips at the right and bottom edges', () => expect(popupPlace({ x: 950, y: 790 }, size, win)).toEqual({ left: 642, top: 732 }))
   it('stays inside a narrow window', () => expect(popupPlace({ x: 200, y: 100 }, size, { width: 320, height: 800 })).toEqual({ left: 8, top: 108 }))
+})
+
+describe('besidePlace', () => {
+  it('opens centered under the text', () => expect(besidePlace([450, 200, 550, 220], size, win)).toEqual({ left: 350, top: 252 }))
+  it('opens over it near the bottom', () => expect(besidePlace([450, 700, 550, 740], size, win)).toEqual({ left: 350, top: 578 }))
+  it('never sits at the bottom for a full page of text', () => expect(besidePlace([0, 10, 1000, 790], size, win)).toEqual({ left: 350, top: 375 }))
 })
 
 describe('watchRightClick', () => {

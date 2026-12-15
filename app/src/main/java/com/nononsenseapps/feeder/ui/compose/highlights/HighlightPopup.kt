@@ -75,7 +75,7 @@ import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 
-/** What can be done with the selected text or the saved highlight, from the bar or the popup. */
+/** What can be done with the selected text or the saved highlight. */
 class HighlightActions(
     val onSave: (HighlightColor, String) -> Unit,
     val onCopy: () -> Unit,
@@ -135,7 +135,7 @@ internal fun popupPosition(
 /**
  * Top left of a popup for text selected by touch: centered under [selection] and its handles, or
  * over it and the system's Copy bar where there is no room below. Always fully inside the window
- * (above the keyboard).
+ * (above the keyboard). The Copy bar stays inside the page, so over it there must be room below [pageTop].
  */
 internal fun besideSelection(
     selection: IntRect,
@@ -145,14 +145,15 @@ internal fun besideSelection(
     above: Int,
     margin: Int = 0,
     keyboard: Int = 0,
+    pageTop: Int = 0,
 ): IntOffset {
     val bottom = window.height - keyboard
     val under = selection.bottom + below
     val y = if (under + popup.height <= bottom) under else selection.top - above - popup.height
     return IntOffset(
         (selection.center.x - popup.width / 2).coerceAtMost(window.width - popup.width - margin).coerceAtLeast(minOf(margin, maxOf(0, window.width - popup.width))),
-        // No room on either side (a long selection): at the bottom, over the text
-        if (y >= 0) y.coerceAtMost(maxOf(0, bottom - popup.height)) else maxOf(0, bottom - popup.height),
+        // No room on either side (a long selection): over the text, in the middle of the window
+        if (y >= pageTop) y.coerceAtMost(maxOf(0, bottom - popup.height)) else maxOf(0, (bottom - popup.height) / 2),
     )
 }
 
@@ -211,7 +212,7 @@ fun HighlightPopup(
                         popupPosition(IntOffset(anchorBounds.left + place.at.x.toInt(), anchorBounds.top + place.at.y.toInt()), popupContentSize, windowSize, gap, keyboard)
 
                     is HighlightPlace.Beside ->
-                        besideSelection(place.selection.roundToIntRect().translate(anchorBounds.topLeft), popupContentSize, windowSize, below, above, gap, keyboard)
+                        besideSelection(place.selection.roundToIntRect().translate(anchorBounds.topLeft), popupContentSize, windowSize, below, above, gap, keyboard, anchorBounds.top)
                 }
             }
         }

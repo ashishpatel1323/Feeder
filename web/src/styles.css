@@ -2794,25 +2794,6 @@ mark.hl.flash {
 .hl-chip.on { background: var(--accent-soft); color: var(--accent); }
 
 /* Docked bar */
-.hl-bar {
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-  padding: 10px 12px 12px;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.hl-bar-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.hl-bar-label {
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
 .hl-swatch {
   width: 30px;
   height: 30px;
@@ -2825,16 +2806,6 @@ mark.hl.flash {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
-.hl-bar-quote {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-left: 6px;
-}
 .hl-note-input {
   width: 100%;
   border: 1px solid var(--border);
@@ -2842,13 +2813,9 @@ mark.hl.flash {
   padding: 8px 10px;
   background: var(--bg);
 }
-.hl-bar-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .hl-pop {
   position: fixed;
+  z-index: 60;
   max-width: calc(100vw - 16px);
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
@@ -8460,13 +8427,6 @@ mark.sr-mark {
   text-align: right;
   font-size: var(--fs-xs);
   color: var(--text-3);
-}
-.book-reader .hl-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 6;
 }
 @media (max-width: 720px) {
   .books-grid {
