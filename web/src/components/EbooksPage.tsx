@@ -40,7 +40,7 @@ import { Player } from './Player'
 import { otherDeviceText } from '../lib/device'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
-import { LibraryListing, ListingUnavailable, tidyTitle, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { LibraryListing, ListingUnavailable, tidyTitle, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails } from '../lib/bookMeta'
 import { CoverPicker } from './CoverPicker'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
@@ -76,7 +76,12 @@ interface Job {
   total: number
 }
 
-function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+function Library(p: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+  return <LibraryListing {...useEbooksListing(p)} />
+}
+
+/** Everything this tab's listing shows and does; Books > All puts the tabs' listings together. */
+export function useEbooksListing({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }): ListingProps {
   const books = useLiveQuery(() => db.books.toArray(), [])
   const positions = useLiveQuery(() => db.bookPos.toArray(), []) ?? []
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('ebook:').toArray(), []) ?? []
@@ -196,8 +201,8 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     const f = pos?.f
     const where = otherDeviceText(pos)
     const actions: ShelfItem['actions'] = []
-    if (!b.local) actions.push({ label: 'Download to this device', run: () => void download(b) })
-    if (b.local && !b.dropboxPath && uploading[b.id] === undefined) actions.push({ label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => void upload(b)) })
+    if (!b.local) actions.push({ id: 'download', label: 'Download to this device', run: () => download(b) })
+    if (b.local && !b.dropboxPath && uploading[b.id] === undefined) actions.push({ id: 'upload', label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => upload(b)) })
     if (b.local) actions.push({ label: b.dropboxPath ? 'Remove from this device' : 'Delete', run: () => void act(b, 'device') })
     actions.push({ label: 'Cover from the Internet', run: () => setCoverFor(b) })
     if (b.dropboxPath) actions.push({ label: 'Delete from Dropbox', run: () => void act(b, 'dropbox') })
@@ -247,43 +252,43 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     },
   }).map((i) => withDetails({ ...i, cover: coverOf.get(markKey('ebook', i.key.slice('elsewhere:'.length))) ?? null }, detailsOf.get(markKey('ebook', i.key.slice('elsewhere:'.length)))))
 
-  return (
-    <LibraryListing
-      bookTab="ebooks"
-      title="Ebooks"
-      prefs={prefs}
-      items={[...items, ...away]}
-      problem={problem}
-      emptyIcon="book"
-      emptyText={`No books yet. Add an EPUB, MOBI, AZW3, FB2, CBZ or PDF file (you can also drop it here)${dbx.signedIn ? ', or put books in Dropbox › Apps › Feeder › Ebooks' : ''}.`}
-      emptyDevice="No books on this device yet. Books in Dropbox download when you open them."
-      addLabel="Add book"
-      addActions={[{ icon: 'book', label: 'Files…', run: () => fileInput.current?.click() }]}
-      dropboxFolder="Ebooks"
-      signedIn={dbx.signedIn}
-      toast={toast}
-      onMenu={onMenu}
-      onRefresh={refresh}
-      refreshLabel="Check Dropbox for new books"
-      refreshing={busy}
-      loading={books === undefined}
-      jobs={jobs.map((j) => ({ key: j.key, label: j.label, detail: `Adding${j.done ? `: ${formatBytes(j.done)} of ${formatBytes(j.total)}` : '…'}`, done: j.done, total: j.total }))}
-      onDropFiles={onFiles}
-    >
-      <input
-        ref={fileInput}
-        type="file"
-        accept={ACCEPT}
-        multiple
-        hidden
-        onChange={(e) => {
-          onFiles([...(e.target.files ?? [])])
-          e.target.value = ''
-        }}
-      />
-      {coverFor ? <CoverPicker markKey={markKey('ebook', coverFor.id)} query={[coverFor.title, coverFor.author].filter(Boolean).join(' ')} audiobook={false} onClose={() => setCoverFor(null)} toast={toast} /> : null}
-    </LibraryListing>
-  )
+  return {
+    bookTab: 'ebooks',
+    title: 'Ebooks',
+    prefs,
+    items: [...items, ...away],
+    problem,
+    emptyIcon: 'book',
+    emptyText: `No books yet. Add an EPUB, MOBI, AZW3, FB2, CBZ or PDF file (you can also drop it here)${dbx.signedIn ? ', or put books in Dropbox › Apps › Feeder › Ebooks' : ''}.`,
+    addLabel: 'Add book',
+    addActions: [{ icon: 'book', label: 'Files…', run: () => fileInput.current?.click() }],
+    dropboxFolder: 'Ebooks',
+    signedIn: dbx.signedIn,
+    toast,
+    onMenu,
+    onRefresh: refresh,
+    refreshLabel: 'Check Dropbox for new books',
+    refreshing: busy,
+    loading: books === undefined,
+    jobs: jobs.map((j) => ({ key: j.key, label: j.label, detail: `Adding${j.done ? `: ${formatBytes(j.done)} of ${formatBytes(j.total)}` : '…'}`, done: j.done, total: j.total })),
+    onDropFiles: onFiles,
+    children: (
+      <>
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => {
+            onFiles([...(e.target.files ?? [])])
+            e.target.value = ''
+          }}
+        />
+        {coverFor ? <CoverPicker markKey={markKey('ebook', coverFor.id)} query={[coverFor.title, coverFor.author].filter(Boolean).join(' ')} audiobook={false} onClose={() => setCoverFor(null)} toast={toast} /> : null}
+      </>
+    ),
+  }
 }
 
 const PANEL_TITLES = { toc: 'Contents', highlights: 'Highlights', look: 'Text and theme', history: 'History', summary: 'This page' } as const

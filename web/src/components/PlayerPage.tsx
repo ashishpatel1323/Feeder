@@ -29,7 +29,9 @@ import { confirmDropboxDelete, DropboxButton, needsDropbox, useDropbox } from '.
 import { Icon, IconButton } from './Icon'
 import { MoreMenu } from './MoreMenu'
 import { BooksTabs, GeneratedCover, PictureOr, Shelf, ShelfControls, useDetailsOf, useShelfDetails, useShelfPrefs, type ShelfAction, type ShelfItem, type Where } from './Shelf'
+import { activeShow, WhereCircles } from './WhereCircles'
 import { withDetails } from '../lib/bookMeta'
+import { autoStatus } from '../lib/shelfMarks'
 import { SleepMenu, SpeedMenu } from './AudiobooksPage'
 import { rememberBookCount, rememberBookTab } from './Tabs'
 
@@ -101,9 +103,9 @@ function useFileActions(toast: (m: string) => void) {
     const out: ShelfAction[] = []
     const title = titleOf(m.name)
     if (jobs[m.id]) return out
-    if (!m.local && m.dropboxPath && localSupported()) out.push({ label: 'Download to this device', run: () => void job(m, 'Downloading', (p) => downloadMedia(m.id, p), `${title} is on this device`) })
+    if (!m.local && m.dropboxPath && localSupported()) out.push({ id: 'download', label: 'Download to this device', run: () => job(m, 'Downloading', (p) => downloadMedia(m.id, p), `${title} is on this device`) })
     if (m.local && !m.dropboxPath)
-      out.push({ label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => void job(m, 'Uploading', (p) => uploadMedia(m.id, p), `${title} is in Dropbox`)) })
+      out.push({ id: 'upload', label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => job(m, 'Uploading', (p) => uploadMedia(m.id, p), `${title} is in Dropbox`)) })
     if (m.local)
       out.push({
         label: m.dropboxPath ? 'Remove from this device' : 'Delete',
@@ -162,24 +164,16 @@ function Breadcrumbs({ folder, onPage }: { folder: string; onPage: (page: string
   )
 }
 
-function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPage: (page: string, replace?: boolean) => void; onMenu?: () => void; toast: (m: string) => void }) {
+const playable = (list: MediaFile[]) => list.filter((m) => playsHere(m.name))
+
+/** The Player's files, where each one was left, and what can be done with them. Books > All uses it too. */
+export function useMediaLibrary(toast: (m: string) => void) {
   const all = useLiveQuery(() => db.media.toArray(), [])
   const positions = useLiveQuery(() => db.audioPos.toArray(), []) ?? []
   const posOf = useMemo(() => new Map(positions.map((x) => [x.id, x])), [positions])
-  const [busy, setBusy] = useState(false)
-  const [adding, setAdding] = useState<Job | null>(null)
-  const [query, setQuery] = useState('')
-  const [menu, setMenu] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
-  const folderInput = useRef<HTMLInputElement>(null)
-  const prefs = useShelfPrefs('player')
-  const s = useAudiobookPlayer()
-  const { jobs, actionsFor, dbx } = useFileActions(toast)
   const detailsOf = useDetailsOf('media')
-  const shelfDetails = useShelfDetails(toast)
-  // Grouped some other way than by folder: every file under this folder, in groups
-  const grouped = prefs.groupBy !== 'folder'
-
+  const [busy, setBusy] = useState(false)
+  const { jobs, actionsFor, dbx } = useFileActions(toast)
   const refresh = useCallback(() => {
     setBusy(true)
     refreshMedia()
@@ -190,6 +184,72 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
     refresh()
     return onDropboxChange(refresh)
   }, [refresh])
+  return { all, posOf, detailsOf, busy, refresh, jobs, actionsFor, dbx }
+}
+
+/** [files] as shelf items. [showFolder]: say which folder each is in. */
+export function useMediaItems(lib: ReturnType<typeof useMediaLibrary>, files: MediaFile[], onPage: (page: string) => void, showFolder: boolean): ShelfItem[] {
+  const { posOf, detailsOf, jobs, actionsFor } = lib
+  const s = useAudiobookPlayer()
+  const thumbs = useMediaThumbs(files)
+  const play = (m: MediaFile, list: MediaFile[]) => {
+    const order = playable(list)
+    const k = order.findIndex((x) => x.id === m.id)
+    void playMedia(m.id, k >= 0 ? order.slice(k + 1).map((x) => x.id) : [])
+  }
+  return files.map((m) => {
+    const pic = thumbs[m.id] ?? null
+    const pos = posOf.get(m.id)
+    const playing = s.bookId === m.id && (s.status === 'playing' || s.status === 'loading')
+    const j = jobs[m.id]
+    const can = playsHere(m.name)
+    const len = m.duration ? lengthText(m.duration * 1000) : ''
+    return {
+      key: m.id,
+      title: titleOf(m.name),
+      subtitle: showFolder && m.folder ? m.folder.replace(/\//g, ' › ') : undefined,
+      detail: [can ? progressText(m, pos) : 'Plays on Android only', len, m.local ? formatBytes(m.size) : ''].filter(Boolean).join(' · '),
+      status: autoStatus(pos?.f, (pos?.ms ?? 0) >= 1000),
+      sortAt: pos?.ts ?? m.addedAt,
+      streams: true,
+      cover: pic,
+      coverIcon: m.kind === 'video' ? 'movie' : 'musicNote',
+      where: where(m),
+      size: m.size,
+      progress: pos?.f,
+      busy: j ? `${j.verb} ${j.total ? Math.floor((j.done / j.total) * 100) : 0}%` : undefined,
+      quick: can
+        ? {
+            icon: playing ? 'pause' : 'play',
+            label: playing ? `Pause ${titleOf(m.name)}` : `Play ${titleOf(m.name)}`,
+            run: () => (playing ? audiobookPlayer.pause() : m.kind === 'video' ? (play(m, files), onPage(`p:${m.id}`)) : play(m, files)),
+          }
+        : undefined,
+      onOpen: () => onPage(`p:${m.id}`),
+      actions: actionsFor(m),
+      kindLabel: m.kind === 'video' ? 'Video' : 'Audio',
+      addedAt: m.addedAt,
+      details: { kind: 'media', key: `media:${m.id}`, fileTitle: titleOf(m.name) },
+    } satisfies ShelfItem
+  }).map((i) => {
+    const d = detailsOf.get(i.details.key)
+    // A file has no author of its own: the folder line stays unless an artist is set
+    return withDetails(i, d)
+  })
+}
+
+function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPage: (page: string, replace?: boolean) => void; onMenu?: () => void; toast: (m: string) => void }) {
+  const lib = useMediaLibrary(toast)
+  const { all, busy, refresh, jobs, dbx, detailsOf } = lib
+  const [adding, setAdding] = useState<Job | null>(null)
+  const [query, setQuery] = useState('')
+  const [menu, setMenu] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const prefs = useShelfPrefs('player')
+  const shelfDetails = useShelfDetails(toast)
+  // Grouped some other way than by folder: every file under this folder, in groups
+  const grouped = prefs.groupBy !== 'folder'
 
   const items = all ?? []
   useEffect(() => rememberBookTab('player'), [])
@@ -198,21 +258,17 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
   }, [all])
   const view = useMemo(() => folderView(items, folder), [items, folder])
   const q = query.trim().toLowerCase()
+  const under = useMemo(() => filesUnder(items, folder), [items, folder])
+  // The circles count every file in here, folders' too; a part of them shows as one list
+  const filtered = activeShow(under.map((m) => ({ where: where(m) })), prefs.show) !== 'all'
   // A search looks through every folder
   const files = q
     ? items.filter((m) => m.name.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q) || !!Object.values(detailsOf.get(`media:${m.id}`) ?? {}).some((v) => v?.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name))
-    : grouped
-      ? filesUnder(items, folder)
+    : grouped || filtered
+      ? under
       : view.files
-  const folders = grouped ? [] : q ? view.folders.filter((f) => f.name.toLowerCase().includes(q)) : view.folders
-  const playable = (list: MediaFile[]) => list.filter((m) => playsHere(m.name))
-  const thumbs = useMediaThumbs(files)
+  const folders = grouped || (filtered && !q) ? [] : q ? view.folders.filter((f) => f.name.toLowerCase().includes(q)) : view.folders
 
-  const play = (m: MediaFile, list: MediaFile[]) => {
-    const order = playable(list)
-    const k = order.findIndex((x) => x.id === m.id)
-    void playMedia(m.id, k >= 0 ? order.slice(k + 1).map((x) => x.id) : [])
-  }
   const playAll = (shuffle: boolean) => {
     let order = playable(filesUnder(items, folder))
     if (shuffle) order = [...order].sort(() => Math.random() - 0.5)
@@ -240,42 +296,8 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
     }
   }
 
-  const shelfItems: ShelfItem[] = files.map((m) => {
-    const pic = thumbs[m.id] ?? null
-    const pos = posOf.get(m.id)
-    const playing = s.bookId === m.id && (s.status === 'playing' || s.status === 'loading')
-    const j = jobs[m.id]
-    const can = playsHere(m.name)
-    const len = m.duration ? lengthText(m.duration * 1000) : ''
-    return {
-      key: m.id,
-      title: titleOf(m.name),
-      subtitle: (q || grouped) && m.folder ? m.folder.replace(/\//g, ' › ') : undefined,
-      detail: [can ? progressText(m, pos) : 'Plays on Android only', len, m.local ? formatBytes(m.size) : ''].filter(Boolean).join(' · '),
-      cover: pic,
-      coverIcon: m.kind === 'video' ? 'movie' : 'musicNote',
-      where: where(m),
-      size: m.size,
-      progress: pos?.f,
-      busy: j ? `${j.verb} ${j.total ? Math.floor((j.done / j.total) * 100) : 0}%` : undefined,
-      quick: can
-        ? {
-            icon: playing ? 'pause' : 'play',
-            label: playing ? `Pause ${titleOf(m.name)}` : `Play ${titleOf(m.name)}`,
-            run: () => (playing ? audiobookPlayer.pause() : m.kind === 'video' ? (play(m, files), onPage(`p:${m.id}`)) : play(m, files)),
-          }
-        : undefined,
-      onOpen: () => onPage(`p:${m.id}`),
-      actions: actionsFor(m),
-      kindLabel: m.kind === 'video' ? 'Video' : 'Audio',
-      addedAt: m.addedAt,
-      details: { kind: 'media', key: `media:${m.id}`, fileTitle: titleOf(m.name) },
-    } satisfies ShelfItem
-  }).map((i) => {
-    const d = detailsOf.get(i.details.key)
-    // A file has no author of its own: the folder line stays unless an artist is set
-    return withDetails(i, d)
-  })
+  const shelfItems = useMediaItems(lib, files, onPage, !!q || grouped || filtered)
+  const circleItems = under.map((m): ShelfItem => ({ key: m.id, title: titleOf(m.name), cover: null, coverIcon: 'movie', where: where(m), size: m.size, onOpen: () => undefined, actions: lib.actionsFor(m) }))
 
   const jobRows = [...(adding ? [{ key: 'adding', ...adding }] : []), ...Object.entries(jobs).map(([key, j]) => ({ key, ...j }))]
   const title = folder ? folder.split('/').pop()! : 'Player'
@@ -419,7 +441,10 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
               </div>
             ) : null}
             {folders.length || shelfItems.length ? (
-              <ShelfControls {...prefs} items={shelfItems} hideView group={{ tab: 'player', value: prefs.groupBy, onChange: prefs.setGroupBy }} />
+              <>
+                <WhereCircles items={q ? shelfItems : circleItems} show={prefs.show} setShow={prefs.setShow} signedIn={dbx.signedIn} toast={toast} />
+                <ShelfControls group={{ tab: 'player', value: prefs.groupBy, onChange: prefs.setGroupBy }} />
+              </>
             ) : null}
             {folders.length ? (
               <div className="lib-list mp-folders">
@@ -445,8 +470,6 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
                   items={shelfItems}
                   show={prefs.show}
                   view={prefs.view}
-                  streams
-                  emptyDevice="Nothing in this folder is on this device yet. Download one from the In Dropbox list."
                   groupBy={prefs.groupBy}
                   onEdit={shelfDetails.onEdit}
                   onFindGenres={shelfDetails.onFindGenres}

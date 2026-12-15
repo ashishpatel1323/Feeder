@@ -4,7 +4,7 @@ import { handleSync2, MemoryStore, type SyncRecord } from '../../../server/sync2
 import { db } from '../db'
 import { decryptString, encryptString } from '../crypto'
 import { deviceId } from '../device'
-import { elsewhere, holdersText, publishShelf, zimCatalogId, dropboxProblem } from '../libraryCatalog'
+import { elsewhere, publishShelf, zimCatalogId, dropboxProblem } from '../libraryCatalog'
 import { DropboxError } from '../dropbox'
 import { deriveKeys, joinSync, recordId, syncNow, type Payload } from '../sync2'
 
@@ -98,7 +98,6 @@ describe('shared library (kind "shelf")', () => {
       ['d1', true, []],
       ['p1', false, ['Mac app', 'Pixel 8']],
     ])
-    expect(holdersText(['Pixel 8', 'Mac app'])).toBe('Pixel 8 and Mac app')
     // A device not heard from in two months is left out
     expect(elsewhere(rows, 'audiobook', new Set(), deviceId(), now + 61 * 86_400_000)).toEqual([])
     // Taken off the phone's shelf

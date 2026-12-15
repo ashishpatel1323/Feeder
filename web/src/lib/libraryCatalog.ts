@@ -175,13 +175,6 @@ export function elsewhere(rows: CatalogRow[], kind: CatalogKind, here: ReadonlyS
   return [...out.values()].filter((b) => b.inDropbox || b.holders.length).map((b) => ({ ...b, holders: b.holders.sort((x, y) => x.localeCompare(y)) }))
 }
 
-/** "Pixel 8", "Pixel 8 and Mac app", "Pixel 8, Mac app and 1 more". */
-export function holdersText(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? 'another device'
-  if (names.length === 2) return `${names[0]} and ${names[1]}`
-  return `${names[0]}, ${names[1]} and ${names.length - 2} more`
-}
-
 /** What a failed Dropbox read means, for the banner over a shelf; null when it's not about reaching Dropbox. */
 export function dropboxProblem(e: unknown): string | null {
   const status = (e as { status?: unknown })?.status

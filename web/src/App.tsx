@@ -41,6 +41,7 @@ import { kindOf } from './lib/playlists'
 import { ZimPage, type ZimJump } from './components/ZimPage'
 import { listBooks as listZimBooks, rememberPath as rememberZimPath } from './lib/zim/library'
 import { parseZimItemId } from './lib/zim/marks'
+import { AllBooksPage } from './components/AllBooksPage'
 import { EbooksPage } from './components/EbooksPage'
 import { AudiobooksPage, AudiobookBar } from './components/AudiobooksPage'
 import { PlayerPage } from './components/PlayerPage'
@@ -95,8 +96,12 @@ const zimFromHash = (): string | null => {
 }
 /** Ebooks: #/books for the library, #/books/<id> to read one, #/books/<id>@<cfi> at a place. */
 const BOOKS_HASH = '#/books'
-const bookFromHash = (): { id: string; at: string | null } | null => {
+/** Books > All: every book of every kind. Kept in the same state as the Ebooks page ([all]). */
+const ALL_BOOKS_HASH = '#/allbooks'
+type BookPage = { id: string; at: string | null; all?: boolean }
+const bookFromHash = (): BookPage | null => {
   const h = window.location.hash
+  if (h === ALL_BOOKS_HASH) return { id: '', at: null, all: true }
   if (h === BOOKS_HASH) return { id: '', at: null }
   if (!h.startsWith(BOOKS_HASH + '/')) return null
   try {
@@ -256,7 +261,7 @@ export default function App() {
   const [zimPage, setZimPage] = useState<string | null>(zimFromHash)
   const [zimJump, setZimJump] = useState<ZimJump | null>(null)
   /** null = not on the Ebooks tab; id '' = the library; else the book being read. */
-  const [bookPage, setBookPage] = useState<{ id: string; at: string | null } | null>(bookFromHash)
+  const [bookPage, setBookPage] = useState<BookPage | null>(bookFromHash)
   /** null = not on the Audiobooks tab; '' = the library; else the book whose player is open. */
   const [audiobookPage, setAudiobookPage] = useState<string | null>(audiobookFromHash)
   /** null = not on Books > Player; else what it shows (see playerFromHash). */
@@ -528,6 +533,12 @@ export default function App() {
       feedPageFromApp.current = false
     }
   }, [])
+  /** Opens Books > All. */
+  const showAllBooks = useCallback(() => {
+    showBooks('')
+    history.replaceState(null, '', window.location.pathname + window.location.search + ALL_BOOKS_HASH)
+    setBookPage({ id: '', at: null, all: true })
+  }, [showBooks])
   /** Opens the Audiobooks library ('') or one book's player; null leaves it. */
   const showAudiobooks = useCallback((id: string | null) => {
     const want = id === null ? null : id ? `${AUDIOBOOKS_HASH}/${encodeURIComponent(id)}` : AUDIOBOOKS_HASH
@@ -1395,6 +1406,7 @@ export default function App() {
     { id: 'all', label: 'Go to Feeds: Latest', icon: 'viewAgenda', keywords: 'all articles unread list everything', run: () => showFeedsView('latest') },
     { id: 'youtube', label: 'Go to YouTube', icon: 'subscriptions', keywords: 'youtube subscriptions videos channels shorts g y', run: () => openTab('youtube') },
     { id: 'books', label: 'Go to Books', icon: 'book', keywords: 'books ebooks audiobooks zim shelf g b', run: () => openTab('books') },
+    { id: 'allbooks', label: 'Go to Books: All', icon: 'book', keywords: 'all books library dropbox device g l', run: () => openTab('allbooks') },
     { id: 'ebooks', label: 'Go to Books: Ebooks', icon: 'menuBook', keywords: 'ebooks epub pdf read g e', run: () => openTab('ebooks') },
     { id: 'audiobooks', label: 'Go to Books: Audiobooks', icon: 'headphones', keywords: 'audiobooks listen m4b dropbox g a', run: () => openTab('audiobooks') },
     { id: 'zim', label: 'Go to Books: ZIM', icon: 'public', keywords: 'zim offline websites wikipedia kiwix g z', run: () => openTab('zim') },
@@ -1502,6 +1514,7 @@ export default function App() {
     else if (t === 'youtube') showYouTube('subs')
     else if (t === 'books') openTab(lastBookTab())
     else if (t === 'zim') showZim('')
+    else if (t === 'allbooks') showAllBooks()
     else if (t === 'ebooks') showBooks('')
     else if (t === 'audiobooks') showAudiobooks('')
     else if (t === 'player') showPlayer('')
@@ -1682,14 +1695,16 @@ export default function App() {
           onMoveFeed={moveFeed}
           toast={toast}
         />
+      ) : bookPage?.all ? (
+        <AllBooksPage onEbook={(id) => showBooks(id)} onAudiobook={(id) => showAudiobooks(id)} onZim={(id) => showZim(id)} onPlayer={(page) => showPlayer(page)} onMenu={openFeedsPanel} toast={toast} />
       ) : bookPage !== null ? (
-        <EbooksPage book={bookPage.id || null} at={bookPage.at} settings={settings} onOpen={(id, at) => showBooks(id ?? '', at)} onMenu={openFeedsPanel} toast={toast} />
+        <EbooksPage book={bookPage.id || null} at={bookPage.at} settings={settings} onOpen={(id, at) => (id === null && lastBookTab() === 'allbooks' ? showAllBooks() : showBooks(id ?? '', at))} onMenu={openFeedsPanel} toast={toast} />
       ) : audiobookPage !== null ? (
-        <AudiobooksPage book={audiobookPage || null} onOpen={(id) => showAudiobooks(id ?? '')} onMenu={openFeedsPanel} toast={toast} />
+        <AudiobooksPage book={audiobookPage || null} onOpen={(id) => (id === null && lastBookTab() === 'allbooks' ? showAllBooks() : showAudiobooks(id ?? ''))} onMenu={openFeedsPanel} toast={toast} />
       ) : playerPage !== null ? (
         <PlayerPage page={playerPage} onPage={(page, replace) => showPlayer(page, replace)} onBack={() => (playerPage ? history.back() : showPlayer(''))} onMenu={openFeedsPanel} toast={toast} />
       ) : zimPage !== null ? (
-        <ZimPage book={zimPage || null} jump={zimJump} settings={settings} onOpen={(id) => showZim(id ?? '')} onMenu={openFeedsPanel} toast={toast} />
+        <ZimPage book={zimPage || null} jump={zimJump} settings={settings} onOpen={(id) => (id === null && lastBookTab() === 'allbooks' ? showAllBooks() : showZim(id ?? ''))} onMenu={openFeedsPanel} toast={toast} />
       ) : startPage ? (
         <HomeShelves
           items={items}

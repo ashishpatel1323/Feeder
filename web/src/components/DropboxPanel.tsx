@@ -70,7 +70,7 @@ export function DropboxButton({ folder, toast }: { folder: string; toast: (m: st
             <div className="dbx-menu-head">
               <span className="dbx-menu-name">{dbx.name || 'Dropbox'}</span>
               {dbx.email && dbx.email !== dbx.name ? <span className="dbx-menu-meta">{dbx.email}</span> : null}
-              <span className="dbx-menu-meta">Apps › Feeder › {folder}</span>
+              <span className="dbx-menu-meta">Apps › Feeder{folder ? ` › ${folder}` : ''}</span>
             </div>
             <div className="ctx-sep" role="separator" />
             <button
@@ -150,7 +150,7 @@ export function confirmDropboxDelete(title: string, keepsCopy: boolean): Promise
 }
 
 /** Uploading needs Dropbox: signed out, say how to sign in instead. */
-export function needsDropbox(signedIn: boolean, toast: (m: string) => void, run: () => void) {
-  if (signedIn) run()
-  else toast('Sign in to Dropbox first: the crossed-out cloud at the top of the page')
+export function needsDropbox(signedIn: boolean, toast: (m: string) => void, run: () => void | Promise<void>): void | Promise<void> {
+  if (signedIn) return run()
+  toast('Sign in to Dropbox first: the crossed-out cloud at the top of the page')
 }

@@ -14,7 +14,7 @@ import { Icon, IconButton, type IconName } from './Icon'
 export type Tab = 'home' | 'feeds' | 'discover' | 'youtube' | 'playlists' | 'books' | BookTab | 'saved' | 'highlights' | 'downloads' | 'history' | 'search' | 'settings'
 export type BarTab = Exclude<Tab, 'discover' | 'saved' | BookTab>
 /** The subtabs of Books. */
-export type BookTab = 'ebooks' | 'audiobooks' | 'zim' | 'player'
+export type BookTab = 'allbooks' | 'ebooks' | 'audiobooks' | 'zim' | 'player'
 
 export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hint: string }[] = [
   { tab: 'home', label: 'Home', icon: 'home', key: 'o', hint: 'Jump back in, and your playlists as shelves' },
@@ -33,6 +33,7 @@ export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hi
 const EXTRA_KEYS: { tab: Tab; key: string }[] = [
   { tab: 'discover', key: 'd' },
   { tab: 'saved', key: 'v' },
+  { tab: 'allbooks', key: 'l' },
   { tab: 'ebooks', key: 'e' },
   { tab: 'audiobooks', key: 'a' },
   { tab: 'zim', key: 'z' },
@@ -41,6 +42,7 @@ const EXTRA_KEYS: { tab: Tab; key: string }[] = [
 
 /** Books' subtabs, in order; [hash] is each one's listing (reader URLs hang off it). */
 export const BOOK_TABS: { tab: BookTab; label: string; icon: IconName; hash: string; search: string }[] = [
+  { tab: 'allbooks', label: 'All', icon: 'book', hash: '#/allbooks', search: 'Search all books' },
   { tab: 'ebooks', label: 'Ebooks', icon: 'menuBook', hash: '#/books', search: 'Search ebooks' },
   { tab: 'audiobooks', label: 'Audiobooks', icon: 'headphones', hash: '#/audiobooks', search: 'Search audiobooks' },
   { tab: 'zim', label: 'ZIM', icon: 'public', hash: '#/zim', search: 'Search ZIM' },
@@ -53,9 +55,9 @@ const BOOK_TAB_KEY = 'feeder.booksTab'
 export function lastBookTab(): BookTab {
   try {
     const t = localStorage.getItem(BOOK_TAB_KEY)
-    return BOOK_TABS.some((b) => b.tab === t) ? (t as BookTab) : 'ebooks'
+    return BOOK_TABS.some((b) => b.tab === t) ? (t as BookTab) : 'allbooks'
   } catch {
-    return 'ebooks'
+    return 'allbooks'
   }
 }
 
@@ -67,18 +69,21 @@ export function rememberBookTab(t: BookTab) {
   }
 }
 
-/** How many are on each shelf, as last seen, for the subtab labels (only one shelf is open at a time). */
+/** How many are on each shelf, as last seen, for the subtab labels (only one shelf is open at a time). All is their sum. */
 const BOOK_COUNTS_KEY = 'feeder.booksCounts'
 export function bookCounts(): Partial<Record<BookTab, number>> {
   try {
-    return JSON.parse(localStorage.getItem(BOOK_COUNTS_KEY) ?? '{}') as Partial<Record<BookTab, number>>
+    const n = JSON.parse(localStorage.getItem(BOOK_COUNTS_KEY) ?? '{}') as Partial<Record<BookTab, number>>
+    delete n.allbooks
+    const each = Object.values(n)
+    return each.length ? { ...n, allbooks: each.reduce((a, b) => a + b, 0) } : n
   } catch {
     return {}
   }
 }
 export function rememberBookCount(t: BookTab, n: number) {
-  const all = bookCounts()
-  if (all[t] === n) return
+  const { allbooks: _, ...all } = bookCounts()
+  if (t === 'allbooks' || all[t] === n) return
   all[t] = n
   try {
     localStorage.setItem(BOOK_COUNTS_KEY, JSON.stringify(all))
@@ -196,7 +201,7 @@ export function useBarTabs(): BarTab[] {
 /** The tab to light up: Discover and Saved are Feeds, Books' subtabs are Books. One not in the bar lights More (TabBar). */
 export function shownTab(current: Tab | null): BarTab | null {
   if (!current) return null
-  return current === 'discover' || current === 'saved' ? 'feeds' : current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
+  return current === 'discover' || current === 'saved' ? 'feeds' : current === 'allbooks' || current === 'ebooks' || current === 'audiobooks' || current === 'zim' || current === 'player' ? 'books' : current
 }
 
 /**
