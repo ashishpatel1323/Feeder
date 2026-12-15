@@ -15,7 +15,7 @@ import org.kodein.di.instance
 
 /**
  * Feeder's own podcast player, as the Play / Resume / Pause buttons of rows, the article screen
- * and Flip use it: one episode at a time, resuming where it was left.
+ * and Catch up use it: one episode at a time, resuming where it was left.
  */
 @Stable
 class ItemPlayer(

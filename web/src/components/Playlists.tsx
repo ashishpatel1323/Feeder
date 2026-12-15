@@ -64,8 +64,8 @@ interface Props {
   readRate: number
   onRoute: (id: string | null) => void
   onOpenArticle: (id: string, order: string[]) => void
-  /** Opens Flip mode on these items, in this order. */
-  onFlip: (order: string[]) => void
+  /** Opens Catch up on the unread ones of these items. */
+  onCatchUp: (order: string[]) => void
   onMenu?: () => void
   onBack: () => void
   toast: Toast
@@ -178,10 +178,10 @@ export function PlaylistsPage(p: Props) {
             onPlay={(start, shuffle) => play(current, start, shuffle)}
             onEdit={() => setEditing(current)}
             onDelete={() => void remove(current)}
-            onFlip={() => {
+            onCatchUp={() => {
               const ids = playlistItems(current, p.items, ctx, byId).map((i) => i.id)
-              if (!ids.length) return p.toast(`${current.name} has nothing to flip through right now`)
-              p.onFlip(ids)
+              if (!ids.length) return p.toast(`${current.name} has nothing to catch up on right now`)
+              p.onCatchUp(ids)
             }}
             onOpenArticle={p.onOpenArticle}
             toast={p.toast}
@@ -363,7 +363,7 @@ function PlaylistDetail(p: {
   onPlay: (start: number, shuffle?: boolean) => void
   onEdit: () => void
   onDelete: () => void
-  onFlip: () => void
+  onCatchUp: () => void
   onOpenArticle: (id: string, order: string[]) => void
   toast: Toast
 }) {
@@ -428,7 +428,7 @@ function PlaylistDetail(p: {
             <span>Play all</span>
           </button>
           <IconButton icon="shuffle" label="Shuffle" onClick={() => p.onPlay(0, true)} disabled={its.length < 2} />
-          <IconButton icon="flip" label="Flip mode" onClick={p.onFlip} disabled={!its.length} />
+          <IconButton icon="catchUp" label="Catch up on unread" onClick={p.onCatchUp} disabled={!its.length} />
           <MoreMenu
             label="Playlist"
             entries={[

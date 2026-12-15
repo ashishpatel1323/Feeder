@@ -118,3 +118,7 @@ val NavBarScrimDark = Color(0xC3000000)
 val SwipingItemToReadColor = Color(0xffff5252)
 val SwipingItemToUnreadColor = Color(0xff1C9255)
 val SwipingItemToDeleteColor = Color(0xffb71c1c)
+
+// Catch up: what a swipe does, over the card. Paper uses black for both
+val SwipeToSaveColor = Color(0xff1F7A4D)
+val SwipeToMarkReadColor = Color(0xff4A5A70)

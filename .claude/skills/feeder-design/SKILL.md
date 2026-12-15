@@ -31,7 +31,7 @@ Feeder follows Material 3 (and Material 3 Expressive on Android). These rules re
 4. **Filters fit one line**: the Feeds list uses an "N Unread | All articles" segmented switch, then
    Today and a View chip (sheet: Layout tiles, Sort, Group). Saved and Downloaded are in ⋮ ("Show
    saved only") and show a removable chip while on; modes like Offline also live in ⋮ with a chip.
-   Playlist pages: Play all (filled) + Shuffle icon, top bar Flip + ⋮ (Edit rules, Download, Delete),
+   Playlist pages: Play all (filled) + Shuffle icon, top bar Catch up + ⋮ (Edit rules, Download, Delete),
    and one chip row: the rules summed up in one chip (tap to edit) and a Sort chip with a menu.
 5. **One primary (filled/tonal) action per view.** Everything else is an icon button or menu entry.
    Web list rows: quick Save (List layout), one round Play for media, then ⋯/⋮ (`MoreMenu`). The item

@@ -843,4 +843,6 @@
   <string name="playlist_prepare_remove">Remove</string>
   <string name="playlist_prepare_nothing">No articles to get ready here</string>
   <string name="playlist_prepare_started">Getting %1$d articles ready offline</string>
+  <string name="listen">Listen</string>
+  <string name="full_text_short">Full text</string>
 </resources>

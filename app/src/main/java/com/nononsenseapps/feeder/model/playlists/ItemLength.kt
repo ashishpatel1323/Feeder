@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 // How long an item takes, the same way on every surface (article list, Saved, playlists,
-// downloads, the article screen and Flip): an episode or video counts its real length (learned
+// downloads, the article screen and Catch up): an episode or video counts its real length (learned
 // from a saved file, the feed's itunes:duration, or where it was left), an article its reading time.
 
 /** Reading time of [words] at 220 words a minute, in seconds. Same rate as the reader. */

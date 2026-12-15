@@ -18,7 +18,7 @@ import { Sidebar } from './components/Sidebar'
 import { ArticleList, useWindowWidth } from './components/ArticleList'
 import { effectiveLayout, unreadOlderThan } from './lib/listLayout'
 import { Reader } from './components/Reader'
-import { FlipMode } from './components/FlipMode'
+import { CatchUp } from './components/CatchUp'
 import { DownloadsPage } from './components/Downloads'
 import { AddFeedDialog, EditFeedDialog } from './components/Dialogs'
 import { SettingsPage } from './components/SettingsPage'
@@ -688,8 +688,8 @@ export default function App() {
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<{ msg: string; action?: ToastAction } | null>(null)
   const [autoplay, setAutoplay] = useState(false)
-  // Flip mode: the list order and the article to start on, while it's open
-  const [flip, setFlip] = useState<{ queue: string[]; start: string | null } | null>(null)
+  // Catch up: the articles of the list it was opened from, while it's open
+  const [catchUp, setCatchUp] = useState<{ queue: string[]; backTo: string } | null>(null)
   const toastTimer = useRef<number | null>(null)
 
   const toast = useCallback((msg: string, action?: ToastAction) => {
@@ -778,11 +778,16 @@ export default function App() {
   const goPrev = useCallback(() => prevId && open(prevId), [prevId, open])
   const goNext = useCallback(() => nextId && open(nextId), [nextId, open])
 
-  const exitFlip = useCallback(() => setFlip(null), [])
-  const startFlip = useCallback(() => {
-    if (!visibleOrder.length) return toast('No articles to flip through here')
-    setFlip({ queue: visibleOrder, start: openId && visibleOrder.includes(openId) ? openId : visibleOrder[0] })
-  }, [visibleOrder, openId, toast])
+  const exitCatchUp = useCallback(() => setCatchUp(null), [])
+  const startCatchUp = useCallback(
+    (queue: string[], backTo: string) => {
+      const ids = new Set(queue)
+      if (!items.some((i) => ids.has(i.id) && !i.read)) return toast('Nothing unread to catch up on here')
+      setCatchUp({ queue, backTo })
+    },
+    [items, toast],
+  )
+  const catchUpOnList = useCallback(() => startCatchUp(visibleOrder, 'Feeds'), [startCatchUp, visibleOrder])
 
   useEffect(() => {
     readAloud.onError = toast
@@ -791,8 +796,8 @@ export default function App() {
 
   // Read aloud: auto-continue and media keys
   useEffect(() => {
-    // Flip mode turns its own pages when reading ends
-    if (flip) return
+    // Catch up stays on its card when reading ends
+    if (catchUp) return
     // A playlist is playing: it decides what comes next, also for the media keys
     if (queue.kind) {
       readAloud.onFinished = (finishedId) => void playQueue.articleFinished(finishedId)
@@ -822,7 +827,7 @@ export default function App() {
           open(prevId)
         }
       : null
-  }, [snapshot, settings.readAloudAutoContinue, open, nextId, prevId, flip, queue.kind])
+  }, [snapshot, settings.readAloudAutoContinue, open, nextId, prevId, catchUp, queue.kind])
 
   // Sync and refresh
   // Kept the same function across renders: it changed with every progress step of a refresh,
@@ -1016,7 +1021,7 @@ export default function App() {
           toggleNav()
           break
         case 'f':
-          startFlip()
+          catchUpOnList()
           break
         case 'Escape':
           if (pane === 'reader') leaveReader()
@@ -1029,7 +1034,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialog, visibleOrder, openId, nextId, prevId, goNext, goPrev, open, openItem, pane, toggleNav, managing, showManage, highlightsPage, showHighlights, downloadsPage, showDownloads, feedPage, closeFeedPage, startFlip, homePage, playlistPage, showPlaylists, leaveReader, searchView, searchOrder])
+  }, [dialog, visibleOrder, openId, nextId, prevId, goNext, goPrev, open, openItem, pane, toggleNav, managing, showManage, highlightsPage, showHighlights, downloadsPage, showDownloads, feedPage, closeFeedPage, catchUpOnList, homePage, playlistPage, showPlaylists, leaveReader, searchView, searchOrder])
 
   const markAllRead = async () => {
     const ids = groups.flatMap((g) => g.items).filter((i) => !i.read).map((i) => i.id)
@@ -1206,7 +1211,7 @@ export default function App() {
     showPlayer(null)
     showYouTube(null)
     if (feedPage) leaveFeedPage()
-    setFlip(null)
+    setCatchUp(null)
   }
 
   /** Shows one list of articles (as a sidebar entry does). */
@@ -1519,7 +1524,7 @@ export default function App() {
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   const onTabKey = useCallback((t: Tab) => openTabRef.current(t), [])
-  useTabShortcuts(onTabKey, !!dialog || paletteOpen || !!flip)
+  useTabShortcuts(onTabKey, !!dialog || paletteOpen || !!catchUp)
   // Every subscription video, for the video page's related videos (only worked out while it's open)
   const ytAll = useYouTubeData(watch ? feedList : NO_FEEDS, watch ? items : NO_ITEMS, NO_GROUPS)
   // List, Expanded, Card and Magazine give the list the whole width; the reader then takes its place
@@ -1621,7 +1626,7 @@ export default function App() {
             showPlaylists(null)
             open(id, order)
           }}
-          onFlip={(order) => setFlip({ queue: order, start: order[0] })}
+          onCatchUp={(order) => startCatchUp(order, 'the playlist')}
           onMenu={openFeedsPanel}
           onBack={() => showPlaylists(null)}
           toast={toast}
@@ -1744,7 +1749,7 @@ export default function App() {
         onDeleteRead={deleteRead}
         onSetRead={setReadFromList}
         onDelete={deleteFromList}
-        onFlip={startFlip}
+        onCatchUp={catchUpOnList}
         onRefresh={fullRefresh}
         refreshing={refreshing}
         onOpenFeed={openFeedPage}
@@ -1759,7 +1764,7 @@ export default function App() {
         toast={toast}
         />
       )}
-      {managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null || flip ? null : openItem ? (
+      {managing || highlightsPage || feedPage || downloadsPage || homePage || discoverPage || historyPage || startPage || zimPage !== null || bookPage !== null || audiobookPage !== null || playerPage !== null || onPlaylists || youtubePage !== null || catchUp ? null : openItem ? (
         <Reader
           item={openItem}
           feed={feeds.get(openItem.feedUrl)}
@@ -1781,7 +1786,7 @@ export default function App() {
         />
       ) : (
         <section className="reader-pane empty-reader">
-          <p>Select an article. Keyboard: ⌘K or / search everything, G then F, Y, D, P, L, B, Z or H switch tabs, J / K next and previous, F flip mode, R read aloud, S save, M unread, O open original, [ hide or show feeds.</p>
+          <p>Select an article. Keyboard: ⌘K or / search everything, G then F, Y, D, P, L, B, Z or H switch tabs, J / K next and previous, F catch up, R read aloud, S save, M unread, O open original, [ hide or show feeds.</p>
         </section>
       )}
       {dialog?.kind === 'settings' ? <SettingsPage
@@ -1796,22 +1801,18 @@ export default function App() {
       {dialog?.kind === 'add' ? <AddFeedDialog onClose={() => setDialog(null)} toast={toast} /> : null}
       {dialog?.kind === 'edit' ? <EditFeedDialog url={dialog.url} onClose={() => setDialog(null)} toast={toast} /> : null}
       {pageShare ? <ShareDialog subject={pageShare} onClose={() => setPageShare(null)} toast={toast} /> : null}
-      {flip ? (
-        <FlipMode
-          queue={flip.queue}
-          startId={flip.start}
+      {catchUp ? (
+        <CatchUp
+          queue={catchUp.queue}
           items={items}
           feeds={feeds}
-          rate={settings.readAloudRate}
-          onExit={exitFlip}
-          onOpenInReader={(id) => {
-            setFlip(null)
-            // Flip mode may have been opened from a playlist page, which would hide the reader
-            setReaderFrom(playlistPage || null)
-            if (playlistPage != null) showPlaylists(null)
-            open(id, flip.queue)
+          settings={settings}
+          backTo={catchUp.backTo}
+          onExit={exitCatchUp}
+          onOpenSaved={() => {
+            setCatchUp(null)
+            openTab('saved')
           }}
-          toast={toast}
         />
       ) : null}
       <QueuePlayer
@@ -1861,7 +1862,7 @@ export default function App() {
           toast={toast}
         />
       ) : null}
-      {flip ? null : <TabBar current={currentTab} onTab={openTab} />}
+      {catchUp ? null : <TabBar current={currentTab} onTab={openTab} />}
       <AddToPlaylistMenu toast={toast} />
       {paletteOpen ? (
         <CommandPalette data={searchData} actions={paletteActions} onClose={() => setPaletteOpen(false)} onOpen={openHit} onShowAll={showAllResults} onResume={resumeItem} />

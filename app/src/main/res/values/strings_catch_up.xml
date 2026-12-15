@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="catch_up">Catch up</string>
+  <string name="catch_up_left">%1$d left</string>
+  <string name="catch_up_done">Done</string>
+  <string name="catch_up_newest_first">Catch up · newest first</string>
+  <string name="catch_up_oldest_first">Catch up · oldest first</string>
+  <string name="catch_up_show_newest_first">Show newest first</string>
+  <string name="catch_up_show_oldest_first">Show oldest first</string>
+  <string name="catch_up_nothing_unread">Nothing unread to catch up on here</string>
+  <string name="catch_up_hint">Scroll to read · swipe to decide</string>
+  <string name="catch_up_saved_toast">Saved · removed from Unread</string>
+  <string name="catch_up_read_toast">Marked as read</string>
+  <string name="catch_up_undone_toast">Undone</string>
+  <string name="catch_up_newest_toast">Newest first</string>
+  <string name="catch_up_oldest_toast">Oldest first</string>
+  <string name="catch_up_reading_toast">Reading aloud</string>
+  <string name="catch_up_stopped_toast">Stopped</string>
+  <string name="catch_up_stop_reading">Stop reading aloud</string>
+  <string name="catch_up_loading_full_text">Loading full text…</string>
+  <string name="catch_up_untitled">Untitled</string>
+  <string name="catch_up_end_article">End of article</string>
+  <string name="catch_up_end_podcast">End of episode notes</string>
+  <string name="catch_up_end_video">End of description</string>
+  <string name="catch_up_end_hint">Swipe right to save it, left to mark it read</string>
+  <string name="catch_up_leave_title">Leave catch up?</string>
+  <string name="catch_up_leave_mark">Mark %1$d as read</string>
+  <string name="catch_up_leave_unread">Leave them unread</string>
+  <string name="catch_up_all_done">All caught up</string>
+  <string name="catch_up_counts">%1$d saved · %2$d marked read</string>
+  <string name="catch_up_open_saved">Open Saved (%1$d)</string>
+  <string name="catch_up_back_to_feeds">Back to Feeds</string>
+  <string name="catch_up_back_to_playlist">Back to the playlist</string>
+  <plurals name="catch_up_leave_text">
+    <item quantity="one">%1$d article is still unread. You won\'t come back to it, so mark it read now? You can undo.</item>
+    <item quantity="other">%1$d articles are still unread. You won\'t come back to them, so mark them read now? You can undo.</item>
+  </plurals>
+  <plurals name="catch_up_marked_toast">
+    <item quantity="one">%1$d marked as read · Undo brings it back</item>
+    <item quantity="other">%1$d marked as read · Undo brings them back</item>
+  </plurals>
+</resources>

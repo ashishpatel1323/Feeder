@@ -514,7 +514,7 @@ export function useTabShortcuts(onTab: (t: Tab) => void, disabled: boolean) {
         e.preventDefault()
       }
     }
-    // Capture, so F after G is not also Flip mode
+    // Capture, so F after G is not also Catch up
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onTab, disabled])
