@@ -56,7 +56,7 @@ ${sel?`<path d="${right}" fill="#3f78dd" mask="url(#${id})"/>`:''}
 <g font-size="${ph?12.5:14}" font-weight="650"><text x="${r*.6}" y="15" fill="#0f4a2c">On this ${place} · ${h+b}</text><text x="${W-r*.6}" y="15" text-anchor="end" fill="#1c4584">In Dropbox · ${b+d}</text></g>
 <g text-anchor="middle">${[[h,'Only here'],[b,'In both'],[d,'Only in Dropbox']].map(([n,t],i)=>{const c=sel&&i==2?'#fff':'#191c1a';return `<text x="${cx[i]}" y="${y+r+4}" font-size="${f}" font-weight="700" fill="${n?c:'#86a493'}">${n}</text><text x="${cx[i]}" y="${y+r+(ph?21:26)}" font-size="${g}" fill="${c}">${ph&&i==2?'Only Dropbox':t}</text>`}).join('')}</g></svg>`}
 const ptop=`<div class="bar"><h1>Books</h1><span class="ic">${I('se')}</span><span class="ic">${I('mo')}</span></div>`,PT=[['All',60],['Ebooks',5],['Audiobooks',34],['ZIM',11]]
-const side=`<div style="border-left:1px solid var(--b);padding-left:26px;margin-top:22px;color:var(--t2);font-size:13.5px"><div style="display:flex;gap:8px;align-items:center;font-size:24px;font-weight:700;color:var(--t)">${I('ot','ot')}32</div>Only on OnePlus 13<br>Not in Dropbox</div>`
+const side=`<div style="border-left:1px solid var(--b);padding-left:26px;margin-top:22px;color:var(--t2);font-size:13.5px"><div style="display:flex;gap:8px;align-items:center;font-size:24px;font-weight:700;color:var(--t)">${I('ot','ot')}32</div>Only on other devices<br>Not in Dropbox</div>`
 const row=(x)=>`<div style="display:flex;gap:30px;align-items:center;margin-bottom:26px">${x}</div>`
 const app=(b)=>`<div class="app">${rail}<div class="main">${top}${b}</div></div>`
 document.body.innerHTML+=H('All your books','Two overlapping circles: this device and Dropbox. All three parts always show, even when one is 0.')+
