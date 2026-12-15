@@ -14,6 +14,8 @@ import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighl
 interface Bridge {
   onSelection(json: string): void
   onHighlightTap(id: string): void
+  /** A mouse right-click on the selection (json, else 'null') or a saved highlight (id, else ''). */
+  onContextMenu(selectionJson: string, highlightId: string): void
   onTtsText(text: string, offset: number): void
 }
 
@@ -62,6 +64,19 @@ if (!w.feederZim && document.body) {
     },
     true,
   )
+  // Right-click with a mouse: the app opens the highlight toolbar at the pointer. A long press
+  // also fires contextmenu; that keeps the system's own selection handling.
+  let mouse = false
+  document.addEventListener('pointerdown', (e) => (mouse = e.pointerType === 'mouse'), { capture: true, passive: true })
+  document.addEventListener('contextmenu', (e) => {
+    if (!mouse) return
+    const a = selectionAnchor(document)
+    const id = a ? '' : (sketchAt(e.target) ?? highlightAt(document, e.clientX, e.clientY, painted) ?? '')
+    if (!a && !id) return
+    e.preventDefault()
+    window.clearTimeout(selTimer)
+    bridge.onContextMenu(a ? JSON.stringify(a) : 'null', id)
+  })
   // Scrolling the page yourself stops read aloud from scrolling it, until "Go to spoken text"
   document.addEventListener('touchmove', () => (following = false), { passive: true })
 

@@ -1,9 +1,5 @@
 package com.nononsenseapps.feeder.ui.compose.zim
 
-import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
-import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.sp
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -58,7 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -82,17 +77,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.model.PlaybackStatus
@@ -103,25 +101,29 @@ import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.model.highlights.HighlightStore
 import com.nononsenseapps.feeder.model.history.HistoryWhere
 import com.nononsenseapps.feeder.model.history.ItemHistory
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.videosummary.zimSummaryKey
 import com.nononsenseapps.feeder.model.zim.ZimLibrary
 import com.nononsenseapps.feeder.model.zim.ZimWebContent
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
+import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
 import com.nononsenseapps.feeder.ui.compose.ebooks.HighlightBar
 import com.nononsenseapps.feeder.ui.compose.ebooks.ttsIdOf
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
+import com.nononsenseapps.feeder.ui.compose.highlights.PagePointer
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
 import com.nononsenseapps.feeder.ui.compose.history.HistorySheet
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
-import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
-import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
-import com.nononsenseapps.feeder.ApplicationCoroutineScope
-import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
-import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
-import com.nononsenseapps.feeder.model.videosummary.zimSummaryKey
 import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
 import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
+import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
+import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -202,6 +204,9 @@ fun ZimReaderScreen(
     var editing by remember { mutableStateOf<Highlight?>(null) }
     // A margin sketch being drawn: for a selection, or an existing sketch (by id)
     var sketchingNew by remember { mutableStateOf<ZimSelection?>(null) }
+    // Where the mouse last was on the page, and where the highlight toolbar is open (right-click)
+    val pointer = remember { PagePointer() }
+    var popupAt by remember { mutableStateOf<Offset?>(null) }
     var sketchingId by remember { mutableStateOf<String?>(null) }
     var highlightsSheet by remember { mutableStateOf(false) }
     var historySheet by remember { mutableStateOf(false) }
@@ -279,30 +284,53 @@ fun ZimReaderScreen(
         remember(bookId) {
             val main = Handler(Looper.getMainLooper())
             object {
+                private fun selectionOf(json: String): ZimSelection? {
+                    val o = runCatching { bridgeJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
+                    return o?.let {
+                        val text = it["text"]?.jsonPrimitive?.contentOrNull
+                        if (text.isNullOrBlank()) {
+                            null
+                        } else {
+                            ZimSelection(text, it["start"]?.jsonPrimitive?.intOrNull ?: 0, it["prefix"]?.jsonPrimitive?.contentOrNull ?: "")
+                        }
+                    }
+                }
+
                 @JavascriptInterface
                 fun onSelection(json: String) =
                     main.post {
-                        val o = runCatching { bridgeJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
-                        selection =
-                            o?.let {
-                                val text = it["text"]?.jsonPrimitive?.contentOrNull
-                                if (text.isNullOrBlank()) {
-                                    null
-                                } else {
-                                    ZimSelection(text, it["start"]?.jsonPrimitive?.intOrNull ?: 0, it["prefix"]?.jsonPrimitive?.contentOrNull ?: "")
-                                }
-                            }
+                        // The toolbar at the pointer keeps the text it was opened for
+                        if (popupAt != null) return@post
+                        // Selected with a mouse: nothing opens until the right-click
+                        selection = selectionOf(json)?.takeUnless { pointer.isMouse }
                         if (selection != null) editing = null
                     }
 
                 @JavascriptInterface
-                fun onHighlightTap(id: String) =
-                    main.post {
-                        currentPageHighlights.firstOrNull { it.id == id }?.let {
-                            selection = null
-                            if (it.sketch.isNullOrBlank()) editing = it else sketchingId = it.id
-                        }
+                fun onContextMenu(
+                    selectionJson: String,
+                    highlight: String,
+                ) = main.post {
+                    val selected = selectionOf(selectionJson)
+                    if (selected == null) return@post onHighlightTapped(highlight)
+                    selection = selected
+                    editing = null
+                    popupAt = pointer.at
+                }
+
+                @JavascriptInterface
+                fun onHighlightTap(id: String) = main.post { onHighlightTapped(id) }
+
+                private fun onHighlightTapped(id: String) {
+                    val h = currentPageHighlights.firstOrNull { it.id == id } ?: return
+                    selection = null
+                    if (h.sketch.isNullOrBlank()) {
+                        editing = h
+                        popupAt = pointer.at.takeIf { pointer.isMouse }
+                    } else {
+                        sketchingId = h.id
                     }
+                }
 
                 @JavascriptInterface
                 fun onTtsText(
@@ -415,6 +443,70 @@ fun ZimReaderScreen(
         }
     }
 
+    // For the bar at the bottom (touch) and the toolbar at the pointer (mouse)
+    val highlightActions =
+        HighlightActions(
+            onSave = save@{ color, note ->
+                val e = editing
+                if (e != null) {
+                    highlightStore.update(e.id, color, note)
+                    editing = e.copy(color = color.id, note = note.trim())
+                } else {
+                    val sel = selection ?: return@save
+                    val key = itemKey ?: return@save
+                    highlightStore.add(
+                        Highlight(
+                            id = UUID.randomUUID().toString(),
+                            itemKey = key,
+                            itemTitle = pageTitle.ifBlank { bookTitle },
+                            itemLink = null,
+                            feedTitle = bookTitle,
+                            imageUrl = null,
+                            text = sel.text,
+                            start = sel.start,
+                            prefix = sel.prefix,
+                            color = color.id,
+                            note = note.trim(),
+                            createdAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    js("window.feederZim&&feederZim.clearSelection()")
+                    selection = null
+                }
+            },
+            onCopy = {
+                val text = selection?.text ?: editing?.text ?: ""
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("quote", quote(text)))
+                Toast.makeText(context, R.string.ebook_copy, Toast.LENGTH_SHORT).show()
+            },
+            onShare = {
+                val text = selection?.text ?: editing?.text ?: ""
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quote(text)), null))
+            },
+            onDelete = {
+                editing?.let { h ->
+                    deleteConfirmer.askHighlight(h.text) {
+                        highlightStore.delete(h.id)
+                        editing = null
+                    }
+                }
+            },
+            onClose = {
+                popupAt = null
+                if (selection != null) js("window.feederZim&&feederZim.clearSelection()")
+                selection = null
+                editing = null
+            },
+            onSketch =
+                selection?.let { sel ->
+                    {
+                        sketchingNew = sel
+                        js("window.feederZim&&feederZim.clearSelection()")
+                        selection = null
+                    }
+                },
+        )
+
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars),
@@ -502,68 +594,16 @@ fun ZimReaderScreen(
         },
         bottomBar = {
             Column {
-                if (selection != null || editing != null) {
+                if (popupAt == null && (selection != null || editing != null)) {
                     HighlightBar(
                         text = selection?.text ?: editing!!.text,
                         existing = editing,
-                        onSave = { color, note ->
-                            val e = editing
-                            if (e != null) {
-                                highlightStore.update(e.id, color, note)
-                                editing = e.copy(color = color.id, note = note.trim())
-                            } else {
-                                val sel = selection ?: return@HighlightBar
-                                val key = itemKey ?: return@HighlightBar
-                                highlightStore.add(
-                                    Highlight(
-                                        id = UUID.randomUUID().toString(),
-                                        itemKey = key,
-                                        itemTitle = pageTitle.ifBlank { bookTitle },
-                                        itemLink = null,
-                                        feedTitle = bookTitle,
-                                        imageUrl = null,
-                                        text = sel.text,
-                                        start = sel.start,
-                                        prefix = sel.prefix,
-                                        color = color.id,
-                                        note = note.trim(),
-                                        createdAt = System.currentTimeMillis(),
-                                    ),
-                                )
-                                js("window.feederZim&&feederZim.clearSelection()")
-                                selection = null
-                            }
-                        },
-                        onCopy = {
-                            val text = selection?.text ?: editing?.text ?: ""
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("quote", quote(text)))
-                            Toast.makeText(context, R.string.ebook_copy, Toast.LENGTH_SHORT).show()
-                        },
-                        onShare = {
-                            val text = selection?.text ?: editing?.text ?: ""
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quote(text)), null))
-                        },
-                        onDelete = {
-                            editing?.let { h ->
-                                deleteConfirmer.askHighlight(h.text) {
-                                    highlightStore.delete(h.id)
-                                    editing = null
-                                }
-                            }
-                        },
-                        onClose = {
-                            if (selection != null) js("window.feederZim&&feederZim.clearSelection()")
-                            selection = null
-                            editing = null
-                        },
-                        onSketch =
-                            selection?.let { sel ->
-                                {
-                                    sketchingNew = sel
-                                    js("window.feederZim&&feederZim.clearSelection()")
-                                    selection = null
-                                }
-                            },
+                        onSave = highlightActions.onSave,
+                        onCopy = highlightActions.onCopy,
+                        onShare = highlightActions.onShare,
+                        onDelete = highlightActions.onDelete,
+                        onClose = highlightActions.onClose,
+                        onSketch = highlightActions.onSketch,
                     )
                 }
                 HideableCompactTTSPlayer(
@@ -587,6 +627,7 @@ fun ZimReaderScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
+            popupAt?.let { at -> if (selection != null || editing != null) HighlightPopup(at, editing, highlightActions) }
             val start = mainPath
             when {
                 error != null -> Text(error!!, modifier = Modifier.padding(24.dp))
@@ -604,6 +645,7 @@ fun ZimReaderScreen(
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
                                 addJavascriptInterface(bridge, "FeederZim")
+                                setOnTouchListener(pointer)
                                 webViewClient =
                                     object : WebViewClient() {
                                         override fun shouldInterceptRequest(
