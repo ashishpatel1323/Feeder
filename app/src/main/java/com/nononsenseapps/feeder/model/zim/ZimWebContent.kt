@@ -32,6 +32,41 @@ object ZimWebContent {
         return Uri.decode(parts[0]) to parts.drop(1).joinToString("/") { Uri.decode(it) }
     }
 
+    /**
+     * The address of a page as the reader shows it: relative to the book's own site. Zimit keeps
+     * pages under host/path, so the site's own host is left off; a page or picture from another host
+     * keeps it. Same rule as web/src/lib/zim/address.ts.
+     */
+    fun relativeUrl(
+        path: String,
+        mainPath: String?,
+    ): String {
+        val host = mainPath?.takeIf { '/' in it }?.substringBefore('/')?.takeIf { '.' in it }
+        return when {
+            host == null -> "/$path"
+            path == host || path.startsWith("$host/") -> path.removePrefix(host).ifEmpty { "/" }
+            '.' in path.substringBefore('/') -> path
+            else -> "/$path"
+        }
+    }
+
+    /**
+     * The book's own path for a web address, when that page is in the book, else null. Zimit's replay
+     * script shows links with the site's real address. Same as pageInBook in web ZimPage.tsx.
+     */
+    fun pathInBook(
+        archive: Archive,
+        uri: Uri,
+    ): String? {
+        if (uri.scheme != "http" && uri.scheme != "https") return null
+        val page = uri.authority.orEmpty() + uri.path.orEmpty()
+        return listOfNotNull(
+            uri.query?.let { "$page?$it" },
+            page,
+            if (page.endsWith("/")) "${page}index.html" else null,
+        ).firstOrNull { archive.hasEntryByPath(it) }
+    }
+
     /** The URL path of the main page. */
     fun mainPath(archive: Archive): String? =
         try {

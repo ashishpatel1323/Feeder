@@ -19,6 +19,7 @@
   <string name="zim_nothing_found">Nothing found</string>
   <string name="zim_search_in">Search %1$s</string>
   <string name="zim_clear">Clear</string>
+  <string name="zim_previous_page">Back</string>
   <string name="zim_main_page">Main page</string>
   <string name="zim_in_text">In the text</string>
   <string name="zim_no_fulltext">This book has no full-text index, so only titles are searched.</string>

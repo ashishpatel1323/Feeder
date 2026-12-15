@@ -8019,6 +8019,29 @@ mark.sr-mark {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.zim-address {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.zim-address .mf-btn {
+  flex: none;
+}
+.zim-url {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .zim-search {
   position: relative;
   display: flex;
