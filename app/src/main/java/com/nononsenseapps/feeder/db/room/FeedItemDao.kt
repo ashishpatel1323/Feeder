@@ -340,7 +340,7 @@ interface FeedItemDao {
     )
     fun widgetPreviewsSaved(): Flow<List<PreviewItem>>
 
-    /** Previews of [ids], kept up to date (a playlist in flip view). In no set order. */
+    /** Previews of [ids], kept up to date (a playlist in Catch up). In no set order. */
     @Query(
         """
         SELECT $PREVIEW_COLUMNS

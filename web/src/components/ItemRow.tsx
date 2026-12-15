@@ -35,7 +35,7 @@ export function usePlaylistContext(feeds: Map<string, Feed>, rate: number): Play
   )
 }
 
-/** Type, length and button words for one item, outside a list (reader, Flip). */
+/** Type, length and button words for one item, outside a list (the reader). */
 export function useItemFacts(item: Item, feeds: Map<string, Feed> | Feed | undefined): ItemFacts {
   const map = useMemo(() => (feeds instanceof Map ? feeds : new Map(feeds ? [[feeds.url, feeds]] : [])), [feeds])
   return itemFacts(item, usePlaylistContext(map, 1))

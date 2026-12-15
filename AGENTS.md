@@ -210,4 +210,6 @@ checks: `.claude/skills/feeder-design/SKILL.md`.
 - **Media** uses the M3 mini player + Now playing sheet (see the skill's "Media players").
 - Section labels are sentence case, never ALL CAPS. Selected chips/segments use the soft accent
   (`--accent-soft` / `secondaryContainer`). Dark mode must follow the theme everywhere, including
-  the paper reading card (Flip mode is the only always-dark screen).
+  the paper reading card.
+- **Catch up** (a stack of unread cards: swipe right saves, left marks read) has the same rules on both
+  apps: `ui/compose/feed/CatchUpState.kt` and `web/src/lib/catchup.ts`. Change them together.

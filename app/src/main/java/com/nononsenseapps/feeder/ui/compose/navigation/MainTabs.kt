@@ -415,7 +415,7 @@ class MainNav(
     val openSearch: () -> Unit,
     val showFeedsView: (view: FeedsView) -> Unit,
 ) {
-    /** Screens that cover everything (Flip, car mode) hide the bottom bar while they are shown. */
+    /** Screens that cover everything (Catch up, car mode) hide the bottom bar while they are shown. */
     var hiders by mutableIntStateOf(0)
 }
 

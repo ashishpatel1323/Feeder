@@ -1,6 +1,6 @@
 /**
  * One description of an item (article, podcast episode or YouTube video) for every place that shows
- * it: the article list, Saved, playlists, Downloads, the reader and Flip mode. Same type label,
+ * it: the article list, Saved, playlists, Downloads, the reader and Catch up. Same type label,
  * same length, same progress and the same button words everywhere.
  */
 import type { Item } from './db'

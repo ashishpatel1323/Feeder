@@ -646,6 +646,27 @@ class Repository(
     /** Ids of the Feeds list as shown now (feed or folder, Show filter, Today, search), in list order. */
     suspend fun currentFeedListIds(): List<Long> = loadCurrentFeedListIds(alsoIncludeId = ID_UNSET)
 
+    /** The unread articles of the Feeds list as shown now, newest first, for Catch up. */
+    suspend fun currentUnreadItems(): List<FeedListItem> {
+        val (feedId, tag) = currentFeedAndTag.value
+        val ids =
+            feedItemStore.getFeedListItemIds(
+                feedId = feedId,
+                tag = tag,
+                minReadTime = minReadTime.value,
+                sorting = SortingOptions.NEWEST_FIRST,
+                // Not what was just read and the Unread list still shows
+                filter =
+                    feedListFilter.value.let {
+                        PrefsFeedListFilter(saved = it.saved, recentlyRead = false, read = false, today = it.today, downloaded = it.downloaded)
+                    },
+                search = search.value,
+                grouping = FeedListGrouping.NONE,
+            )
+        // SQLite limits the ids in one query
+        return ids.chunked(MAX_IDS_PER_QUERY).flatMap { feedItemStore.getFeedListItemsByIds(it).first() }.filter { it.unread }
+    }
+
     private suspend fun loadCurrentFeedListIds(alsoIncludeId: Long): List<Long> {
         val (feedId, tag) = currentFeedAndTag.value
         return feedItemStore.getFeedListItemIds(
@@ -765,6 +786,20 @@ class Repository(
     suspend fun markAsUnread(itemId: Long) {
         feedItemStore.markAsUnread(itemId)
         syncRemoteStore.setNotSynced(itemId)
+        runOnceSyncChainSendRead(di)
+    }
+
+    /** Several at once, in one go for sync. */
+    suspend fun markAsReadAndNotified(itemIds: List<Long>) {
+        for (id in itemIds) feedItemStore.markAsReadAndNotified(id)
+        runOnceSyncChainSendRead(di)
+    }
+
+    suspend fun markAsUnread(itemIds: List<Long>) {
+        for (id in itemIds) {
+            feedItemStore.markAsUnread(id)
+            syncRemoteStore.setNotSynced(id)
+        }
         runOnceSyncChainSendRead(di)
     }
 
@@ -1230,6 +1265,7 @@ class Repository(
 
     companion object {
         private const val LOG_TAG = "FEEDER_REPO"
+        private const val MAX_IDS_PER_QUERY = 900
     }
 }
 

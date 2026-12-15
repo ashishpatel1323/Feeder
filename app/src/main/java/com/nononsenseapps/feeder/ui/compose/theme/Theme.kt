@@ -68,7 +68,7 @@ private val lightColors =
         outlineVariant = md_theme_light_outlineVariant,
     )
 
-/** The app's dark colours, also used by Flip mode (always dark) for the shared item view. */
+/** The app's dark colours, also used by the full screen video player. */
 val FeederDarkColors =
     darkColorScheme(
         primary = md_theme_dark_primary,

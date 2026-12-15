@@ -32,8 +32,8 @@ interface Props {
   /** From the right-click menu and the selection bar: one article or all selected ones. */
   onSetRead: (items: Item[], read: boolean) => void
   onDelete: (items: Item[]) => void
-  /** Opens Flip mode on this list. */
-  onFlip: () => void
+  /** Opens Catch up on the unread articles of this list. */
+  onCatchUp: () => void
   /** Opens the feed's own page (stats and settings). */
   onOpenFeed: (url: string) => void
   /** On Saved: the always-visible "Paste a link" box. Resolves true when the link was added. */
@@ -361,7 +361,7 @@ export function ArticleList(p: Props) {
   // Feeds tab's Latest view for over a second. A new list starts again from the first page.
   const [limit, setLimit] = useState(ROW_PAGE)
   useEffect(() => setLimit(ROW_PAGE), [p.title, s.show, s.grouping, s.sorting, savedKind])
-  // The open article is always drawn (keyboard next/previous, Flip, coming back from the reader)
+  // The open article is always drawn (keyboard next/previous, coming back from the reader)
   const openAt = p.selectedId ? shown.findIndex((i) => i.id === p.selectedId) : -1
   const drawn = Math.max(limit, openAt + 1 + ROW_PAGE / 2)
   const more = useRef<HTMLDivElement | null>(null)
@@ -463,7 +463,7 @@ export function ArticleList(p: Props) {
             onClick={p.onRefresh}
           />
         ) : null}
-        <IconButton icon="flip" label="Flip mode (F)" text="Flip" kbd="F" onClick={p.onFlip} />
+        <IconButton icon="catchUp" label="Catch up on unread (F)" text="Catch up" kbd="F" className="catchup-open" onClick={p.onCatchUp} />
         {/* Mark all as read, and ▾ for "older than" (by publication date) */}
         <span className="split-btn not-phone">
           <button type="button" className="split-main" onClick={p.onMarkAllRead} title="Mark all as read" aria-label="Mark all as read">

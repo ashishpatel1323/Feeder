@@ -33,7 +33,6 @@ import com.nononsenseapps.feeder.ui.OpenLinkInDefaultActivityViewModel
 import com.nononsenseapps.feeder.ui.compose.downloads.DownloadsViewModel
 import com.nononsenseapps.feeder.ui.compose.editfeed.CreateFeedScreenViewModel
 import com.nononsenseapps.feeder.ui.compose.editfeed.EditFeedScreenViewModel
-import com.nononsenseapps.feeder.ui.compose.feed.FlipCardTexts
 import com.nononsenseapps.feeder.ui.compose.feedarticle.ArticleViewModel
 import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedViewModel
 import com.nononsenseapps.feeder.ui.compose.searchfeed.SearchFeedViewModel
@@ -82,7 +81,6 @@ val archModelModule =
                     .YouTubeMetaStore(di)
             }
         bind<OnDeviceSummarizer>() with singleton { GeminiNanoSummarizer(instance<Application>()) }
-        bind<FlipCardTexts>() with singleton { FlipCardTexts(di) }
         bindFactory<OpenAISettings, OpenAIClient> { settings -> OpenAIClientDefault(settings) }
         bind<OpenAIApi>() with
             singleton {
