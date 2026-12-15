@@ -92,9 +92,14 @@ export function applyZimReadingView(doc: Document, fontBase: string, dark = fals
   const html = doc.documentElement
   setZimReadingSize(doc, textSize)
   if (html.hasAttribute(READING_ATTR)) return true
-  let article: { title?: string | null; content?: string | null; textContent?: string | null } | null = null
+  let article: { title?: string | null; content?: Node | null; textContent?: string | null } | null = null
   try {
-    article = new Readability(doc.cloneNode(true) as Document, { charThreshold: MIN_TEXT }).parse()
+    article = new Readability(doc.cloneNode(true) as Document, {
+      charThreshold: MIN_TEXT,
+      // Kept as elements, never as HTML text: zimit's replay script changes addresses in innerHTML,
+      // and turned a picture's /_assets/a.svg into _assets/a.svg, which isn't in the book
+      serializer: (el) => el,
+    }).parse()
   } catch {
     return false
   }
@@ -117,7 +122,7 @@ export function applyZimReadingView(doc: Document, fontBase: string, dark = fals
   }
   const body = doc.createElement('div')
   body.className = 'article-body'
-  body.innerHTML = article.content
+  body.append(...article.content.childNodes)
   wrap.append(body)
   doc.body.replaceChildren(wrap)
   html.setAttribute(READING_ATTR, '')

@@ -9,6 +9,7 @@ import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import { readerTextSize, type Settings } from '../lib/settings'
 import { TextSizePopover } from './TextSize'
 import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
+import { relativeUrl } from '../lib/zim/address'
 import { appIsDark } from '../lib/ebooks/reader'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, parseZimItemId, readableRoot, scrollToRange, selectionAnchor, sketchAt, zimItemId } from '../lib/zim/marks'
 import { withInkSketches } from '../lib/sketch'
@@ -650,6 +651,9 @@ function Catalog({ onDownload }: { onDownload: (e: CatalogEntry) => void }) {
   )
 }
 
+/** The frame's own back history, where the browser has it (the Navigation API). */
+const frameHistory = (w: Window) => (w as Window & { navigation?: { canGoBack: boolean; back(): void } }).navigation
+
 function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: ZimJump | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
   // Reading: the screen stays on until the archive is closed
   useScreenWakeLock()
@@ -673,6 +677,11 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   const [error, setError] = useState<string | null>(null)
   /** The page shown, as its path in the book (null until a page of the book loads). */
   const [path, setPath] = useState<string | null>(null)
+  const [mainPath, setMainPath] = useState<string | null>(null)
+  /** Back goes to the page before this one; from a picture the book opened at, to the main page. */
+  const [canGoBack, setCanGoBack] = useState(false)
+  /** Pages shown, oldest first: what Back has to go to in browsers without the Navigation API. */
+  const trail = useRef<string[]>([])
   /** Bumped on each page load, so marks are painted on the new page. */
   const [loads, setLoads] = useState(0)
   const [pending, setPending] = useState<{ start: number; text: string; prefix: string } | null>(null)
@@ -724,6 +733,8 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
       .then(async (z) => {
         const t = await z.metadata('Title')
         if (live && t) setTitle(t)
+        const m = await z.mainPath()
+        if (live) setMainPath(m)
       })
       .catch(() => live && setError('This book is not on this device any more.'))
     // The pages come from the service worker: wait for it, or the iframe would load the app itself
@@ -766,6 +777,17 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     else setSrc(url)
   }
 
+  const isPicture = () => !!doc()?.contentType?.startsWith('image/')
+
+  const goBack = () => {
+    const w = frame.current?.contentWindow
+    if (!w) return
+    const nav = frameHistory(w)
+    if (nav?.canGoBack) nav.back()
+    else if (!nav && trail.current.length > 1) w.history.back()
+    else if (isPicture()) w.location.replace(zimUrl(id, ''))
+  }
+
   // A search result in the book that's already open: go there (a new book opens at it, see rememberPath)
   const seenJump = useRef(jump?.n)
   useEffect(() => {
@@ -806,7 +828,18 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     if (readAloud.state.itemId?.startsWith(zimItemId(id, ''))) readAloud.stop()
     try {
       const at = parseZimUrl(w.location.pathname)
-      if (at?.id === id && at.path) rememberPath(id, at.path)
+      const picture = isPicture()
+      // A picture isn't a place to come back to: the book reopens at the page it was on
+      if (at?.id === id && at.path && !picture) rememberPath(id, at.path)
+      if (at?.id === id) {
+        const t = trail.current
+        if (t[t.length - 2] === at.path) t.pop()
+        else if (t[t.length - 1] !== at.path) t.push(at.path)
+      }
+      const updateBack = () => setCanGoBack((frameHistory(w)?.canGoBack ?? trail.current.length > 1) || picture)
+      updateBack()
+      // Links within the page add to its history without loading anything
+      w.addEventListener('hashchange', updateBack)
       setPath(at?.id === id ? at.path : null)
       setLoads((n) => n + 1)
       setPageTitle(w.document.title)
@@ -850,6 +883,13 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             if (inBook === null) window.open(url.href, '_blank', 'noopener')
             else w.location.href = zimUrl(id, inBook) + url.hash
           })
+          return
+        }
+        // A picture or page set to open in a new tab would leave the reader, with no way back: open it here
+        const target = a.target || d.querySelector('base')?.target
+        if (target && target !== '_self' && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !a.hasAttribute('download')) {
+          e.preventDefault()
+          w.location.href = url.href
         }
       })
       // Selecting text offers to highlight it
@@ -979,6 +1019,16 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={!itemId} className="bar-primary" />
       </header>
       {textSizeOpen ? <TextSizePopover s={settings} onClose={() => setTextSizeOpen(false)} /> : null}
+      {path !== null ? (
+        <div className="zim-address">
+          <button type="button" className="mf-btn ghost" onClick={goBack} disabled={!canGoBack} title="Back to the previous page">
+            <Icon name="back" size={18} /> Back
+          </button>
+          <span className="zim-url" title={relativeUrl(path, mainPath)}>
+            {relativeUrl(path, mainPath)}
+          </span>
+        </div>
+      ) : null}
       <div className="zim-body">
         {error ? <p className="muted zim-error">{error}</p> : ready ? <iframe ref={frame} className="zim-frame" src={src} title={title} onLoad={onLoad} /> : null}
         {panel === 'summary' ? (

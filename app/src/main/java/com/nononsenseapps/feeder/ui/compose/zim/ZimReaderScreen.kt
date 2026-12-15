@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,6 +115,7 @@ import com.nononsenseapps.feeder.ui.compose.history.HistorySheet
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
+import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
 import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import com.nononsenseapps.feeder.ApplicationCoroutineScope
@@ -195,6 +197,10 @@ fun ZimReaderScreen(
 
     /** The page shown, as its path in the book; null until a page of the book has loaded. */
     var pagePath by remember { mutableStateOf<String?>(null) }
+
+    /** Whether the WebView has a page to go back to, and whether a picture (not a page) is open. */
+    var hasPrevious by remember { mutableStateOf(false) }
+    var isPicture by remember { mutableStateOf(false) }
 
     /** Bumped each time a page finishes loading and has the script. */
     var pageLoads by remember { mutableStateOf(0) }
@@ -389,6 +395,17 @@ fun ZimReaderScreen(
         webView?.loadUrl(ZimWebContent.url(bookId, path))
     }
 
+    /** Back to the page before this one; from a picture the book opened at, to the main page. */
+    fun goBack() {
+        val web = webView ?: return
+        if (web.canGoBack()) {
+            web.goBack()
+        } else {
+            // In place of the picture, so Back doesn't return to it
+            mainPath?.let { js("location.replace(${q(ZimWebContent.url(bookId, it))})") }
+        }
+    }
+
     fun openHighlight(h: Highlight) {
         val (_, path) = ZimLibrary.pageOfHighlight(h.itemKey) ?: return
         highlightsSheet = false
@@ -419,86 +436,96 @@ fun ZimReaderScreen(
         contentWindowInsets = WindowInsets(0),
         modifier = modifier.windowInsetsPadding(WindowInsets.navigationBars),
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = { if (searching) searching = false else onNavigateUp() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.go_back))
-                    }
-                },
-                title = {
-                    if (searching) {
-                        TextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text(stringResource(R.string.zim_search_in, bookTitle), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { (titleHits + textHits).firstOrNull()?.let { open(it.path) } }),
-                            colors =
-                                TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                ),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        )
-                        LaunchedEffect(Unit) { focus.requestFocus() }
-                    } else {
-                        androidx.compose.foundation.layout.Column {
-                            Text(pageTitle.ifBlank { bookTitle }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (pageTitle.isNotBlank() && pageTitle != bookTitle) {
-                                Text(
-                                    bookTitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+            Column {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { if (searching) searching = false else onNavigateUp() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.go_back))
+                        }
+                    },
+                    title = {
+                        if (searching) {
+                            TextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = { Text(stringResource(R.string.zim_search_in, bookTitle), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { (titleHits + textHits).firstOrNull()?.let { open(it.path) } }),
+                                colors =
+                                    TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                    ),
+                                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                            )
+                            LaunchedEffect(Unit) { focus.requestFocus() }
+                        } else {
+                            androidx.compose.foundation.layout.Column {
+                                Text(pageTitle.ifBlank { bookTitle }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (pageTitle.isNotBlank() && pageTitle != bookTitle) {
+                                    Text(
+                                        bookTitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                actions = {
-                    if (searching) {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.zim_clear)) }
-                        }
-                    } else {
-                        IconButton(onClick = { searching = true }) {
-                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.zim_search_in, bookTitle))
-                        }
-                        if (!originalPages) {
-                            IconButton(onClick = { textSizeSheet = true }) {
-                                Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.reader_text_size))
+                    },
+                    actions = {
+                        if (searching) {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.zim_clear)) }
+                            }
+                        } else {
+                            IconButton(onClick = { searching = true }) {
+                                Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.zim_search_in, bookTitle))
+                            }
+                            if (!originalPages) {
+                                IconButton(onClick = { textSizeSheet = true }) {
+                                    Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.reader_text_size))
+                                }
+                            }
+                            IconButton(onClick = { highlightsSheet = true }) {
+                                Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
+                            }
+                            IconButton(onClick = { if (pageSummary != null) summarySheet = true else summariseThisPage() }, enabled = pagePath != null) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = stringResource(R.string.ebook_summarise_page))
+                            }
+                            IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
+                                Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
+                            }
+                            run {
+                                // Reading view (the main text at your text size) or the site as it was saved
+                                IconButton(onClick = {
+                                    originalPages = !originalPages
+                                    zimPrefs.edit().putBoolean("original:$bookId", originalPages).apply()
+                                    webView?.reload()
+                                }) {
+                                    Icon(
+                                        if (originalPages) Icons.Outlined.Article else Icons.Outlined.Language,
+                                        contentDescription = stringResource(if (originalPages) R.string.zim_reading_view else R.string.zim_original_page),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { mainPath?.let { open(it) } }) {
+                                Icon(Icons.Outlined.Home, contentDescription = stringResource(R.string.zim_main_page))
                             }
                         }
-                        IconButton(onClick = { highlightsSheet = true }) {
-                            Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
-                        }
-                        IconButton(onClick = { if (pageSummary != null) summarySheet = true else summariseThisPage() }, enabled = pagePath != null) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = stringResource(R.string.ebook_summarise_page))
-                        }
-                        IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
-                            Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
-                        }
-                        run {
-                            // Reading view (the main text at your text size) or the site as it was saved
-                            IconButton(onClick = {
-                                originalPages = !originalPages
-                                zimPrefs.edit().putBoolean("original:$bookId", originalPages).apply()
-                                webView?.reload()
-                            }) {
-                                Icon(
-                                    if (originalPages) Icons.Outlined.Article else Icons.Outlined.Language,
-                                    contentDescription = stringResource(if (originalPages) R.string.zim_reading_view else R.string.zim_original_page),
-                                )
-                            }
-                        }
-                        IconButton(onClick = { mainPath?.let { open(it) } }) {
-                            Icon(Icons.Outlined.Home, contentDescription = stringResource(R.string.zim_main_page))
-                        }
-                    }
-                },
-            )
+                    },
+                )
+                val shown = pagePath
+                if (shown != null && !searching) {
+                    PageAddress(
+                        url = ZimWebContent.relativeUrl(shown, mainPath),
+                        canGoBack = hasPrevious || isPicture,
+                        onBack = { goBack() },
+                    )
+                }
+            }
         },
         bottomBar = {
             Column {
@@ -630,6 +657,13 @@ fun ZimReaderScreen(
                                             request: WebResourceRequest,
                                         ): Boolean {
                                             if (request.url.host == ZimWebContent.HOST) return false
+                                            // A page or picture of this book, linked by its web address: open it here
+                                            val inBook = runCatching { ZimWebContent.pathInBook(library.archive(bookId), request.url) }.getOrNull()
+                                            if (inBook != null) {
+                                                val fragment = request.url.encodedFragment
+                                                view.loadUrl(ZimWebContent.url(bookId, inBook) + if (fragment == null) "" else "#$fragment")
+                                                return true
+                                            }
                                             // Links out of the book open in the browser
                                             try {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url))
@@ -650,6 +684,14 @@ fun ZimReaderScreen(
                                             if (ttsStateHolder.progress.value.articleId == currentTtsId && ttsStateHolder.ttsState.value != PlaybackStatus.STOPPED) ttsStateHolder.stop()
                                         }
 
+                                        override fun doUpdateVisitedHistory(
+                                            view: WebView,
+                                            url: String,
+                                            isReload: Boolean,
+                                        ) {
+                                            hasPrevious = view.canGoBack()
+                                        }
+
                                         override fun onPageFinished(
                                             view: WebView,
                                             url: String,
@@ -657,7 +699,12 @@ fun ZimReaderScreen(
                                             loading = false
                                             pageTitle = view.title?.takeUnless { it.contains(ZimWebContent.HOST) }.orEmpty()
                                             val at = ZimWebContent.parse(url.toUri())?.takeIf { it.first == bookId }
-                                            at?.let { (_, path) -> if (path.isNotEmpty()) library.rememberPath(bookId, path) }
+                                            hasPrevious = view.canGoBack()
+                                            view.evaluateJavascript("document.contentType") { type ->
+                                                isPicture = type.startsWith("\"image/")
+                                                // A picture isn't a place to come back to: the book reopens at the page it was on
+                                                if (!isPicture) at?.let { (_, path) -> if (path.isNotEmpty()) library.rememberPath(bookId, path) }
+                                            }
                                             pagePath = at?.second
                                             if (at != null) opening.touch()
                                             // History: every page shown is its own entry
@@ -781,6 +828,36 @@ fun ZimReaderScreen(
     }
     if (historySheet) {
         HistorySheet(ItemHistory.ZIM, bookId, onJump = { open(it.x) }, onDismiss = { historySheet = false })
+    }
+}
+
+/** Back to the previous page, and where this page is in the book. */
+@Composable
+private fun PageAddress(
+    url: String,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+) {
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = FeederTokens.Space.sm),
+        ) {
+            TextButton(onClick = onBack, enabled = canGoBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(FeederTokens.Space.sm))
+                Text(stringResource(R.string.zim_previous_page))
+            }
+            Text(
+                url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = FeederTokens.Space.sm),
+            )
+        }
+        HorizontalDivider()
     }
 }
 

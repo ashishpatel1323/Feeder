@@ -130,6 +130,8 @@ class ZimLibrary private constructor(
     /** The open archive of a book, kept open while the app runs. */
     fun archive(id: String): Archive =
         synchronized(archives) {
+            // A link or widget can open a book before the library page has loaded libzim
+            check(ZimNative.available) { "libzim is not available" }
             archives.getOrPut(id) { Archive(file(id).absolutePath) }
         }
 
