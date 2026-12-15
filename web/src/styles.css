@@ -3571,7 +3571,7 @@ label.check.inline {
   position: absolute;
   inset: 0;
   overflow: clip;
-  border-radius: 28px;
+  border-radius: var(--r-xl);
   border: 1px solid var(--border);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
@@ -3812,43 +3812,19 @@ label.check.inline {
 .cu-bar.off {
   opacity: 0;
 }
-.cu-bar .cu-btn {
+.cu-bar .mf-btn {
   flex: 1;
 }
-.cu-btn {
+/* The shared buttons, as large as a thumb needs here */
+.catchup .mf-btn {
+  height: auto;
   min-height: 52px;
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 0 20px;
-  border: 1.5px solid var(--text-3);
   border-radius: var(--r-pill);
-  background: none;
-  color: var(--text);
-  font: inherit;
   font-size: var(--fs-base);
   font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: transform 120ms ease;
-}
-.cu-btn:hover {
-  background: var(--surface-3);
-}
-.cu-btn:active {
-  transform: scale(0.97);
-}
-.cu-btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.cu-btn.primary:hover {
-  filter: brightness(1.06);
-}
-.cu-btn.text {
-  border-color: transparent;
 }
 
 /* All caught up */
@@ -3880,7 +3856,7 @@ label.check.inline {
   font-size: var(--fs-base);
   color: var(--text-2);
 }
-.cu-done .cu-btn {
+.cu-done .mf-btn {
   width: 240px;
 }
 .cu-done-disc {
@@ -3947,7 +3923,7 @@ label.check.inline {
   flex-direction: column;
   gap: 14px;
   padding: 12px 24px calc(28px + env(safe-area-inset-bottom));
-  border-radius: 28px 28px 0 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
   background: var(--sheet-bg);
   transform: translateY(110%);
   visibility: hidden;
