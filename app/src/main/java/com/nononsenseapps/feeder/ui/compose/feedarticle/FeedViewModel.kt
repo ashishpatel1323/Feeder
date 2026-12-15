@@ -557,17 +557,8 @@ class FeedViewModel(
         repository.setMinReadTime(Instant.now())
     }
 
-    /**
-     * Leaving flip mode: [readIds] (the articles on screen) are marked read first, then the read
-     * cutoff restarts, so everything read in flip mode leaves the Unread list.
-     */
-    fun leaveFlip(readIds: List<Long>) =
-        applicationCoroutineScope.launch {
-            for (id in readIds) {
-                repository.markAsReadAndNotified(id)
-            }
-            startReadCutoff()
-        }
+    /** What Catch up goes through: the unread articles of the list on screen. */
+    suspend fun unreadItems(): List<FeedListItem> = repository.currentUnreadItems()
 
     val viewState: StateFlow<FeedScreenViewState> =
         combine(

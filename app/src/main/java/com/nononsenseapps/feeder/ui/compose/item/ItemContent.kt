@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,12 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -38,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +54,7 @@ import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.ui.compose.transcript.TranscriptPanel
 
 /**
- * The header every item view shares (article screen and Flip): type badge, feed, date and real
+ * The header of the article screen: type badge, feed, date and real
  * length on one line, then the title.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,9 +69,6 @@ fun ItemHeader(
     progress: ItemProgress? = null,
     onFeedClick: (() -> Unit)? = null,
     titleStyle: TextStyle = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold),
-    titleMaxLines: Int = Int.MAX_VALUE,
-    // Title text, e.g. with the spoken words highlighted in Flip
-    titleContent: (@Composable () -> Unit)? = null,
 ) {
     val length = lengthText(kind, lengthSeconds, progress)?.label()
     Column(
@@ -111,99 +102,13 @@ fun ItemHeader(
                 )
             }
         }
-        if (titleContent != null) {
-            titleContent()
-        } else if (title.isNotBlank()) {
+        if (title.isNotBlank()) {
             Text(
                 text = title,
                 style = titleStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = titleMaxLines,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-/**
- * What the shared action row can do. A null callback hides that button, so each surface offers
- * exactly what it supports, in the same order everywhere.
- */
-@Immutable
-class ItemContentActions(
-    val kind: ItemKind,
-    val saved: Boolean,
-    val read: Boolean,
-    val onToggleSave: () -> Unit,
-    val onToggleRead: () -> Unit,
-    val onPlaylist: (() -> Unit)? = null,
-    val onSummarize: (() -> Unit)? = null,
-    // "Summarize", or "Show text" / "Summarizing…" while a summary is shown or loading
-    val summarizeLabel: String? = null,
-    val onShare: (() -> Unit)? = null,
-    val onOriginal: (() -> Unit)? = null,
-    val onDelete: (() -> Unit)? = null,
-    // Episodes: show or hide the transcript
-    val onTranscript: (() -> Unit)? = null,
-    val transcriptShown: Boolean = false,
-)
-
-/**
- * The labeled action set of the article screen and Flip: Save, Playlist, Mark read, Summarize,
- * Share, Original, Delete, and Transcript for episodes. Wraps instead of hiding labels.
- * [leading] goes first (Flip's Read / Play / Watch), [trailing] last (the article's tools).
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ItemContentActionRow(
-    actions: ItemContentActions,
-    modifier: Modifier = Modifier,
-    leading: @Composable FlowRowScope.() -> Unit = {},
-    trailing: @Composable FlowRowScope.() -> Unit = {},
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm),
-        verticalArrangement = Arrangement.spacedBy(FeederTokens.Space.xs),
-        modifier = modifier,
-    ) {
-        leading()
-        ItemActionButton(
-            icon = saveIcon(actions.saved),
-            label = stringResource(if (actions.saved) R.string.action_saved else R.string.action_save),
-            onClick = actions.onToggleSave,
-            selected = actions.saved,
-        )
-        actions.onPlaylist?.let {
-            ItemActionButton(PlaylistIcon, stringResource(R.string.playlist_add_button), it)
-        }
-        ItemActionButton(
-            icon = markReadIcon(actions.read),
-            label = markReadLabel(actions.kind, actions.read),
-            onClick = actions.onToggleRead,
-        )
-        if (actions.kind == ItemKind.PODCAST) {
-            actions.onTranscript?.let {
-                ItemActionButton(
-                    icon = Icons.Outlined.ClosedCaption,
-                    label = stringResource(R.string.transcript),
-                    onClick = it,
-                    selected = actions.transcriptShown,
-                )
-            }
-        }
-        actions.onSummarize?.let {
-            ItemActionButton(Icons.Outlined.AutoAwesome, actions.summarizeLabel ?: stringResource(R.string.summarize), it)
-        }
-        actions.onShare?.let {
-            ItemActionButton(Icons.Default.Share, stringResource(R.string.share), it)
-        }
-        actions.onOriginal?.let {
-            ItemActionButton(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.item_action_original), it)
-        }
-        actions.onDelete?.let {
-            ItemActionButton(DeleteIcon, stringResource(R.string.action_delete_article), it, danger = true)
-        }
-        trailing()
     }
 }
 

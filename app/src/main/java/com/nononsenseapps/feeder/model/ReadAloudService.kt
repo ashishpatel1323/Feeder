@@ -111,7 +111,7 @@ class ReadAloudService : MediaSessionService() {
                 override fun seekForward() = seekTo(player.currentPosition + 10_000)
 
                 // Previous / next move to the neighbouring article in the list, or through a playlist
-                // (or flip mode) when one has taken over the navigator
+                // (or a Catch up card) when one has taken over the navigator
                 override fun seekToNext() = navigate(next = true)
 
                 override fun seekToNextMediaItem() = navigate(next = true)

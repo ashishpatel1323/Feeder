@@ -811,7 +811,7 @@ fun ArticleContent(
 
     ReaderView(
         header = {
-            // The same header and labeled actions as Flip: type, feed, date, real length, title
+            // The same header and facts as the other item views: type, feed, date, real length, title
             Column(
                 verticalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
                 modifier = Modifier.width(dimens.maxReaderWidth),
@@ -829,7 +829,7 @@ fun ArticleContent(
                     progress = progress,
                     onFeedClick = onFeedTitleClick,
                 )
-                // The episode's media block, right under the header like in Flip
+                // The episode's media block, right under the header
                 if (kind == ItemKind.PODCAST && viewState.useInAppAudioPlayer && viewState.enclosure.link.isNotBlank()) {
                     PodcastMediaBlock(
                         itemId = viewState.articleId,

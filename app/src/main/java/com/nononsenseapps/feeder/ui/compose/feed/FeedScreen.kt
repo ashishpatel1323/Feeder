@@ -66,13 +66,12 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.VerticalAlignTop
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -186,7 +185,6 @@ import com.nononsenseapps.feeder.ui.compose.navigation.FeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.FeedsViewSwitch
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.GlobalSearchTopBar
-import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.navigation.ManageFeedsDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SearchFeedDestination
 import com.nononsenseapps.feeder.ui.compose.navigation.SettingsDestination
@@ -461,7 +459,7 @@ fun FeedScreen(
                 layout = feedListLayout,
                 onSelectLayout = viewModel::setFeedListLayout,
                 onListen = viewModel::listen,
-                onLeaveFlip = viewModel::leaveFlip,
+                loadCatchUp = viewModel::unreadItems,
                 paneItemId = paneItemId,
                 readerPane = readerPane,
                 onOpenInPane = { itemId ->
@@ -893,7 +891,7 @@ fun FeedScreen(
     layout: FeedListLayout = FeedListLayout.COLUMN,
     onSelectLayout: (FeedListLayout) -> Unit = {},
     onListen: (Long) -> Unit = onOpenFeedItemInReader,
-    onLeaveFlip: (readIds: List<Long>) -> Unit = {},
+    loadCatchUp: suspend () -> List<FeedListItem> = { emptyList() },
     paneItemId: Long = ID_UNSET,
     readerPane: (@Composable (Long, Modifier) -> Unit)? = null,
     onOpenInPane: (Long) -> Unit = onOpenFeedItem,
@@ -902,7 +900,7 @@ fun FeedScreen(
     val context = LocalContext.current
     val closeMenuText = stringResource(id = R.string.close_menu)
     val focusRequester = remember { FocusRequester() }
-    val flipMode = rememberFlipModePreference()
+    var catchUp by rememberSaveable(viewState.currentFeedOrTag.toString()) { mutableStateOf(false) }
 
     LaunchedEffect(viewState.searchBarVisible) {
         if (viewState.searchBarVisible) {
@@ -910,36 +908,14 @@ fun FeedScreen(
         }
     }
 
-    if (flipMode.enabled) {
-        HideMainBar()
-        // Flip view takes the whole screen: no bars, tabs or buttons until the user exits it.
-        // A new pager per feed, so each feed opens at its first page.
-        key(viewState.currentFeedOrTag) {
-            FeedFlipContent(
-                viewState = viewState,
-                pagedFeedItems = pagedFeedItems,
-                translatedFeedCards = translatedFeedCards,
-                onTranslateFeedCard = onTranslateFeedCard,
-                markAsUnread = markAsUnread,
-                onSetBookmark = onSetBookmark,
-                onItemClick = onOpenFeedItem,
-                onOpenNavDrawer = {
-                    coroutineScope.launch {
-                        if (drawerState.isOpen) {
-                            drawerState.close()
-                        } else {
-                            drawerState.open()
-                        }
-                    }
-                },
-                onAddFeed = onAddFeed,
-                onExit = { flipMode.set(false) },
-                onLeaveReading = onLeaveFlip,
-                onDeleteItem = onDeleteItem,
-                snackbarHostState = snackbarHostState,
-                modifier = modifier,
-            )
-        }
+    if (catchUp) {
+        // Takes the whole screen until the user leaves it
+        CatchUp(
+            load = loadCatchUp,
+            backLabel = stringResource(R.string.catch_up_back_to_feeds),
+            onExit = { catchUp = false },
+            modifier = modifier,
+        )
         return
     }
 
@@ -1026,13 +1002,10 @@ fun FeedScreen(
                 ) {
                 }
             } else {
-                val flipLabel = stringResource(if (flipMode.enabled) R.string.show_as_list else R.string.show_as_flip_pages)
-                PlainTooltipBox(tooltip = { Text(flipLabel) }) {
-                    IconButton(onClick = { flipMode.set(!flipMode.enabled) }) {
-                        Icon(
-                            if (flipMode.enabled) Icons.Outlined.ViewAgenda else Icons.Outlined.AutoStories,
-                            contentDescription = flipLabel,
-                        )
+                val catchUpLabel = stringResource(R.string.catch_up)
+                PlainTooltipBox(tooltip = { Text(catchUpLabel) }) {
+                    IconButton(onClick = { catchUp = true }) {
+                        Icon(Icons.Outlined.Style, contentDescription = catchUpLabel)
                     }
                 }
 

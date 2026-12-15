@@ -3,7 +3,6 @@ package com.nononsenseapps.feeder.ui.compose.playlists
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -17,8 +16,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -28,14 +27,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,18 +41,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.paging.PagingData
-import androidx.paging.compose.collectAsLazyPagingItems
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.playlists.PlaylistSort
 import com.nononsenseapps.feeder.model.playlists.label
-import com.nononsenseapps.feeder.ui.compose.feed.FeedFlipContent
-import com.nononsenseapps.feeder.ui.compose.feed.FeedListItem
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
-import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedState
-import com.nononsenseapps.feeder.ui.compose.feedarticle.TranslatedFeedCards
-import com.nononsenseapps.feeder.ui.compose.item.rememberItemCommands
-import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The playlist list's one top bar action: + opens a menu of the two kinds of playlist. */
 @Composable
@@ -94,14 +82,14 @@ internal fun NewPlaylistAction(
 }
 
 /**
- * An open playlist's top bar: Flip view, then ⋮ with the less used actions (edit, download,
+ * An open playlist's top bar: Catch up, then ⋮ with the less used actions (edit, download,
  * delete), as the article screen has them.
  */
 @Composable
 internal fun PlaylistTopBarActions(
     smart: Boolean,
-    canFlip: Boolean,
-    onFlip: () -> Unit,
+    canCatchUp: Boolean,
+    onCatchUp: () -> Unit,
     onEdit: () -> Unit,
     downloadCount: Int,
     onDownload: () -> Unit,
@@ -113,10 +101,10 @@ internal fun PlaylistTopBarActions(
     briefLabel: String? = null,
     onBrief: () -> Unit = {},
 ) {
-    val flipLabel = stringResource(R.string.show_as_flip_pages)
-    PlainTooltipBox(tooltip = { Text(flipLabel) }) {
-        IconButton(onClick = onFlip, enabled = canFlip) {
-            Icon(Icons.Outlined.AutoStories, contentDescription = flipLabel)
+    val catchUpLabel = stringResource(R.string.catch_up)
+    PlainTooltipBox(tooltip = { Text(catchUpLabel) }) {
+        IconButton(onClick = onCatchUp, enabled = canCatchUp) {
+            Icon(Icons.Outlined.Style, contentDescription = catchUpLabel)
         }
     }
     var expanded by remember { mutableStateOf(false) }
@@ -251,47 +239,4 @@ internal fun SortMenuChip(
             }
         }
     }
-}
-
-/**
- * A playlist as flip pages: the feed list's flip view over the playlist's items, in playlist
- * order. [items] is null while they load.
- */
-@Composable
-internal fun PlaylistFlip(
-    items: List<FeedListItem>?,
-    onOpenArticle: (Long) -> Unit,
-    onExit: () -> Unit,
-    snackbar: SnackbarHostState,
-    modifier: Modifier = Modifier,
-) {
-    if (items == null) {
-        Box(modifier.fillMaxSize())
-        return
-    }
-    if (items.isEmpty()) {
-        // Every item was deleted: back to the playlist
-        val exit by rememberUpdatedState(onExit)
-        LaunchedEffect(Unit) { exit() }
-        return
-    }
-    val commands = rememberItemCommands()
-    val pagingFlow = remember { MutableStateFlow(PagingData.from(items)) }
-    LaunchedEffect(items) { pagingFlow.value = PagingData.from(items) }
-    val paged = pagingFlow.collectAsLazyPagingItems()
-    FeedFlipContent(
-        viewState = FeedState(haveVisibleFeedItems = true),
-        pagedFeedItems = paged,
-        translatedFeedCards = TranslatedFeedCards(),
-        onTranslateFeedCard = {},
-        markAsUnread = { id, unread -> commands.setRead(id, !unread) },
-        onSetBookmark = { id, saved -> commands.setSaved(id, saved) },
-        onItemClick = onOpenArticle,
-        onOpenNavDrawer = onExit,
-        onAddFeed = onExit,
-        onExit = onExit,
-        onDeleteItem = { id -> commands.delete(id, snackbar) },
-        snackbarHostState = snackbar,
-        modifier = modifier,
-    )
 }

@@ -84,6 +84,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,6 +138,7 @@ import com.nononsenseapps.feeder.ui.compose.components.DeleteRequest
 import com.nononsenseapps.feeder.ui.compose.components.DeleteScope
 import com.nononsenseapps.feeder.ui.compose.components.DeleteVerb
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
+import com.nononsenseapps.feeder.ui.compose.feed.CatchUp
 import com.nononsenseapps.feeder.ui.compose.feed.FeedListGroupHeader
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
 import com.nononsenseapps.feeder.ui.compose.feed.dateHeaderText
@@ -174,8 +176,7 @@ fun PlaylistsScreen(
     var editing by remember { mutableStateOf<Playlist?>(null) }
     var confirmDelete by remember { mutableStateOf<Playlist?>(null) }
     var carMode by remember { mutableStateOf(false) }
-    val flipId by viewModel.flipId.collectAsStateWithLifecycle()
-    val flipItems by viewModel.flipItems.collectAsStateWithLifecycle()
+    var catchUpId by rememberSaveable { mutableStateOf<String?>(null) }
     val briefs by viewModel.briefs.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -192,17 +193,13 @@ fun PlaylistsScreen(
 
     BackHandler(enabled = open != null) { viewModel.open(null) }
 
-    if (flipId != null) {
-        HideMainBar()
-        // Flip view takes the whole screen, as it does for a feed, until the user leaves it
-        PlaylistFlip(
-            items = flipItems,
-            onOpenArticle = { id ->
-                viewModel.openingArticle(flipId.orEmpty(), viewModel.flipOrder())
-                onOpenArticle(id)
-            },
-            onExit = { viewModel.flip(null) },
-            snackbar = snackbar,
+    val catchUp = catchUpId
+    if (catchUp != null) {
+        // Takes the whole screen, as it does for a feed, until the user leaves it
+        CatchUp(
+            load = { viewModel.unreadItems(catchUp) },
+            backLabel = stringResource(R.string.catch_up_back_to_playlist),
+            onExit = { catchUpId = null },
             modifier = modifier,
         )
         return
@@ -252,8 +249,8 @@ fun PlaylistsScreen(
                             val briefCount = remember(open, state) { viewModel.briefArticles(open).size }
                             PlaylistTopBarActions(
                                 smart = open.smart,
-                                canFlip = items.isNotEmpty(),
-                                onFlip = { viewModel.flip(open.id) },
+                                canCatchUp = items.isNotEmpty(),
+                                onCatchUp = { catchUpId = open.id },
                                 onEdit = { editing = open },
                                 downloadCount = toDownload.size,
                                 onDownload = {

@@ -23,18 +23,17 @@ import com.nononsenseapps.feeder.model.playlists.newPlaylist
 import com.nononsenseapps.feeder.sharedlinks.SHARED_FEED_URL_STRING
 import com.nononsenseapps.feeder.ui.compose.feed.FeedListItem
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.kodein.di.DI
 import org.kodein.di.instance
 
@@ -221,31 +220,23 @@ class PlaylistsViewModel(
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlaylistsViewState())
 
-    /** The playlist shown as flip pages, null when none is. */
-    val flipId = MutableStateFlow<String?>(null)
-
-    // The items of the flipped playlist when flip view opened. Kept as they were, as the feed list
-    // keeps what it showed: an item read while flipping stays, instead of the pages shifting under
-    // the reader in an Unread playlist.
-    private val flipIds = MutableStateFlow<List<Long>?>(null)
-
-    /** The flip pages: [flipId]'s items in playlist order, as the feed list shows them. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val flipItems: StateFlow<List<FeedListItem>?> =
-        flipIds
-            .flatMapLatest { ids -> if (ids == null) flowOf(null) else feedItemStore.getFeedListItemsByIds(ids) }
-            .flowOn(Dispatchers.IO)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    fun flip(id: String?) {
-        val s = viewState.value
-        flipIds.value =
-            id?.let { s.playlists.firstOrNull { it.id == id } }?.let { pl ->
-                pl.items(s.candidates, s.ctx, s.byId).map { it.id }.take(MAX_FLIP_ITEMS)
-            }
-        flipId.value = id
-        // Read aloud's Up next and the reader's swipes follow the pages
-        if (id != null) flipIds.value?.let { openingArticle(id, it) }
+    /** What Catch up goes through: the unread items of playlist [id]. */
+    suspend fun unreadItems(id: String): List<FeedListItem> {
+        // Right after the app is restored, the playlists may still be loading
+        val s = viewState.first { it.loaded }
+        val ids =
+            s.playlists
+                .firstOrNull { it.id == id }
+                ?.items(s.candidates, s.ctx, s.byId)
+                .orEmpty()
+                .map { it.id }
+        // SQLite limits the ids in one query
+        return withContext(Dispatchers.IO) {
+            ids
+                .chunked(MAX_IDS_PER_QUERY)
+                .flatMap { feedItemStore.getFeedListItemsByIds(it).first() }
+                .filter { it.unread }
+        }
     }
 
     fun open(id: String?) {
@@ -262,9 +253,6 @@ class PlaylistsViewModel(
         playlistId: String,
         order: List<Long>,
     ) = repository.setArticleSwipeList("playlist:$playlistId", order)
-
-    /** The ids of the flip pages, in order. */
-    fun flipOrder(): List<Long> = flipIds.value.orEmpty()
 
     fun play(
         playlist: Playlist,
@@ -351,5 +339,4 @@ class PlaylistsViewModel(
     }
 }
 
-// SQLite limits the ids in one query; nobody flips through more in one go
-private const val MAX_FLIP_ITEMS = 900
+private const val MAX_IDS_PER_QUERY = 900
