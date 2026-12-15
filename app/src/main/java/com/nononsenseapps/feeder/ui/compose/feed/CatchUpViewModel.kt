@@ -27,6 +27,8 @@ import com.nononsenseapps.feeder.util.FilePathProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +49,7 @@ import java.time.Instant
 /** The stack being gone through. Its articles are the ones unread when it opened. */
 @Immutable
 data class CatchUpSession(
+    val opening: String,
     val items: Map<Long, FeedListItem>,
     val state: CatchUpState,
 )
@@ -86,31 +89,40 @@ class CatchUpViewModel(
     // Saves, read marks and their undo reach the database in the order they were made
     private val writes = Mutex()
 
-    private var loading = false
+    private var loading: Job? = null
+    private var opening: String? = null
 
-    /** Opens the stack with the unread ones of [load], unless it is open already (after a rotation). */
+    /**
+     * Opens the stack with the unread ones of [load]. [opening] is new every time Catch up is opened
+     * and the same after a rotation: only then is the stack kept. A stack, or a list still loading,
+     * from an earlier opening is dropped, as it can be another feed's.
+     */
     fun start(
+        opening: String,
         load: suspend () -> List<FeedListItem>,
         onEmpty: () -> Unit,
     ) {
-        if (loading || _session.value != null) return
-        loading = true
-        viewModelScope.launch {
-            try {
+        if (opening == this.opening) return
+        loading?.cancel()
+        stopListening()
+        _session.value = null
+        this.opening = opening
+        loading =
+            viewModelScope.launch {
                 val items = load().filter { it.unread }
+                // A load that doesn't notice it was cancelled must not open its list either
+                ensureActive()
                 if (items.isEmpty()) {
                     onEmpty()
                 } else {
                     _session.value =
                         CatchUpSession(
+                            opening = opening,
                             items = items.associateBy { it.id },
                             state = CatchUpState.start(items.map { CatchUpCard(it.id, it.primarySortTime) }),
                         )
                 }
-            } finally {
-                loading = false
             }
-        }
     }
 
     fun decide(
@@ -156,7 +168,12 @@ class CatchUpViewModel(
 
     /** Leaving: once everything is written, what was read here leaves the Unread list. */
     fun close() {
+        loading?.cancel()
+        loading = null
+        opening = null
         stopListening()
+        // Left while the list was loading: nothing was read
+        if (_session.value == null) return
         _session.value = null
         texts.evictAll()
         write { repository.setMinReadTime(Instant.now()) }
