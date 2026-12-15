@@ -80,10 +80,10 @@ class AudiobookLibrary private constructor(
 
     /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
     val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
-    private val _listed = MutableStateFlow(false)
+    private val _listedAt = MutableStateFlow<Long?>(null)
 
-    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
-    val listed: StateFlow<Boolean> = _listed.asStateFlow()
+    /** When Dropbox was last read in full, or null (so books missing from it then are gone) */
+    val listedAt: StateFlow<Long?> = _listedAt.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
@@ -138,6 +138,7 @@ class AudiobookLibrary private constructor(
                 try {
                     scanPicked()
                     if (dropbox.link.value == null) return@withLock
+                    val started = System.currentTimeMillis()
                     val drafts = AudiobookRules.booksInListing(dropbox.listTree(DropboxClient.AUDIOBOOKS_FOLDER))
                     drafts.forEach { d -> d.coverPath?.let { coverPaths[d.id] = it } }
                     val (put, remove) = AudiobookRules.mergeBooks(_books.value, drafts) { isDownloaded(it) }
@@ -145,7 +146,7 @@ class AudiobookLibrary private constructor(
                     change { list -> list.filterNot { it.id in remove }.map { byId[it.id] ?: it } + put.filter { p -> list.none { it.id == p.id } } }
                     // Covers and titles for new books, a few at a time
                     _dropboxProblem.value = null
-                    _listed.value = true
+                    _listedAt.value = started
                     _books.value.filter { !it.described }.take(12).forEach { b ->
                         runCatching { describe(b, null) }.onFailure { Log.w(LOG_TAG, "Could not describe ${b.title}", it) }
                     }
@@ -153,7 +154,7 @@ class AudiobookLibrary private constructor(
                     Log.w(LOG_TAG, "Could not read Dropbox", e)
                     val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
                     _dropboxProblem.value = why
-                    _listed.value = false
+                    _listedAt.value = null
                     if (why == null) _messages.value = e.message
                 } finally {
                     _refreshing.value = false
@@ -360,13 +361,15 @@ class AudiobookLibrary private constructor(
         _jobs.update { it + (id to AudiobookJob(id, 0, b.size)) }
         scope.launch {
             try {
-                var before = 0L
-                for (t in b.tracks) {
-                    if (localFile(t) == null) {
-                        val dest = File(dir, "${t.hash}.${AudiobookRules.extOf(t.name).ifBlank { "audio" }}")
-                        dropbox.download(t.path, dest) { done, _ -> _jobs.update { it + (id to AudiobookJob(id, before + done, b.size)) } }
+                dropbox.queued {
+                    var before = 0L
+                    for (t in b.tracks) {
+                        if (localFile(t) == null) {
+                            val dest = File(dir, "${t.hash}.${AudiobookRules.extOf(t.name).ifBlank { "audio" }}")
+                            dropbox.download(t.path, dest) { done, _ -> _jobs.update { it + (id to AudiobookJob(id, before + done, b.size)) } }
+                        }
+                        before += t.size
                     }
-                    before += t.size
                 }
                 _messages.value = "${b.title} is on this phone"
             } catch (e: Exception) {
@@ -530,7 +533,7 @@ class AudiobookLibrary private constructor(
         _jobs.update { it + (id to AudiobookJob(id, 0, b.size, up = true)) }
         scope.launch {
             try {
-                dropbox.keepRunning { uploadBook(b) }
+                dropbox.keepRunning { dropbox.queued { uploadBook(b) } }
                 _messages.value = "${b.title} is in Dropbox"
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Upload failed", e)

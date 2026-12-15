@@ -84,8 +84,8 @@ class ShelfJob(
 
 /**
  * The one listing screen of the Audiobooks, Ebooks and ZIM tabs: top bar (title, refresh, Dropbox
- * account, + add menu), jobs, then the Cards | List switch, the All / On this phone / In Dropbox
- * chips and the shelf, or the empty state. Same as the web app's LibraryListing in Shelf.tsx.
+ * account, + add menu), jobs, then the Cards | List switch, the circles
+ * ([WhereCircles]) and the shelf, or the empty state. Same as the web app's LibraryListing in Shelf.tsx.
  *
  * Inside Books ([LocalBooksPage]) there is no top bar: Add, Check Dropbox, the Dropbox button and
  * Cards | List go up to the Books header, and its search filters the shelf.
@@ -98,7 +98,6 @@ fun LibraryListingScreen(
     items: List<ShelfItem>,
     emptyIcon: ImageVector,
     emptyText: String,
-    emptyDevice: String,
     addLabel: String,
     addActions: List<ShelfAdd>,
     dropbox: @Composable () -> Unit,
@@ -110,8 +109,6 @@ fun LibraryListingScreen(
     /** Nothing to show yet because the library is still being read */
     loading: Boolean = false,
     jobs: List<ShelfJob> = emptyList(),
-    /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
-    streams: Boolean = false,
     footer: String? = null,
     /** Shown instead of everything when this phone can't open the files at all */
     unavailable: String? = null,
@@ -134,6 +131,9 @@ fun LibraryListingScreen(
             chrome.refreshLabel = refreshLabel
             chrome.addLabels = addActions.map { it.label }
             chrome.prefs = prefs
+            chrome.items = items
+            chrome.jobs = jobs
+            chrome.problem = problem
             chrome.registered = true
         }
     }
@@ -153,7 +153,7 @@ fun LibraryListingScreen(
             }
         },
     ) { padding ->
-        ListingBody(padding, prefs, items, shown, query, emptyIcon, emptyText, emptyDevice, addActions, loading, jobs, streams, footer, unavailable, showLayout = page == null, problem = problem, onRetry = onRefresh)
+        ListingBody(padding, prefs, items, shown, query, emptyIcon, emptyText, addActions, loading, jobs, footer, unavailable, showLayout = page == null, problem = problem, onRetry = onRefresh)
     }
 }
 
@@ -216,11 +216,9 @@ private fun ListingBody(
     query: String,
     emptyIcon: ImageVector,
     emptyText: String,
-    emptyDevice: String,
     addActions: List<ShelfAdd>,
     loading: Boolean,
     jobs: List<ShelfJob>,
-    streams: Boolean,
     footer: String?,
     unavailable: String?,
     showLayout: Boolean,
@@ -255,7 +253,7 @@ private fun ListingBody(
                 item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) { NoMatch(query) }
             } else if (items.isNotEmpty()) {
                 item(key = "controls", span = { GridItemSpan(maxLineSpan) }) { ShelfControls(prefs, shown, showLayout = showLayout) }
-                shelf(shown, prefs, emptyDevice, streams, details)
+                shelf(shown, prefs, details)
             }
             footer?.let {
                 item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {

@@ -7,6 +7,7 @@ import { addedBucket, findGenre, GENRES, groupLabel, GROUPS_FOR, groupOf, patchD
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { BookDetailsSheet, type DetailsKind } from './BookDetails'
+import { activeShow, inShow, SHOWS, WhereCircles, type Show } from './WhereCircles'
 import { BOOK_TABS, bookCounts, rememberBookCount, rememberBookTab, tabKeys, type BookTab } from './Tabs'
 
 /**
@@ -21,7 +22,6 @@ import { BOOK_TABS, bookCounts, rememberBookCount, rememberBookTab, tabKeys, typ
  * only on other devices (they said so through sync), not in Dropbox, so it can't be opened here
  */
 export type Where = 'both' | 'device' | 'cloud' | 'elsewhere'
-export type Show = 'all' | 'device' | 'cloud'
 export type ShelfView = 'cards' | 'list'
 /**
  * How a picture sits in the square cover every tab uses: fill crops it to the square (audiobook
@@ -30,8 +30,10 @@ export type ShelfView = 'cards' | 'list'
 export type CoverFit = 'fill' | 'fit' | 'icon'
 
 export interface ShelfAction {
+  /** Upload to Dropbox and Download to this device, which "Upload all" / "Download all" run too */
+  id?: 'upload' | 'download'
   label: string
-  run: () => void
+  run: () => void | Promise<void>
 }
 
 export interface ShelfItem {
@@ -52,8 +54,8 @@ export interface ShelfItem {
   /** The main action right on the cover: an audiobook's Play, a book's Open */
   quick?: { icon: IconName; label: string; run: () => void }
   where: Where
-  /** For elsewhere: which devices have it ("Pixel 8") */
-  whereText?: string
+  /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
+  streams?: boolean
   size: number
   /** Downloading or uploading right now */
   busy?: string
@@ -120,11 +122,11 @@ function useStored<T extends string>(key: string, allowed: readonly T[], fallbac
 
 /**
  * What to show and how. Cards or List is one choice for all four Books tabs, so they look the same;
- * the All / On this device / In Dropbox filter is remembered per tab ("ebooks", "zim", "audiobooks",
+ * the circles' filter (WhereCircles) is remembered per tab ("ebooks", "zim", "audiobooks",
  * "player"). Android's ShelfPrefs does the same.
  */
 export function useShelfPrefs(tab: string, defaultView: ShelfView = 'cards') {
-  const [show, setShow] = useStored<Show>(`feeder.${tab}Show`, ['all', 'device', 'cloud'], 'all')
+  const [show, setShow] = useStored<Show>(`feeder.${tab}Show`, SHOWS, 'all')
   const [view, setView] = useStored<ShelfView>(BOOKS_VIEW_KEY, ['cards', 'list'], defaultView)
   // The Completed group starts closed, so finished books don't push the rest down
   const [done, setDone] = useStored<'open' | 'closed'>(`feeder.${tab}Done`, ['open', 'closed'], 'closed')
@@ -136,7 +138,7 @@ export function useShelfPrefs(tab: string, defaultView: ShelfView = 'cards') {
 const STATUS_ICON: Record<BookStatus, IconName> = { new: 'hourglass', current: 'book', done: 'check' }
 
 /** Where an item is, in words and an icon. */
-export function Availability({ where, size, busy, whereText }: { where: Where; size: number; busy?: string; whereText?: string }) {
+export function Availability({ where, size, busy }: { where: Where; size: number; busy?: string }) {
   if (busy)
     return (
       <span className="avail avail-cloud">
@@ -144,67 +146,25 @@ export function Availability({ where, size, busy, whereText }: { where: Where; s
         {busy}
       </span>
     )
-  if (where === 'both')
-    return (
-      <span className="avail avail-device" title="On this device and in Dropbox">
-        <Icon name="check" size={14} />
-        Downloaded
-      </span>
-    )
-  if (where === 'device')
-    return (
-      <span className="avail avail-only" title="On this device only: not backed up in Dropbox">
-        <Icon name="check" size={14} />
-        Not in Dropbox
-      </span>
-    )
-  if (where === 'elsewhere')
-    return (
-      <span className="avail avail-elsewhere" title={`Only on ${whereText ?? 'another device'}: upload it to Dropbox there to have it here`}>
-        <Icon name="laptop" size={14} />
-        On {whereText ?? 'another device'}
-      </span>
-    )
+  const [cls, icon, text, title] = {
+    both: ['device', 'check', 'In both', 'On this device and in Dropbox'],
+    device: ['only', 'check', 'Only here', 'On this device only: not backed up in Dropbox'],
+    cloud: ['cloud', 'cloud', 'Only in Dropbox', `Only in Dropbox (${formatBytes(size)}), not on this device`],
+    elsewhere: ['elsewhere', 'laptop', 'Other devices', 'Only on your other devices: upload it to Dropbox there to have it here'],
+  }[where] as [string, IconName, string, string]
   return (
-    <span className="avail avail-cloud" title="In Dropbox: downloads when you open it">
-      <Icon name="cloud" size={14} />
-      In Dropbox · {formatBytes(size)}
+    <span className={`avail avail-${cls}`} title={title}>
+      <Icon name={icon} size={14} />
+      {text}
     </span>
   )
 }
 
-export function ShelfControls(p: { show: Show; setShow: (s: Show) => void; view: ShelfView; setView: (v: ShelfView) => void; items: ShelfItem[]; hideView?: boolean; group?: { tab: string; value: GroupBy; onChange: (g: GroupBy) => void } }) {
-  const cloud = p.items.filter((i) => i.where === 'cloud').length
-  const device = p.items.filter((i) => i.where === 'both' || i.where === 'device').length
-  const counts = { all: p.items.length, device, cloud }
-  // Always shown, on every tab, so the four tabs look the same. In Dropbox with nothing there shows All (as Shelf does)
-  const current: Show = p.show === 'cloud' && !cloud ? 'all' : p.show
+/** The row over a shelf: Group by. */
+export function ShelfControls(p: { group: { tab: string; value: GroupBy; onChange: (g: GroupBy) => void } }) {
   return (
     <div className="shelf-controls">
-      {p.group ? <GroupByChip {...p.group} /> : null}
-      <span className="feeds-switch" role="radiogroup" aria-label="Show">
-        {(
-          [
-            ['all', `All ${counts.all}`],
-            ['device', `On this device ${counts.device}`],
-            ['cloud', `In Dropbox ${counts.cloud}`],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} type="button" role="radio" aria-checked={current === k} className={current === k ? 'on' : ''} onClick={() => p.setShow(k)}>
-            {label}
-          </button>
-        ))}
-      </span>
-      {p.hideView ? null : <span className="feeds-switch" role="radiogroup" aria-label="View">
-        <button type="button" role="radio" aria-checked={p.view === 'cards'} className={p.view === 'cards' ? 'on' : ''} onClick={() => p.setView('cards')}>
-          <Icon name="gridView" size={16} />
-          Cards
-        </button>
-        <button type="button" role="radio" aria-checked={p.view === 'list'} className={p.view === 'list' ? 'on' : ''} onClick={() => p.setView('list')}>
-          <Icon name="viewAgenda" size={16} />
-          List
-        </button>
-      </span>}
+      <GroupByChip {...p.group} />
     </div>
   )
 }
@@ -230,16 +190,11 @@ export function GeneratedCover({ title, icon, small }: { title: string; icon: Ic
   )
 }
 
-/**
- * "On this device" and "In Dropbox" sections, filtered by [show], as cards or rows. [streams]:
- * what is in Dropbox plays from there right away (audiobooks), so it isn't dimmed.
- */
+/** [items] in groups, filtered by [show] (WhereCircles), as cards or rows. */
 export function Shelf(p: {
   items: ShelfItem[]
   show: Show
   view: ShelfView
-  emptyDevice: string
-  streams?: boolean
   doneOpen?: boolean
   setDoneOpen?: (o: boolean) => void
   /** How to group; status (when items have one) or where they are when left out */
@@ -252,11 +207,12 @@ export function Shelf(p: {
   tab?: string
 }) {
   const [menu, setMenu] = useState<string | null>(null)
-  const onDevice = p.items.filter((i) => i.where === 'both' || i.where === 'device')
-  const cloud = p.items.filter((i) => i.where === 'cloud')
-  const away = p.items.filter((i) => i.where === 'elsewhere')
-  // A filter chosen before (say In Dropbox, then its last book was deleted) must not hide everything
-  const show: Show = cloud.length ? p.show : p.show === 'cloud' ? 'all' : p.show
+  // A filter chosen before (say Only in Dropbox, then its last book was deleted) must not hide everything
+  const show = activeShow(p.items, p.show)
+  const shown = p.items.filter((i) => inShow(show, i.where))
+  const onDevice = shown.filter((i) => i.where === 'both' || i.where === 'device')
+  const cloud = shown.filter((i) => i.where === 'cloud')
+  const away = shown.filter((i) => i.where === 'elsewhere')
 
   const more = (i: ShelfItem) =>
     i.actions.length || i.onStatus || i.details ? (
@@ -303,7 +259,7 @@ export function Shelf(p: {
                 role="menuitem"
                 onClick={() => {
                   setMenu(null)
-                  a.run()
+                  void a.run()
                 }}
               >
                 {a.label}
@@ -360,14 +316,14 @@ export function Shelf(p: {
     )
   }
 
-  const dim = (i: ShelfItem) => ((i.where === 'cloud' && !p.streams) || i.where === 'elsewhere' ? ' in-cloud' : '')
+  const dim = (i: ShelfItem) => ((i.where === 'cloud' && !i.streams) || i.where === 'elsewhere' ? ' in-cloud' : '')
 
   const card = (i: ShelfItem) => (
     <div key={i.key} className={`book-card${dim(i)}`}>
-      <button type="button" className="book-open" onClick={i.onOpen} title={i.where === 'cloud' && !p.streams ? `Download and open ${i.title}` : `Open ${i.title}`}>
+      <button type="button" className="book-open" onClick={i.onOpen} title={i.where === 'cloud' && !i.streams ? `Download and open ${i.title}` : `Open ${i.title}`}>
         <span className={`shelf-cover-wrap${progress(i) ? ' has-progress' : ''}`}>
           {cover(i, false)}
-          <Availability where={i.where} size={i.size} busy={i.busy} whereText={i.whereText} />
+          <Availability where={i.where} size={i.size} busy={i.busy} />
           {progress(i)}
         </span>
         <span className="book-title">{i.title}</span>
@@ -388,7 +344,7 @@ export function Shelf(p: {
         <span className="lib-title">{i.title}</span>
         {i.subtitle ? <span className="lib-desc shelf-sub">{i.subtitle}</span> : null}
         <span className="shelf-row-meta">
-          <Availability where={i.where} size={i.size} busy={i.busy} whereText={i.whereText} />
+          <Availability where={i.where} size={i.size} busy={i.busy} />
           {i.detail ? <span className="lib-desc">{i.detail}</span> : null}
         </span>
         {p.view === 'list' && progress(i)}
@@ -402,9 +358,6 @@ export function Shelf(p: {
 
   const by = p.groupBy && p.groupBy !== 'status' && p.groupBy !== 'folder' ? p.groupBy : null
   if (by) {
-    // Where a book is stays the chips' filter and each cover's badge
-    const shown = show === 'all' ? p.items : show === 'device' ? onDevice : cloud
-    if (!shown.length && show === 'device') return <p className="muted shelf-none">{p.emptyDevice}</p>
     return (
       <>
         {groupItems(shown, by, Date.now(), p.tab).map((g) => (
@@ -426,9 +379,7 @@ export function Shelf(p: {
   }
 
   if (p.groupBy !== 'folder' && p.items.some((i) => i.status)) {
-    // Grouped like the Voice app; where a book is stays the chips' filter and each cover's badge
-    const shown = show === 'all' ? p.items : show === 'device' ? onDevice : cloud
-    if (!shown.length && show === 'device') return <p className="muted shelf-none">{p.emptyDevice}</p>
+    // Grouped like the Voice app; where a book is stays the circles' filter and each cover's badge
     return (
       <>
         {STATUS_ORDER.map((st) => {
@@ -461,38 +412,25 @@ export function Shelf(p: {
     )
   }
 
+  const sections = [
+    { list: onDevice, icon: 'check', label: 'On this device', hint: 'also offline' },
+    { list: cloud, icon: 'cloud', label: 'Only in Dropbox', hint: 'needs a connection' },
+    { list: away, icon: 'laptop', label: 'Only on other devices', hint: 'upload them to Dropbox there to have them here' },
+  ] satisfies { list: ShelfItem[]; icon: IconName; label: string; hint: string }[]
+  const filled = sections.filter((x) => x.list.length)
   return (
     <>
-      {show !== 'cloud' && onDevice.length ? (
-        <>
-          {cloud.length ? (
+      {filled.map((x) => (
+        <section key={x.label} aria-label={x.label}>
+          {filled.length > 1 ? (
             <h2 className="lib-section shelf-section">
-              <Icon name="check" size={18} />
-              On this device <span className="muted">· {p.streams ? 'plays offline too' : 'ready to read, also offline'}</span>
+              <Icon name={x.icon} size={18} />
+              {x.label} <span className="muted">· {x.hint}</span>
             </h2>
           ) : null}
-          {group(onDevice)}
-        </>
-      ) : null}
-      {show === 'device' && !onDevice.length ? <p className="muted shelf-none">{p.emptyDevice}</p> : null}
-      {show !== 'device' && cloud.length ? (
-        <>
-          <h2 className="lib-section shelf-section">
-            <Icon name="cloud" size={18} />
-            In Dropbox <span className="muted">· {p.streams ? 'plays from Dropbox, needs a connection' : 'not on this device yet, downloads when you open it'}</span>
-          </h2>
-          {group(cloud)}
-        </>
-      ) : null}
-      {show === 'all' && away.length ? (
-        <>
-          <h2 className="lib-section shelf-section">
-            <Icon name="laptop" size={18} />
-            On your other devices <span className="muted">· not in Dropbox: upload them there to have them here</span>
-          </h2>
-          {group(away)}
-        </>
-      ) : null}
+          {group(x.list)}
+        </section>
+      ))}
     </>
   )
 }
@@ -661,20 +599,13 @@ export interface ShelfJob {
   onCancel?: () => void
 }
 
-/**
- * The one listing page of Books' subtabs (Ebooks, Audiobooks, ZIM): the Books header (search,
- * Dropbox account, ⋮ with Add, Check Dropbox and Cards / List), the subtabs, jobs, then the filter
- * chips and the shelf, or the empty state. [children] go in the header (hidden file inputs);
- * [extra] goes under it (the ZIM catalog). [ and ] switch subtabs. Same as Android's Books screen.
- */
-export function LibraryListing(p: {
+export interface ListingProps {
   title: string
   bookTab: BookTab
   prefs: ReturnType<typeof useShelfPrefs>
   items: ShelfItem[]
   emptyIcon: IconName
   emptyText: ReactNode
-  emptyDevice: string
   addLabel: string
   addActions: ShelfAdd[]
   addDisabled?: boolean
@@ -689,15 +620,21 @@ export function LibraryListing(p: {
   /** The library is still being read */
   loading?: boolean
   jobs?: ShelfJob[]
-  /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
-  streams?: boolean
   /** Why Dropbox couldn't be read just now ("Can't reach Dropbox…"), shown over the shelf */
   problem?: string | null
   extra?: ReactNode
   footer?: ReactNode
   onDropFiles?: (files: File[]) => void
   children?: ReactNode
-}) {
+}
+
+/**
+ * The one listing page of Books' subtabs (All, Ebooks, Audiobooks, ZIM): the Books header (search,
+ * Dropbox account, ⋮ with Add, Check Dropbox and Cards / List), the subtabs, jobs, then the circles
+ * (WhereCircles) and the shelf, or the empty state. [children] go in the header (hidden file inputs);
+ * [extra] goes under it (the ZIM catalog). [ and ] switch subtabs. Same as Android's Books screen.
+ */
+export function LibraryListing(p: ListingProps) {
   const [menu, setMenu] = useState(false)
   const [query, setQuery] = useState('')
   const details = useShelfDetails(p.toast)
@@ -705,7 +642,7 @@ export function LibraryListing(p: {
   const tabInfo = BOOK_TABS.find((b) => b.tab === p.bookTab)!
   useEffect(() => rememberBookTab(p.bookTab), [p.bookTab])
   useEffect(() => {
-    if (!p.loading) rememberBookCount(p.bookTab, p.items.length)
+    if (!p.loading && p.bookTab !== 'allbooks') rememberBookCount(p.bookTab, p.items.length)
   }, [p.bookTab, p.items.length, p.loading])
   useBookTabKeys(p.bookTab)
   const q = query.trim().toLowerCase()
@@ -834,19 +771,18 @@ export function LibraryListing(p: {
             </div>
           ) : (
             <>
-              <ShelfControls {...p.prefs} items={shown} hideView group={{ tab: p.bookTab, value: p.prefs.groupBy, onChange: p.prefs.setGroupBy }} />
+              <WhereCircles items={shown} show={p.prefs.show} setShow={p.prefs.setShow} signedIn={p.signedIn} toast={p.toast} />
+              <ShelfControls group={{ tab: p.bookTab, value: p.prefs.groupBy, onChange: p.prefs.setGroupBy }} />
               <Shelf
                 items={shown}
                 show={p.prefs.show}
                 view={p.prefs.view}
-                streams={p.streams}
-                emptyDevice={p.emptyDevice}
                 doneOpen={p.prefs.doneOpen}
                 setDoneOpen={p.prefs.setDoneOpen}
                 groupBy={p.prefs.groupBy}
                 tab={p.bookTab}
                 onEdit={details.onEdit}
-                onFindGenres={details.onFindGenres}
+                onFindGenres={p.bookTab === 'allbooks' ? undefined : details.onFindGenres}
                 findingGenres={details.findingGenres}
               />
             </>

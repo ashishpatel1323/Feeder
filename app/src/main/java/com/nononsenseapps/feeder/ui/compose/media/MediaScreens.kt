@@ -1,6 +1,7 @@
 package com.nononsenseapps.feeder.ui.compose.media
 
 import com.nononsenseapps.feeder.model.shelf.BookMeta
+import com.nononsenseapps.feeder.model.shelf.ShelfStatusRules
 import com.nononsenseapps.feeder.model.shelf.GroupBy
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
@@ -146,6 +147,7 @@ import com.nononsenseapps.feeder.ui.compose.shelf.GeneratedCover
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfAction
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfAdd
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfControls
+import com.nononsenseapps.feeder.ui.compose.shelf.Show
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfItem
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfQuick
 import com.nononsenseapps.feeder.ui.compose.shelf.Where
@@ -220,7 +222,7 @@ private fun rememberFileActions(
         val busy = jobs.containsKey(m.id)
         val downloaded = library.localFile(m) != null
         buildList {
-            if (m.dropboxPath != null && !downloaded && m.uri == null && !busy) add(ShelfAction(downloadText) { library.download(m.id) })
+            if (m.dropboxPath != null && !downloaded && m.uri == null && !busy) add(ShelfAction(downloadText, ShelfAction.Kind.DOWNLOAD) { library.download(m.id) })
             if (downloaded && m.dropboxPath != null && m.uri == null) {
                 add(
                     ShelfAction(removeDownloadText) {
@@ -237,7 +239,7 @@ private fun rememberFileActions(
                     },
                 )
             }
-            if (m.dropboxPath == null && !busy) add(ShelfAction(uploadText) { uploadOrExplain(context, signedIn, what) { library.uploadToDropbox(m.id) } })
+            if (m.dropboxPath == null && !busy) add(ShelfAction(uploadText, ShelfAction.Kind.UPLOAD) { uploadOrExplain(context, signedIn, what) { library.uploadToDropbox(m.id) } })
             if (m.uri == null && m.dropboxPath == null && downloaded) {
                 add(
                     ShelfAction(deleteText) {
@@ -384,21 +386,23 @@ fun MediaScreen(
         }
     }
     val (allFolders, folderFiles) = remember(all, folder) { MediaRules.folderView(all, folder) }
+    val under = remember(all, folder) { MediaRules.filesUnder(all, folder) }
+    // The circles count every file in here, folders' too; a part of them shows as one list
+    val filtered = prefs.show.active(under.map { where(library, it) }) != Show.ALL
+    val flat = grouped || filtered
     // A search looks through every folder
     val files =
         if (query.isEmpty()) {
-            if (grouped) MediaRules.filesUnder(all, folder) else folderFiles
+            if (flat) under else folderFiles
         } else {
             all.filter { it.name.contains(query, ignoreCase = true) || it.folder.contains(query, ignoreCase = true) }.sortedBy { it.name.lowercase() }
         }
-    val folders = if (grouped) emptyList() else if (query.isEmpty()) allFolders else allFolders.filter { it.name.contains(query, ignoreCase = true) }
-    val under = remember(all, folder) { MediaRules.filesUnder(all, folder) }
-    val thumbs = rememberMediaThumbs(files, library.version.collectAsState().value)
+    val folders = if (flat && query.isEmpty() || grouped) emptyList() else if (query.isEmpty()) allFolders else allFolders.filter { it.name.contains(query, ignoreCase = true) }
+    val thumbs = rememberMediaThumbs(if (page != null) all else files, library.version.collectAsState().value)
     val downloadingText = stringResource(R.string.shelf_downloading)
     val uploadingText = stringResource(R.string.shelf_uploading)
     val playText = stringResource(R.string.audiobook_play)
     val pauseText = stringResource(R.string.audiobook_pause)
-    val emptyPhoneText = stringResource(R.string.media_empty_phone)
 
     fun play(
         m: MediaFile,
@@ -408,17 +412,23 @@ fun MediaScreen(
         player.openMedia(m.id, if (k >= 0) list.drop(k + 1).map { it.id } else emptyList())
     }
 
-    val items =
-        files.map { m ->
+    @Composable
+    fun toItems(
+        list: List<MediaFile>,
+        showFolder: Boolean,
+    ) = list.map { m ->
             val p = pos[m.id]
             val job = jobs[m.id]
             val isPlaying = s.media && s.bookId == m.id && (s.isPlaying || s.loading)
             ShelfItem(
                 key = m.id,
                 title = m.title,
-                subtitle = if (query.isNotEmpty() || grouped) m.folder.replace("/", " › ").ifBlank { null } else null,
+                subtitle = if (showFolder) m.folder.replace("/", " › ").ifBlank { null } else null,
                 kindLabel = if (m.isVideo) "Video" else "Audio",
                 addedAt = m.addedAt,
+                status = ShelfStatusRules.auto(p?.f, opened = p != null),
+                sortAt = p?.ts ?: m.addedAt,
+                streams = true,
                 details = ShelfDetails(BookMeta.MEDIA, "${BookMeta.MEDIA}:${m.id}", m.title),
                 detail =
                     listOf(
@@ -437,7 +447,7 @@ fun MediaScreen(
                         if (isPlaying) {
                             player.pause()
                         } else {
-                            play(m, files)
+                            play(m, list)
                             if (m.isVideo) onOpenFile(m.id)
                         }
                     },
@@ -445,6 +455,13 @@ fun MediaScreen(
                 actions = actionsFor(m),
             ).withDetails(fileDetails["${BookMeta.MEDIA}:${m.id}"])
         }
+    val items = toItems(files, showFolder = query.isNotEmpty() || flat)
+    val circleItems = if (query.isEmpty() && !flat) toItems(under, showFolder = true) else items
+    if (page != null) {
+        // Books > All lists every file of the Player
+        val everything = toItems(all, showFolder = true)
+        SideEffect { page.chrome.items = everything }
+    }
 
     val title = if (folder.isEmpty()) stringResource(R.string.media_player) else folder.substringAfterLast('/')
     Scaffold(
@@ -560,7 +577,7 @@ fun MediaScreen(
             }
             if (items.isNotEmpty() || folders.isNotEmpty()) {
                 item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
-                    ShelfControls(prefs, items, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), showLayout = false)
+                    ShelfControls(prefs, circleItems, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), showLayout = false)
                 }
             }
             items(folders, key = { "folder:${it.path}" }, span = { GridItemSpan(maxLineSpan) }) { f ->
@@ -578,7 +595,7 @@ fun MediaScreen(
                 )
             }
             if (items.isNotEmpty()) {
-                shelf(items, prefs, emptyPhoneText, streams = true, details = shelfDetails)
+                shelf(items, prefs, shelfDetails)
             }
         }
     }

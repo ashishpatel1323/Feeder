@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.kiwix.libzim.Archive
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
@@ -102,17 +104,17 @@ class ZimLibrary private constructor(
 
     /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
     val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
-    private val _listed = MutableStateFlow(false)
+    private val _listedAt = MutableStateFlow<Long?>(null)
 
-    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
-    val listed: StateFlow<Boolean> = _listed.asStateFlow()
+    /** When Dropbox was last read in full, or null (so books missing from it then are gone) */
+    val listedAt: StateFlow<Long?> = _listedAt.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
 
     /** A one-off message for the user (an import finished or failed). */
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
     private val dropbox = DropboxClient.get(context)
-    private val _remote = MutableStateFlow<List<DropboxFile>?>(null)
+    private val _remote = MutableStateFlow(lastRemote())
 
     /** ZIM files in Dropbox's /ZIM folder (the shared library), or null when not signed in. */
     val remote: StateFlow<List<DropboxFile>?> = _remote.asStateFlow()
@@ -139,22 +141,28 @@ class ZimLibrary private constructor(
         scope.launch { load() }
     }
 
+    /** Dropbox's list as last read, so the first moments and a spell offline don't say "only here" about sites that are in Dropbox. */
+    private fun lastRemote(): List<DropboxFile>? = prefs.getString(KEY_REMOTE, null)?.let { runCatching { Json.decodeFromString(ListSerializer(DropboxFile.serializer()), it) }.getOrNull() }
+
     /** Reads Dropbox's /ZIM folder again. */
     fun refreshRemote() {
         scope.launch {
             if (dropbox.link.value == null) {
                 _remote.value = null
+                prefs.edit { remove(KEY_REMOTE) }
                 return@launch
             }
+            val started = System.currentTimeMillis()
             try {
                 _remote.value = dropbox.listFolder(DropboxClient.ZIM_FOLDER).filter { it.name.endsWith(".zim", ignoreCase = true) }
+                prefs.edit { putString(KEY_REMOTE, Json.encodeToString(ListSerializer(DropboxFile.serializer()), _remote.value.orEmpty())) }
                 _dropboxProblem.value = null
-                _listed.value = true
+                _listedAt.value = started
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Could not read Dropbox", e)
                 val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
                 _dropboxProblem.value = why
-                _listed.value = false
+                _listedAt.value = null
                 if (why == null) _messages.value = e.message
             }
         }
@@ -238,8 +246,12 @@ class ZimLibrary private constructor(
         _jobs.update { it + ZimJob(key, "Uploading $label to Dropbox", 0, file.length()) }
         scope.launch {
             try {
-                dropbox.upload("${DropboxClient.ZIM_FOLDER}/${file.name}", file) { done, total ->
-                    _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } }
+                dropbox.keepRunning {
+                    dropbox.queued {
+                        dropbox.upload("${DropboxClient.ZIM_FOLDER}/${file.name}", file) { done, total ->
+                            _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } }
+                        }
+                    }
                 }
                 _messages.value = "$label is in Dropbox"
             } catch (e: Exception) {
@@ -260,8 +272,10 @@ class ZimLibrary private constructor(
         imports[key] =
             scope.launch {
                 try {
-                    dropbox.download(f.path, File(dir, name)) { done, total ->
-                        _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } }
+                    dropbox.queued {
+                        dropbox.download(f.path, File(dir, name)) { done, total ->
+                            _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } }
+                        }
                     }
                     _messages.value = "${f.name} is ready to read"
                 } catch (e: Exception) {
@@ -595,6 +609,7 @@ class ZimLibrary private constructor(
     companion object {
         private const val LOG_TAG = "FEEDER_ZIM"
         private const val KEY_DOWNLOADS = "downloads"
+        private const val KEY_REMOTE = "dropbox"
         private const val ZIM_MAGIC = 72173914
         private const val OPDS = "https://opds.library.kiwix.org"
 

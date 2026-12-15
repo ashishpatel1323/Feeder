@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { elsewhere, holdersText, publishShelf, type CatalogBook, type CatalogKind } from '../lib/libraryCatalog'
+import { elsewhere, publishShelf, type CatalogBook, type CatalogKind } from '../lib/libraryCatalog'
 import type { BookStatus } from '../lib/shelfMarks'
 import type { IconName } from './Icon'
 import type { CoverFit, ShelfItem } from './Shelf'
@@ -17,6 +17,8 @@ export function useSharedShelf(
   books: CatalogBook[] | undefined,
   complete: boolean,
   opts: {
+    /** When this device last read Dropbox in full, or null: older word from other devices about Dropbox is ignored */
+    listedAt: number | null
     coverIcon: IconName
     coverFit?: CoverFit
     signedIn: boolean
@@ -35,10 +37,9 @@ export function useSharedShelf(
   const rows = useLiveQuery(() => db.catalog.where('kind').equals(kind).toArray(), [kind]) ?? []
   if (!books) return []
   const here = new Set(books.map((b) => b.id))
-  return elsewhere(rows, kind, here).map((b): ShelfItem => {
-    const who = holdersText(b.holders)
+  return elsewhere(rows, kind, here, undefined, undefined, opts.signedIn ? opts.listedAt : null).map((b): ShelfItem => {
     const open = () => {
-      if (!b.inDropbox) opts.toast(`${b.title} is only on ${who}. There, pick Upload to Dropbox from its ⋮ menu, and it shows up here too.`)
+      if (!b.inDropbox) opts.toast(`${b.title} is only on your other devices. There, pick Upload to Dropbox from its ⋮ menu, and it shows up here too.`)
       else if (!opts.signedIn) opts.toast(`${b.title} is in Dropbox. Sign in to Dropbox here (the cloud button above) to open it.`)
       else if (opts.problem) opts.toast(opts.problem)
       else {
@@ -51,12 +52,11 @@ export function useSharedShelf(
       key: `elsewhere:${b.id}`,
       title: b.title,
       subtitle: b.author || undefined,
-      detail: b.inDropbox ? (b.holders.length ? `Also on ${who}` : undefined) : `Only on ${who}`,
+      detail: b.inDropbox && b.holders.length ? 'Also on other devices' : undefined,
       cover: null,
       coverFit: opts.coverFit,
       coverIcon: opts.coverIcon,
       where: b.inDropbox ? 'cloud' : 'elsewhere',
-      whereText: who,
       size: b.size,
       progress: opts.progressOf?.(b.id),
       status: status ?? 'new',

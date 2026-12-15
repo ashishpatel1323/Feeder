@@ -55,7 +55,7 @@ data class ElsewhereBook(
     val title: String,
     val author: String,
     val size: Long,
-    /** Some device saw it in Dropbox */
+    /** Some device saw it in Dropbox, and this one hasn't read Dropbox since */
     val inDropbox: Boolean,
     /** Names of the devices that have the file */
     val holders: List<String>,
@@ -91,19 +91,25 @@ object CatalogRules {
         return "$safe:$size"
     }
 
-    /** Books of [kind] that other devices list and this one doesn't ([here] = ids this device lists). */
+    /**
+     * Books of [kind] that other devices list and this one doesn't ([here] = ids this device lists).
+     * [listedAt] = when this device last read Dropbox in full itself (null when it couldn't): what
+     * another device said about Dropbox before that no longer counts, as the file would be on this
+     * shelf if it were still there. Same as the web app.
+     */
     fun elsewhere(
         rows: Collection<CatalogRow>,
         kind: String,
         here: Set<String>,
         me: String,
         now: Long = System.currentTimeMillis(),
+        listedAt: Long? = null,
     ): List<ElsewhereBook> {
         val out = LinkedHashMap<String, ElsewhereBook>()
         for (r in rows) {
             if (r.kind != kind || r.del || r.dv == me || r.id in here || now - r.ts > STALE_AFTER) continue
             var b = out[r.id] ?: ElsewhereBook(kind, r.id, r.t, r.a, r.n, false, emptyList(), 0)
-            if (r.d) b = b.copy(inDropbox = true)
+            if (r.d && (listedAt == null || r.ts > listedAt)) b = b.copy(inDropbox = true)
             if (r.l && r.dn !in b.holders) b = b.copy(holders = b.holders + r.dn)
             if (r.ts > b.ts) b = b.copy(ts = r.ts, title = r.t.ifEmpty { b.title }, author = r.a.ifEmpty { b.author }, size = if (r.n > 0) r.n else b.size)
             out[r.id] = b

@@ -622,7 +622,7 @@ class MediaLibrary private constructor(
         scope.launch {
             try {
                 val dest = File(dir, "${m.id}.${AudiobookRules.extOf(m.name).ifBlank { "media" }}")
-                dropbox.download(path, dest) { done, _ -> _jobs.update { it + (id to MediaJob(id, done, m.size)) } }
+                dropbox.queued { dropbox.download(path, dest) { done, _ -> _jobs.update { it + (id to MediaJob(id, done, m.size)) } } }
                 _messages.value = "${m.title} is on this phone"
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Download failed", e)
@@ -653,13 +653,15 @@ class MediaLibrary private constructor(
                 val progress: (Long, Long) -> Unit = { done, _ -> _jobs.update { it + (id to MediaJob(id, done, m.size, up = true)) } }
                 val up =
                     dropbox.keepRunning {
-                        val file = localFile(m)
-                        if (file != null) {
-                            dropbox.upload(dest, file, onProgress = progress)
-                        } else {
-                            val uri = Uri.parse(m.uri ?: throw IllegalStateException("${m.name} is no longer on this phone"))
-                            val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { s -> s > 0 } } ?: m.size
-                            dropbox.upload(dest, size, { from -> openAt(uri, from, m.name) }, progress, id = m.id)
+                        dropbox.queued {
+                            val file = localFile(m)
+                            if (file != null) {
+                                dropbox.upload(dest, file, onProgress = progress)
+                            } else {
+                                val uri = Uri.parse(m.uri ?: throw IllegalStateException("${m.name} is no longer on this phone"))
+                                val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize.takeIf { s -> s > 0 } } ?: m.size
+                                dropbox.upload(dest, size, { from -> openAt(uri, from, m.name) }, progress, id = m.id)
+                            }
                         }
                     }
                 m.subs?.takeIf { it.isPhonePath() }?.let { s ->

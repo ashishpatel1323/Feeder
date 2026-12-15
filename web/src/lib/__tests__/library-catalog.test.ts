@@ -4,7 +4,7 @@ import { handleSync2, MemoryStore, type SyncRecord } from '../../../server/sync2
 import { db } from '../db'
 import { decryptString, encryptString } from '../crypto'
 import { deviceId } from '../device'
-import { elsewhere, holdersText, publishShelf, zimCatalogId, dropboxProblem } from '../libraryCatalog'
+import { elsewhere, publishShelf, zimCatalogId, dropboxProblem } from '../libraryCatalog'
 import { DropboxError } from '../dropbox'
 import { deriveKeys, joinSync, recordId, syncNow, type Payload } from '../sync2'
 
@@ -98,13 +98,22 @@ describe('shared library (kind "shelf")', () => {
       ['d1', true, []],
       ['p1', false, ['Mac app', 'Pixel 8']],
     ])
-    expect(holdersText(['Pixel 8', 'Mac app'])).toBe('Pixel 8 and Mac app')
     // A device not heard from in two months is left out
     expect(elsewhere(rows, 'audiobook', new Set(), deviceId(), now + 61 * 86_400_000)).toEqual([])
     // Taken off the phone's shelf
     await other.push({ k: 'shelf', key: 'audiobook:d1@phone', v: { deleted: true }, ts: now + 10 })
     await syncNow()
     expect(elsewhere(await db.catalog.toArray(), 'audiobook', new Set(['mine'])).map((b) => b.id)).toEqual(['p1'])
+  })
+
+  it('leaves out books another device said are in Dropbox once Dropbox was read here without them', () => {
+    const at = 1_800_000_000_000
+    const row = (id: string, dv: string, d: 0 | 1, l: 0 | 1, ts: number) => ({ key: `zim:${id}@${dv}`, kind: 'zim' as const, id, dv, t: id, n: 5, d, l, dn: dv, ts })
+    const rows = [row('deleted', 'phone', 1, 0, at - 10), row('still-on-phone', 'phone', 1, 1, at - 10), row('just-uploaded', 'phone', 1, 1, at + 10)]
+    const list = (listedAt: number | null) => elsewhere(rows, 'zim', new Set(), 'me', at + 20, listedAt).map((b) => [b.id, b.inDropbox])
+    // Dropbox can't be read here: the other devices' word is all there is
+    expect(list(null)).toEqual([['deleted', true], ['still-on-phone', true], ['just-uploaded', true]])
+    expect(list(at)).toEqual([['still-on-phone', false], ['just-uploaded', true]])
   })
 
   it('names ZIMs the same on every device, and explains Dropbox failures', () => {

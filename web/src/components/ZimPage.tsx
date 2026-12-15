@@ -41,7 +41,7 @@ import {
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, zimCatalogId, type CatalogBook } from '../lib/libraryCatalog'
-import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightPopup } from './HighlightPopup'
@@ -73,6 +73,24 @@ export function ZimPage(p: { book: string | null; jump?: ZimJump | null; setting
   return p.book ? <ZimReader key={p.book} id={p.book} jump={p.jump ?? null} settings={p.settings} onBack={() => p.onOpen(null)} toast={p.toast} /> : <ZimLibrary onOpen={p.onOpen} onMenu={p.onMenu} toast={p.toast} />
 }
 
+const REMOTE_KEY = 'feeder.zimDropbox'
+function lastRemote(): DropboxFile[] | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(REMOTE_KEY) ?? 'null') as DropboxFile[] | null
+    return Array.isArray(r) ? r : null
+  } catch {
+    return null
+  }
+}
+function rememberRemote(r: DropboxFile[] | null) {
+  try {
+    if (r) localStorage.setItem(REMOTE_KEY, JSON.stringify(r))
+    else localStorage.removeItem(REMOTE_KEY)
+  } catch {
+    /* private mode */
+  }
+}
+
 interface Job {
   key: string
   label: string
@@ -81,13 +99,24 @@ interface Job {
   abort: AbortController
 }
 
-function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+function ZimLibrary(p: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+  return <LibraryListing {...useZimListing(p)} />
+}
+
+/** Everything this tab's listing shows and does; Books > All puts the tabs' listings together. */
+export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }): ListingProps {
   const [books, setBooks] = useState<ZimBook[] | null>(null)
   const [broken, setBroken] = useState<string[]>([])
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [catalog, setCatalog] = useState(false)
-  const [remote, setRemote] = useState<DropboxFile[] | null>(null)
+  // Dropbox's list as last read, so the first moments and a spell offline don't say "only here" about sites that are in Dropbox
+  const [remote, setRemoteNow] = useState<DropboxFile[] | null>(lastRemote)
+  const setRemote = useCallback((r: DropboxFile[] | null) => {
+    setRemoteNow(r)
+    rememberRemote(r)
+  }, [])
+  const [listedAt, setListedAt] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const dbx = useDropbox()
@@ -126,19 +155,21 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   }, [])
 
   const refreshRemote = useCallback(() => {
+    const started = Date.now()
     listDropboxZims().then(
       (r) => {
         setRemote(r)
+        setListedAt(r ? started : null)
         setProblem(null)
       },
       (e) => {
-        setRemote(null)
+        setListedAt(null)
         const why = dropboxProblem(e)
         setProblem(why)
         if (!why) toast(e instanceof Error ? e.message : String(e))
       },
     )
-  }, [toast])
+  }, [toast, setRemote])
   useEffect(() => {
     refreshRemote()
     return onDropboxChange(refreshRemote)
@@ -167,7 +198,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
       const abort = new AbortController()
       setJobs((j) => [...j, { key, label, done: 0, total: 0, abort }])
       let last = 0
-      work((done, total) => {
+      return work((done, total) => {
         // A few updates a second is enough
         if (Date.now() - last < 250 && done < total) return
         last = Date.now()
@@ -292,7 +323,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
       const remoteCopy = remote?.find((f) => sameZim(b, f))
       const actions: ShelfItem['actions'] = []
       const uploadingNow = jobs.some((j) => j.label === `Uploading ${b.title} to Dropbox`)
-      if ((!dbx.signedIn || remote) && !remoteCopy && !uploadingNow) actions.push({ label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => upload(b.file, b.title)) })
+      if ((!dbx.signedIn || remote) && !remoteCopy && !uploadingNow) actions.push({ id: 'upload', label: 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => upload(b.file, b.title)) })
       if (remoteCopy) actions.push({ label: 'Delete from Dropbox', run: () => void removeFromDropbox(remoteCopy, true) })
       actions.push({ label: remoteCopy ? 'Remove from this device' : 'Delete', run: () => void remove(b) })
       const mk = markKey('zim', b.id)
@@ -342,7 +373,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
           if (!jobFor(f.name)) fromDropbox(f)
         },
         actions: [
-          ...(jobFor(f.name) ? [] : [{ label: 'Download to this device', run: () => fromDropbox(f) }]),
+          ...(jobFor(f.name) ? [] : [{ id: 'download' as const, label: 'Download to this device', run: () => fromDropbox(f) }]),
           { label: 'Delete from Dropbox', run: () => void removeFromDropbox(f, false) },
         ],
       }),
@@ -360,87 +391,87 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [books, remote],
   )
-  const away = useSharedShelf('zim', shelfBooks, !!remote || !dbx.signedIn, { coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
+  const away = useSharedShelf('zim', shelfBooks, listedAt != null || !dbx.signedIn, { listedAt, coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
 
-  return (
-    <LibraryListing
-      bookTab="zim"
-      title="ZIM library"
-      prefs={prefs}
-      items={[...items, ...away]}
-      problem={problem}
-      emptyIcon="public"
-      emptyText="Whole websites to read offline, such as Wikipedia, Wiktionary, Stack Exchange or your own sites made with zimit. No books yet: get one from the Kiwix library, or add a .zim file you already have (you can also drop it here)."
-      emptyDevice="No ZIM books on this device yet. Download one from the In Dropbox list."
-      addLabel="Add ZIM files"
-      addActions={[
-        { icon: 'explore', label: 'Get ZIM files…', run: () => setCatalog((c) => !c) },
-        { icon: 'upload', label: 'Add .zim file…', run: () => fileInput.current?.click() },
-        ...(zimit ? [{ icon: 'public' as const, label: 'Create ZIM from URL…', run: () => setCreating(true) }] : []),
-      ]}
-      dropboxFolder="ZIM"
-      signedIn={dbx.signedIn}
-      toast={toast}
-      onMenu={onMenu}
-      onRefresh={refreshRemote}
-      refreshLabel="Check Dropbox for ZIM files"
-      loading={books === null}
-      jobs={[
-        ...crawls
-          .filter((c) => c.state !== 'done' && c.state !== 'failed')
-          .map((c) => ({
-            key: `zimit:${c.id}`,
-            label: `Creating ${c.title}`,
-            detail: c.message,
-            done: c.state === 'crawling' ? c.crawled : 0,
-            total: c.state === 'crawling' ? c.total : 0,
-            onCancel: () => {
-              void cancelZimit(c.id).then(() => setCrawls((l) => l.filter((x) => x.id !== c.id)))
-            },
-          })),
-        ...jobs
-          .filter((j) => !onlyInDropbox.some((f) => f.name === j.label) && !j.label.startsWith('Uploading '))
-          .map((j) => ({ key: j.key, label: j.label, done: j.done, total: j.total, onCancel: () => j.abort.abort() })),
-      ]}
-      extra={catalog ? <Catalog onDownload={download} /> : null}
-      footer={
-        <>
-          {broken.length ? <p className="muted">Could not open: {broken.join(', ')}</p> : null}
-          {usage ? (
-            <p className="shelf-usage muted">
-              Feeder uses {formatBytes(usage.used)} on this device{usage.quota ? `, ${formatBytes(usage.quota)} available to it` : ''}.
-            </p>
-          ) : null}
-        </>
-      }
-      onDropFiles={onFiles}
-    >
-      {creating && zimit ? (
-        <CreateZimDialog
-          status={zimit}
-          signedInDropbox={dbx.signedIn}
-          onClose={() => setCreating(false)}
-          onStarted={(j, andUpload) => {
-            if (andUpload) uploadWhenDone.current.add(j.id)
-            setCrawls((l) => [...l.filter((x) => x.id !== j.id), j])
-            setCreating(false)
-            toast(`Creating ${j.title}. You can keep using Feeder; it will appear here when done.`)
+  return {
+    bookTab: 'zim',
+    title: 'ZIM library',
+    prefs,
+    items: [...items, ...away],
+    problem,
+    emptyIcon: 'public',
+    emptyText: 'Whole websites to read offline, such as Wikipedia, Wiktionary, Stack Exchange or your own sites made with zimit. No books yet: get one from the Kiwix library, or add a .zim file you already have (you can also drop it here).',
+    addLabel: 'Add ZIM files',
+    addActions: [
+      { icon: 'explore', label: 'Get ZIM files…', run: () => setCatalog((c) => !c) },
+      { icon: 'upload', label: 'Add .zim file…', run: () => fileInput.current?.click() },
+      ...(zimit ? [{ icon: 'public' as const, label: 'Create ZIM from URL…', run: () => setCreating(true) }] : []),
+    ],
+    dropboxFolder: 'ZIM',
+    signedIn: dbx.signedIn,
+    toast,
+    onMenu,
+    onRefresh: refreshRemote,
+    refreshLabel: 'Check Dropbox for ZIM files',
+    loading: books === null,
+    jobs: [
+      ...crawls
+        .filter((c) => c.state !== 'done' && c.state !== 'failed')
+        .map((c) => ({
+          key: `zimit:${c.id}`,
+          label: `Creating ${c.title}`,
+          detail: c.message,
+          done: c.state === 'crawling' ? c.crawled : 0,
+          total: c.state === 'crawling' ? c.total : 0,
+          onCancel: () => {
+            void cancelZimit(c.id).then(() => setCrawls((l) => l.filter((x) => x.id !== c.id)))
+          },
+        })),
+      ...jobs
+        .filter((j) => !onlyInDropbox.some((f) => f.name === j.label) && !j.label.startsWith('Uploading '))
+        .map((j) => ({ key: j.key, label: j.label, done: j.done, total: j.total, onCancel: () => j.abort.abort() })),
+    ],
+    extra: catalog ? <Catalog onDownload={download} /> : null,
+    footer: (
+      <>
+        {broken.length ? <p className="muted">Could not open: {broken.join(', ')}</p> : null}
+        {usage ? (
+          <p className="shelf-usage muted">
+            Feeder uses {formatBytes(usage.used)} on this device{usage.quota ? `, ${formatBytes(usage.quota)} available to it` : ''}.
+          </p>
+        ) : null}
+      </>
+    ),
+    onDropFiles: onFiles,
+    children: (
+      <>
+        {creating && zimit ? (
+          <CreateZimDialog
+            status={zimit}
+            signedInDropbox={dbx.signedIn}
+            onClose={() => setCreating(false)}
+            onStarted={(j, andUpload) => {
+              if (andUpload) uploadWhenDone.current.add(j.id)
+              setCrawls((l) => [...l.filter((x) => x.id !== j.id), j])
+              setCreating(false)
+              toast(`Creating ${j.title}. You can keep using Feeder; it will appear here when done.`)
+            }}
+          />
+        ) : null}
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".zim,application/x-zim"
+          multiple
+          hidden
+          onChange={(e) => {
+            onFiles([...(e.target.files ?? [])])
+            e.target.value = ''
           }}
         />
-      ) : null}
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".zim,application/x-zim"
-        multiple
-        hidden
-        onChange={(e) => {
-          onFiles([...(e.target.files ?? [])])
-          e.target.value = ''
-        }}
-      />
-    </LibraryListing>
-  )
+      </>
+    ),
+  }
 }
 
 /** The book's own path for a web address, when the page is in the book (zimit keeps pages under host/path), else null. */

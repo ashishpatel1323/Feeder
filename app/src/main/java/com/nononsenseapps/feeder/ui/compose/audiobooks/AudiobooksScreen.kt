@@ -250,7 +250,7 @@ fun AudiobooksScreen(
     val version by library.version.collectAsState()
     val playing by player.state.collectAsState()
     val problem by library.dropboxProblem.collectAsState()
-    val listed by library.listed.collectAsState()
+    val listedAt by library.listedAt.collectAsState()
     val prefs = rememberShelfPrefs("audiobooks", defaultCards = true)
     val bookDetails = rememberDetails()
     var deleting by remember { mutableStateOf<Audiobook?>(null) }
@@ -281,7 +281,6 @@ fun AudiobooksScreen(
     val resumeText = stringResource(R.string.audiobook_resume)
     val pauseText = stringResource(R.string.audiobook_pause)
     val filesText = stringResource(R.string.audiobook_files)
-    val emptyPhoneText = stringResource(R.string.audiobooks_empty_phone)
     val downloadingText = stringResource(R.string.shelf_downloading)
     val uploadingText = stringResource(R.string.shelf_uploading)
     val uploadText = stringResource(R.string.upload_to_dropbox)
@@ -297,13 +296,13 @@ fun AudiobooksScreen(
             val isPlaying = playing.bookId == b.id && (playing.isPlaying || playing.loading)
             val started = p != null && p.f > 0 && p.f < 0.999
             val actions = mutableListOf<ShelfAction>()
-            if (b.dropboxPath != null && !downloaded && !b.onPhone && job == null) actions += ShelfAction(downloadText) { library.download(b.id) }
+            if (b.dropboxPath != null && !downloaded && !b.onPhone && job == null) actions += ShelfAction(downloadText, ShelfAction.Kind.DOWNLOAD) { library.download(b.id) }
             if (downloaded && b.dropboxPath != null && !b.onPhone) actions += ShelfAction(removeDownloadText) { askRemoveDownload(b) }
             if (b.dropboxPath == null &&
                 job == null
             ) {
                 actions +=
-                    ShelfAction(if (library.hasPendingUpload(b.id)) resumeUploadText else uploadText) { uploadOrExplain(context, link != null, audiobooksWhat) { library.uploadToDropbox(b.id) } }
+                    ShelfAction(if (library.hasPendingUpload(b.id)) resumeUploadText else uploadText, ShelfAction.Kind.UPLOAD) { uploadOrExplain(context, link != null, audiobooksWhat) { library.uploadToDropbox(b.id) } }
             }
             if (b.tracks.any { it.uri != null }) actions += ShelfAction(forgetText) { askForget(b) }
             actions += ShelfAction(coverText) { coverFor = b }
@@ -339,6 +338,7 @@ fun AudiobooksScreen(
                         downloaded || b.onPhone -> Where.BOTH
                         else -> Where.CLOUD
                     },
+                streams = true,
                 size = b.size,
                 busy = job?.let { (if (it.up) uploadingText else downloadingText).format(if (it.total > 0) (it.done * 100 / it.total).toInt() else 0) },
                 progress = p?.f?.toFloat(),
@@ -366,7 +366,8 @@ fun AudiobooksScreen(
         rememberSharedShelf(
             kind = ShelfStatusRules.AUDIOBOOK,
             books = shelfBooks,
-            complete = listed || link == null,
+            complete = listedAt != null || link == null,
+            listedAt = listedAt,
             signedIn = link != null,
             problem = problem,
             fallback = Icons.Default.Headphones,
@@ -385,7 +386,6 @@ fun AudiobooksScreen(
         problem = problem.text(),
         emptyIcon = Icons.Default.Headphones,
         emptyText = stringResource(R.string.audiobooks_empty),
-        emptyDevice = emptyPhoneText,
         addLabel = stringResource(R.string.audiobooks_add),
         addActions =
             listOf(
@@ -399,7 +399,6 @@ fun AudiobooksScreen(
         refreshing = refreshing,
         loading = refreshing && adding == null,
         jobs = listOfNotNull(adding?.let { ShelfJob("adding", stringResource(R.string.audiobooks_adding, it)) }),
-        streams = true,
     )
 
     coverFor?.let { b ->

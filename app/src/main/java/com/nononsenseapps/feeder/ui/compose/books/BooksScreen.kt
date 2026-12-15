@@ -69,7 +69,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
- * Books: Ebooks, Audiobooks, ZIM and Player as swipeable subtabs under one header (search, Dropbox, ⋮).
+ * Books: All, Ebooks, Audiobooks, ZIM and Player as swipeable subtabs under one header (search, Dropbox, ⋮).
  * Opens on [askedTab] when a link names one, else on the subtab used last.
  */
 @Composable
@@ -128,7 +128,7 @@ fun BooksScreen(
         }
         HorizontalPager(
             state = pager,
-            // All three stay composed so the tab counts are right and swiping doesn't reload
+            // All of them stay composed so the tab counts are right, All can list them, and swiping doesn't reload
             beyondViewportPageCount = BookTab.entries.size - 1,
             key = { it },
             modifier = Modifier.weight(1f),
@@ -136,6 +136,7 @@ fun BooksScreen(
             val pageTab = BookTab.entries[page]
             CompositionLocalProvider(LocalBooksPage provides remember(pageTab) { BooksPage(pageTab, host) }) {
                 when (pageTab) {
+                    BookTab.ALL -> AllBooksScreen(host)
                     BookTab.EBOOKS -> EbooksScreen(onOpenBook = onOpenEbook)
                     BookTab.AUDIOBOOKS -> AudiobooksScreen(onOpenBook = onOpenAudiobook)
                     BookTab.ZIM -> ZimLibraryScreen(onOpenBook = onOpenZim)
@@ -154,6 +155,7 @@ fun BooksScreen(
 
 fun BookTab.label(): Int =
     when (this) {
+        BookTab.ALL -> R.string.where_all
         BookTab.EBOOKS -> R.string.tab_ebooks
         BookTab.AUDIOBOOKS -> R.string.tab_audiobooks
         BookTab.ZIM -> R.string.tab_zim
@@ -162,6 +164,7 @@ fun BookTab.label(): Int =
 
 private fun BookTab.searchHint(): Int =
     when (this) {
+        BookTab.ALL -> R.string.where_search_all
         BookTab.EBOOKS -> R.string.books_search_ebooks
         BookTab.AUDIOBOOKS -> R.string.books_search_audiobooks
         BookTab.ZIM -> R.string.books_search_zim

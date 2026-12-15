@@ -161,6 +161,7 @@ export function groupLabel(tab: string, g: GroupBy): string {
 
 /** What each Books tab can group by; the first is the default. */
 export const GROUPS_FOR: Record<string, GroupBy[]> = {
+  allbooks: ['status', 'kind', 'genre', 'author', 'added', 'none'],
   ebooks: ['status', 'genre', 'author', 'series', 'added', 'none'],
   audiobooks: ['status', 'genre', 'author', 'series', 'narrator', 'added', 'none'],
   zim: ['status', 'genre', 'source', 'added', 'none'],

@@ -15275,3 +15275,262 @@ html.offline-on #root {
 .page-list input[type='radio'] {
   accent-color: var(--accent);
 }
+
+/* Books: where everything is, as two overlapping circles that are also the filter (WhereCircles.tsx) */
+:root {
+  --where-device: #c9efd8;
+  --where-dropbox: #cfe0fc;
+  --where-both: #8fc9c6;
+  --where-device-ink: #0f4a2c;
+  --where-dropbox-ink: #1c4584;
+  --where-device-on: #2a8a59;
+  --where-dropbox-on: #356fd2;
+  --where-both-on: #1f716f;
+  --where-on-ink: #ffffff;
+  --where-warn: #fff3dc;
+  --where-warn-ink: #5c3d00;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='paper']) {
+    --where-device: #1f4a33;
+    --where-dropbox: #22395f;
+    --where-both: #2b6466;
+    --where-device-ink: #b9efcf;
+    --where-dropbox-ink: #c5d9fb;
+    --where-device-on: #7fdba8;
+    --where-dropbox-on: #a3c4fa;
+    --where-both-on: #8fdcd9;
+    --where-on-ink: #0d1411;
+    --where-warn: #3a2d10;
+    --where-warn-ink: #ffdf9e;
+  }
+}
+:root[data-theme='dark'] {
+  --where-device: #1f4a33;
+  --where-dropbox: #22395f;
+  --where-both: #2b6466;
+  --where-device-ink: #b9efcf;
+  --where-dropbox-ink: #c5d9fb;
+  --where-device-on: #7fdba8;
+  --where-dropbox-on: #a3c4fa;
+  --where-both-on: #8fdcd9;
+  --where-on-ink: #0d1411;
+  --where-warn: #3a2d10;
+  --where-warn-ink: #ffdf9e;
+}
+:root[data-theme='paper'] {
+  --where-device: #ffffff;
+  --where-dropbox: #ffffff;
+  --where-both: #d9d9d9;
+  --where-device-ink: #000000;
+  --where-dropbox-ink: #000000;
+  --where-device-on: #000000;
+  --where-dropbox-on: #000000;
+  --where-both-on: #000000;
+  --where-warn: #ffffff;
+  --where-warn-ink: #000000;
+}
+.where {
+  --where-h: 124px;
+  margin: var(--sp-2) 0 var(--sp-4);
+}
+.where-top button {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.where-top button:disabled {
+  cursor: default;
+}
+.where-top {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-5);
+}
+.where-sets {
+  flex: 0 1 560px;
+  min-width: 0;
+}
+.where-totals {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6%;
+}
+.where .where-total {
+  min-height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.where .where-total b {
+  font-size: var(--fs-lg);
+}
+.where .where-total.device {
+  color: var(--where-device-ink);
+}
+.where .where-total.dropbox {
+  color: var(--where-dropbox-ink);
+}
+.where .where-total:not(:disabled):hover {
+  background: var(--surface-2);
+}
+.where-circles {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34.5fr 31fr 34.5fr;
+  height: var(--where-h);
+}
+.where-circles .set {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+}
+.where-circles .set.device {
+  left: 0;
+  right: 34.5%;
+  background: var(--where-device);
+}
+.where-circles .set.dropbox {
+  left: 34.5%;
+  right: 0;
+  background: var(--where-dropbox);
+}
+.where-circles .set.both {
+  left: 34.5%;
+  right: 34.5%;
+  background: var(--where-both);
+}
+.where-circles.show-here .set.device,
+.where-circles.show-device .set.device {
+  background: var(--where-device-on);
+}
+.where-circles.show-cloud .set.dropbox,
+.where-circles.show-dropbox .set.dropbox {
+  background: var(--where-dropbox-on);
+}
+.where-circles.show-both .set.both,
+.where-circles.show-device .set.both,
+.where-circles.show-dropbox .set.both {
+  background: var(--where-both-on);
+}
+.where .where-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+}
+.where .where-part b {
+  font-size: 30px;
+  line-height: 1.15;
+}
+.where .where-part.zero b {
+  opacity: 0.55;
+}
+.where .where-part:not(:disabled):hover span {
+  text-decoration: underline;
+}
+.where-circles.show-here .where-part.on,
+.where-circles.show-both .where-part.on,
+.where-circles.show-cloud .where-part.on,
+.where-circles.show-device .where-part:not(:last-child),
+.where-circles.show-dropbox .where-part:not(:nth-child(4)) {
+  color: var(--where-on-ink);
+}
+.where .where-away {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: calc(var(--where-h) * 0.75);
+  margin-bottom: calc(var(--where-h) * 0.125);
+  padding: var(--sp-2) var(--sp-4);
+  border-left: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.where .where-away b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: var(--fs-xl);
+}
+.where .where-away.on {
+  border-radius: var(--r-md);
+  border-left-color: transparent;
+  background: var(--accent-soft);
+}
+.where-tip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: var(--sp-4) 0 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+.where-tip.warn {
+  background: var(--where-warn);
+  color: var(--where-warn-ink);
+}
+.where-tip > span {
+  flex: 1;
+  min-width: 0;
+}
+.where-tip b {
+  display: block;
+  font-size: var(--fs-md);
+}
+:root[data-theme='paper'] .where-circles .set {
+  border: 2px solid #000;
+}
+:root[data-theme='paper'] .where-tip {
+  border: 1px solid #000;
+}
+@media (max-width: 700px) {
+  .where {
+    --where-h: 92px;
+  }
+  .where-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+  }
+  .where-sets {
+    flex: none;
+  }
+  .where .where-part {
+    font-size: var(--fs-xs);
+  }
+  .where .where-part b {
+    font-size: 24px;
+  }
+  .where .where-away {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0 var(--sp-2);
+    min-height: 44px;
+    margin: 0;
+    padding: 0 var(--sp-2);
+    border-left: 0;
+  }
+  .where .where-away span + span {
+    display: none;
+  }
+}

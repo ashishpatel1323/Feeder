@@ -14,7 +14,7 @@ import { Icon, IconButton } from './Icon'
 import { formatSpeed } from './Player'
 import { useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
-import { GeneratedCover, LibraryListing, useDetailsOf, useShelfPrefs, type ShelfItem } from './Shelf'
+import { GeneratedCover, LibraryListing, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails } from '../lib/bookMeta'
 import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
@@ -61,7 +61,12 @@ interface Job {
   verb: string
 }
 
-function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+function Library(p: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }) {
+  return <LibraryListing {...useAudiobooksListing(p)} />
+}
+
+/** Everything this tab's listing shows and does; Books > All puts the tabs' listings together. */
+export function useAudiobooksListing({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMenu?: () => void; toast: (m: string) => void }): ListingProps {
   const books = useLiveQuery(() => db.audiobooks.toArray(), [])
   const positions = useLiveQuery(() => db.audioPos.toArray(), []) ?? []
   const picked = useLiveQuery(() => db.shelfStatus.where('key').startsWith('audiobook:').toArray(), []) ?? []
@@ -72,7 +77,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const [coverFor, setCoverFor] = useState<Audiobook | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [listed, setListed] = useState(false)
+  const [listedAt, setListedAt] = useState<number | null>(null)
   const [adding, setAdding] = useState<Job | null>(null)
   const [jobs, setJobs] = useState<Record<string, Job>>({})
   const fileInput = useRef<HTMLInputElement>(null)
@@ -83,15 +88,16 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
 
   const refresh = useCallback(() => {
     setBusy(true)
+    const started = Date.now()
     refreshAudiobooks()
       .then(() => {
         setProblem(null)
-        setListed(true)
+        setListedAt(started)
       })
       .catch((e) => {
         const why = dropboxProblem(e)
         setProblem(why)
-        setListed(false)
+        setListedAt(null)
         if (!why) toast(e instanceof Error ? e.message : String(e))
       })
       .finally(() => setBusy(false))
@@ -172,9 +178,9 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     const j = jobs[b.id]
     const actions: ShelfItem['actions'] = []
     if (!here && b.dropboxPath && localSupported())
-      actions.push({ label: 'Download to this device', run: () => void job(b, 'Downloading', (p) => downloadAudiobook(b.id, p), `${b.title} is on this device`) })
+      actions.push({ id: 'download', label: 'Download to this device', run: () => job(b, 'Downloading', (p) => downloadAudiobook(b.id, p), `${b.title} is on this device`) })
     if (here && !b.dropboxPath && !j)
-      actions.push({ label: hasPendingUpload(b.id) ? 'Resume upload to Dropbox' : 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => void job(b, 'Uploading', (p) => uploadAudiobook(b.id, p), `${b.title} is in Dropbox`, 'Tap Resume upload to go on from where it stopped')) })
+      actions.push({ id: 'upload', label: hasPendingUpload(b.id) ? 'Resume upload to Dropbox' : 'Upload to Dropbox', run: () => needsDropbox(dbx.signedIn, toast, () => job(b, 'Uploading', (p) => uploadAudiobook(b.id, p), `${b.title} is in Dropbox`, 'Tap Resume upload to go on from where it stopped')) })
     if (here || b.tracks.some((t) => t.local))
       actions.push({
         label: b.dropboxPath ? 'Remove from this device' : 'Delete',
@@ -210,6 +216,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
       cover: coverOf.get(mk) ?? b.cover,
       coverIcon: 'headphones',
       where: here ? (b.dropboxPath ? 'both' : 'device') : 'cloud',
+      streams: true,
       size: b.size,
       progress: pos?.f,
       busy: j ? `${j.verb} ${j.total ? Math.floor((j.done / j.total) * 100) : 0}%` : undefined,
@@ -229,7 +236,8 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: onDevice(b) })),
     [books],
   )
-  const away = useSharedShelf('audiobook', catalog, listed || !dbx.signedIn, {
+  const away = useSharedShelf('audiobook', catalog, listedAt != null || !dbx.signedIn, {
+    listedAt,
     coverIcon: 'headphones',
     signedIn: dbx.signedIn,
     problem,
@@ -242,60 +250,59 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     },
   }).map((i) => withDetails({ ...i, cover: coverOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length))) ?? null }, detailsOf.get(markKey('audiobook', i.key.slice('elsewhere:'.length)))))
 
-  return (
-    <LibraryListing
-      bookTab="audiobooks"
-      title="Audiobooks"
-      prefs={prefs}
-      items={[...items, ...away]}
-      problem={problem}
-      emptyIcon="headphones"
-      emptyText="No audiobooks yet. Add files or a folder from this device (they stay here), or put them in Dropbox › Apps › Feeder › Audiobooks: a file there is one book (M4B, M4A, MP3…), and a folder there is one book whose files play in name order."
-      emptyDevice="No audiobooks on this device yet. Add some, or download one from the In Dropbox list."
-      addLabel="Add audiobook"
-      addTitle="Add audiobooks from this device. They stay here, nothing is uploaded."
-      addDisabled={!!adding || !localSupported()}
-      addActions={[
-        { icon: 'headphones', label: 'Files…', run: () => fileInput.current?.click() },
-        { icon: 'folder', label: 'A folder…', run: () => folderInput.current?.click() },
-      ]}
-      dropboxFolder="Audiobooks"
-      signedIn={dbx.signedIn}
-      toast={toast}
-      onMenu={onMenu}
-      onRefresh={refresh}
-      refreshLabel="Check Dropbox for new audiobooks"
-      refreshing={busy}
-      loading={books === undefined}
-      jobs={adding ? [{ key: 'adding', label: adding.label, detail: `${adding.verb}${adding.total ? `: ${Math.floor((adding.done / adding.total) * 100)}%` : '…'}`, done: adding.done, total: adding.total }] : []}
-      streams
-      onDropFiles={(files) => void add(files.map((file) => ({ file, rel: file.name })), '')}
-    >
-      <input
-        ref={fileInput}
-        type="file"
-        accept={ACCEPT_AUDIO}
-        multiple
-        hidden
-        onChange={(e) => {
-          void add([...(e.target.files ?? [])].map((file) => ({ file, rel: file.name })), '')
-          e.target.value = ''
-        }}
-      />
-      <input
-        ref={folderInput}
-        type="file"
-        hidden
-        {...({ webkitdirectory: '' } as Record<string, string>)}
-        onChange={(e) => {
-          const { name, files } = pickedFromFolder([...(e.target.files ?? [])])
-          void add(files, name)
-          e.target.value = ''
-        }}
-      />
-      {coverFor ? <CoverPicker markKey={markKey('audiobook', coverFor.id)} query={[coverFor.title, coverFor.author].filter(Boolean).join(' ')} audiobook onClose={() => setCoverFor(null)} toast={toast} /> : null}
-    </LibraryListing>
-  )
+  return {
+    bookTab: 'audiobooks',
+    title: 'Audiobooks',
+    prefs,
+    items: [...items, ...away],
+    problem,
+    emptyIcon: 'headphones',
+    emptyText: 'No audiobooks yet. Add files or a folder from this device (they stay here), or put them in Dropbox › Apps › Feeder › Audiobooks: a file there is one book (M4B, M4A, MP3…), and a folder there is one book whose files play in name order.',
+    addLabel: 'Add audiobook',
+    addTitle: 'Add audiobooks from this device. They stay here, nothing is uploaded.',
+    addDisabled: !!adding || !localSupported(),
+    addActions: [
+      { icon: 'headphones', label: 'Files…', run: () => fileInput.current?.click() },
+      { icon: 'folder', label: 'A folder…', run: () => folderInput.current?.click() },
+    ],
+    dropboxFolder: 'Audiobooks',
+    signedIn: dbx.signedIn,
+    toast,
+    onMenu,
+    onRefresh: refresh,
+    refreshLabel: 'Check Dropbox for new audiobooks',
+    refreshing: busy,
+    loading: books === undefined,
+    jobs: adding ? [{ key: 'adding', label: adding.label, detail: `${adding.verb}${adding.total ? `: ${Math.floor((adding.done / adding.total) * 100)}%` : '…'}`, done: adding.done, total: adding.total }] : [],
+    onDropFiles: (files) => void add(files.map((file) => ({ file, rel: file.name })), ''),
+    children: (
+      <>
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPT_AUDIO}
+          multiple
+          hidden
+          onChange={(e) => {
+            void add([...(e.target.files ?? [])].map((file) => ({ file, rel: file.name })), '')
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={folderInput}
+          type="file"
+          hidden
+          {...({ webkitdirectory: '' } as Record<string, string>)}
+          onChange={(e) => {
+            const { name, files } = pickedFromFolder([...(e.target.files ?? [])])
+            void add(files, name)
+            e.target.value = ''
+          }}
+        />
+        {coverFor ? <CoverPicker markKey={markKey('audiobook', coverFor.id)} query={[coverFor.title, coverFor.author].filter(Boolean).join(' ')} audiobook onClose={() => setCoverFor(null)} toast={toast} /> : null}
+      </>
+    ),
+  }
 }
 
 function commonPrefix(names: string[]): string {

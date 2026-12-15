@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -47,6 +49,7 @@ data class DropboxLink(
 )
 
 /** A file in the Dropbox app folder. [hash] is Dropbox's content hash (see [contentHash]). */
+@Serializable
 data class DropboxFile(
     val id: String,
     val name: String,
@@ -384,6 +387,11 @@ class DropboxClient private constructor(
             _holds.update { it - 1 }
         }
     }
+
+    private val transfers = Semaphore(2)
+
+    /** Runs [block] (a whole upload or download) when it is its turn: two at a time, so "Upload all" doesn't start thirty at once. */
+    suspend fun <T> queued(block: suspend () -> T): T = transfers.withPermit { block() }
 
     /** Unfinished upload sessions, so an upload tried again goes on where it stopped. */
     private val sessions =
