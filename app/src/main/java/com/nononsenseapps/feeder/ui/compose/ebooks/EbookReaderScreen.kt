@@ -1,9 +1,5 @@
 package com.nononsenseapps.feeder.ui.compose.ebooks
 
-import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
-import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.sp
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -60,7 +56,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -86,15 +81,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
 import com.nononsenseapps.feeder.model.PlaybackStatus
@@ -109,8 +107,16 @@ import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.model.highlights.HighlightStore
 import com.nononsenseapps.feeder.model.history.HistoryWhere
 import com.nononsenseapps.feeder.model.history.ItemHistory
+import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
+import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
+import com.nononsenseapps.feeder.model.videosummary.pageSummaryKey
+import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
+import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
+import com.nononsenseapps.feeder.ui.compose.highlights.PagePointer
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
 import com.nononsenseapps.feeder.ui.compose.history.HistoryGraphCard
 import com.nononsenseapps.feeder.ui.compose.history.historyItems
@@ -118,6 +124,8 @@ import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
+import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
+import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
 import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
 import kotlinx.coroutines.Dispatchers
@@ -125,20 +133,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import com.nononsenseapps.feeder.ApplicationCoroutineScope
-import com.nononsenseapps.feeder.model.videosummary.VideoSummaries
-import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
-import com.nononsenseapps.feeder.model.videosummary.pageSummaryKey
-import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
-import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -255,6 +255,9 @@ fun EbookReaderScreen(
     var editing by remember { mutableStateOf<Highlight?>(null) }
     // A margin sketch being drawn: for a selection, or an existing sketch (by id)
     var sketchingNew by remember { mutableStateOf<Selection?>(null) }
+    // Where the mouse last was on the page, and where the highlight toolbar is open (right-click)
+    val pointer = remember { PagePointer() }
+    var popupAt by remember { mutableStateOf<Offset?>(null) }
     var sketchingId by remember { mutableStateOf<String?>(null) }
     // The reading text size on this device, as CSS px for the book's pages (sp after the system font size)
     val readerSp = rememberReaderTextSp()
@@ -425,27 +428,50 @@ fun EbookReaderScreen(
                         if (r.cfi.isNotBlank()) positions.save(bookId, r.cfi, r.fraction.toDouble(), r.page, r.pages)
                     }
 
+                private fun selectionOf(json: String): Selection? {
+                    val o = runCatching { prefsJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
+                    return o?.let {
+                        val cfi = it["cfi"]?.jsonPrimitive?.contentOrNull
+                        val text = it["text"]?.jsonPrimitive?.contentOrNull
+                        if (cfi.isNullOrBlank() || text.isNullOrBlank()) null else Selection(cfi, text)
+                    }
+                }
+
                 @JavascriptInterface
                 fun onSelection(json: String) =
                     main.post {
-                        val o = runCatching { prefsJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
-                        selection =
-                            o?.let {
-                                val cfi = it["cfi"]?.jsonPrimitive?.contentOrNull
-                                val text = it["text"]?.jsonPrimitive?.contentOrNull
-                                if (cfi.isNullOrBlank() || text.isNullOrBlank()) null else Selection(cfi, text)
-                            }
+                        // The toolbar at the pointer keeps the text it was opened for
+                        if (popupAt != null) return@post
+                        // Selected with a mouse: nothing opens until the right-click
+                        selection = selectionOf(json)?.takeUnless { pointer.isMouse }
                         if (selection != null) editing = null
                     }
 
                 @JavascriptInterface
-                fun onHighlightTap(cfi: String) =
-                    main.post {
-                        currentHighlights.firstOrNull { it.cfi == cfi }?.let {
-                            selection = null
-                            if (it.sketch.isNullOrBlank()) editing = it else sketchingId = it.id
-                        }
+                fun onContextMenu(
+                    selectionJson: String,
+                    highlight: String,
+                ) = main.post {
+                    val selected = selectionOf(selectionJson)
+                    if (selected == null) return@post onHighlightTapped(highlight)
+                    selection = selected
+                    editing = null
+                    popupAt = pointer.at
+                }
+
+                @JavascriptInterface
+                fun onHighlightTap(cfi: String) = main.post { onHighlightTapped(cfi) }
+
+                private fun onHighlightTapped(cfi: String) {
+                    val h = currentHighlights.firstOrNull { it.cfi == cfi } ?: return
+                    selection = null
+                    if (h.sketch.isNullOrBlank()) {
+                        editing = h
+                        popupAt = pointer.at.takeIf { pointer.isMouse }
+                    } else {
+                        sketchingId = h.id
                     }
+                }
 
                 @JavascriptInterface
                 fun onTtsText(
@@ -598,6 +624,69 @@ fun EbookReaderScreen(
     val playerVisible = remember { MutableTransitionState(false) }
     playerVisible.targetState = reading
 
+    // For the bar at the bottom (touch) and the toolbar at the pointer (mouse)
+    val highlightActions =
+        HighlightActions(
+            onSave = save@{ color, note ->
+                val e = editing
+                if (e != null) {
+                    highlightStore.update(e.id, color, note)
+                    editing = e.copy(color = color.id, note = note.trim())
+                } else {
+                    val s = selection ?: return@save
+                    highlightStore.add(
+                        Highlight(
+                            id = UUID.randomUUID().toString(),
+                            itemKey = itemKey,
+                            itemTitle = book?.title ?: "",
+                            itemLink = null,
+                            feedTitle = book?.author ?: "",
+                            imageUrl = null,
+                            text = s.text,
+                            color = color.id,
+                            note = note.trim(),
+                            createdAt = System.currentTimeMillis(),
+                            cfi = s.cfi,
+                        ),
+                    )
+                    js("feeder.clearSelection()")
+                    selection = null
+                }
+            },
+            onCopy = {
+                val text = selection?.text ?: editing?.text ?: ""
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("quote", text))
+                Toast.makeText(context, R.string.ebook_copy, Toast.LENGTH_SHORT).show()
+            },
+            onShare = {
+                val text = selection?.text ?: editing?.text ?: ""
+                val quote = "“$text”\n— ${listOf(book?.title, book?.author).filter { !it.isNullOrBlank() }.joinToString(", ")}"
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quote), null))
+            },
+            onDelete = {
+                editing?.let { h ->
+                    deleteConfirmer.askHighlight(h.text) {
+                        highlightStore.delete(h.id)
+                        editing = null
+                    }
+                }
+            },
+            onClose = {
+                popupAt = null
+                if (selection != null) js("feeder.clearSelection()")
+                selection = null
+                editing = null
+            },
+            onSketch =
+                selection?.let { sel ->
+                    {
+                        sketchingNew = sel
+                        js("feeder.clearSelection()")
+                        selection = null
+                    }
+                },
+        )
+
     Scaffold(
         modifier = modifier,
         contentWindowInsets = WindowInsets(0),
@@ -636,67 +725,16 @@ fun EbookReaderScreen(
         bottomBar = {
             Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
                 when {
-                    selection != null || editing != null ->
+                    popupAt == null && (selection != null || editing != null) ->
                         HighlightBar(
                             text = selection?.text ?: editing!!.text,
                             existing = editing,
-                            onSave = { color, note ->
-                                val e = editing
-                                if (e != null) {
-                                    highlightStore.update(e.id, color, note)
-                                    editing = e.copy(color = color.id, note = note.trim())
-                                } else {
-                                    val s = selection ?: return@HighlightBar
-                                    highlightStore.add(
-                                        Highlight(
-                                            id = UUID.randomUUID().toString(),
-                                            itemKey = itemKey,
-                                            itemTitle = book?.title ?: "",
-                                            itemLink = null,
-                                            feedTitle = book?.author ?: "",
-                                            imageUrl = null,
-                                            text = s.text,
-                                            color = color.id,
-                                            note = note.trim(),
-                                            createdAt = System.currentTimeMillis(),
-                                            cfi = s.cfi,
-                                        ),
-                                    )
-                                    js("feeder.clearSelection()")
-                                    selection = null
-                                }
-                            },
-                            onCopy = {
-                                val text = selection?.text ?: editing?.text ?: ""
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("quote", text))
-                                Toast.makeText(context, R.string.ebook_copy, Toast.LENGTH_SHORT).show()
-                            },
-                            onShare = {
-                                val text = selection?.text ?: editing?.text ?: ""
-                                val quote = "“$text”\n— ${listOf(book?.title, book?.author).filter { !it.isNullOrBlank() }.joinToString(", ")}"
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, quote), null))
-                            },
-                            onDelete = {
-                                editing?.let { h ->
-                                    deleteConfirmer.askHighlight(h.text) {
-                                        highlightStore.delete(h.id)
-                                        editing = null
-                                    }
-                                }
-                            },
-                            onClose = {
-                                if (selection != null) js("feeder.clearSelection()")
-                                selection = null
-                                editing = null
-                            },
-                            onSketch =
-                                selection?.let { sel ->
-                                    {
-                                        sketchingNew = sel
-                                        js("feeder.clearSelection()")
-                                        selection = null
-                                    }
-                                },
+                            onSave = highlightActions.onSave,
+                            onCopy = highlightActions.onCopy,
+                            onShare = highlightActions.onShare,
+                            onDelete = highlightActions.onDelete,
+                            onClose = highlightActions.onClose,
+                            onSketch = highlightActions.onSketch,
                         )
 
                     else ->
@@ -752,6 +790,7 @@ fun EbookReaderScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
+            popupAt?.let { at -> if (selection != null || editing != null) HighlightPopup(at, editing, highlightActions) }
             val f = file
             if (f != null && error == null) {
                 AndroidView(
@@ -766,6 +805,7 @@ fun EbookReaderScreen(
                             settings.allowContentAccess = false
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             addJavascriptInterface(bridge, "FeederBook")
+                            setOnTouchListener(pointer)
                             webViewClient =
                                 object : WebViewClient() {
                                     override fun shouldInterceptRequest(

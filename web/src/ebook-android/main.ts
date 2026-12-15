@@ -25,6 +25,8 @@ interface Bridge {
   onRelocate(json: string): void
   onSelection(json: string): void
   onHighlightTap(cfi: string): void
+  /** A mouse right-click on the selection (json, else 'null') or a saved highlight (cfi, else ''). */
+  onContextMenu(selectionJson: string, cfi: string): void
   onTtsText(text: string, offset: number, section: number): void
   onSectionTexts(json: string): void
   onSectionLoaded(): void
@@ -181,13 +183,21 @@ function listen(v: FoliateView) {
     doc.addEventListener('selectionchange', () => {
       window.clearTimeout(selTimer)
       selTimer = window.setTimeout(() => {
-        const sel = doc.getSelection()
-        if (!sel || sel.isCollapsed || !sel.rangeCount) return bridge.onSelection('null')
-        const range = sel.getRangeAt(0)
-        const text = range.toString().trim()
-        if (!text) return bridge.onSelection('null')
-        bridge.onSelection(JSON.stringify({ cfi: v.getCFI(index, range), text }))
+        bridge.onSelection(selectionJson(v, doc, index))
       }, 350)
+    })
+    // Right-click with a mouse: the app opens the highlight toolbar at the pointer. A long press
+    // also fires contextmenu; that keeps the system's own selection handling.
+    let mouse = false
+    doc.addEventListener('pointerdown', (p) => (mouse = p.pointerType === 'mouse'), { capture: true, passive: true })
+    doc.addEventListener('contextmenu', (c) => {
+      if (!mouse) return
+      const selected = selectionJson(v, doc, index)
+      const cfi = selected === 'null' ? highlightCfiAt(v, doc, index, c) : ''
+      if (selected === 'null' && !cfi) return
+      c.preventDefault()
+      window.clearTimeout(selTimer)
+      bridge.onContextMenu(selected, cfi)
     })
     doc.addEventListener('click', (c) => {
       // A tap on a margin sketch opens it (the app finds it by its CFI, like a highlight)
@@ -211,6 +221,34 @@ function listen(v: FoliateView) {
     tts = null
     bridge.onSectionLoaded()
   })
+}
+
+/** The selected text and where it is, as the app takes it ('null' when nothing is selected). */
+function selectionJson(v: FoliateView, doc: Document, index: number): string {
+  const sel = doc.getSelection()
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return 'null'
+  const range = sel.getRangeAt(0)
+  const text = range.toString().trim()
+  return text ? JSON.stringify({ cfi: v.getCFI(index, range), text }) : 'null'
+}
+
+/** The CFI of the saved highlight or margin sketch under the pointer, or ''. */
+function highlightCfiAt(v: FoliateView, doc: Document, index: number, e: MouseEvent): string {
+  const strip = (e.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
+  const sketch = strip?.dataset.sketch ? sketches.find((x) => x.id === strip.dataset.sketch) : undefined
+  if (sketch) return sketch.cfi
+  for (const cfi of highlights.keys()) {
+    try {
+      const r = v.resolveNavigation(cfi)
+      if (r?.index !== index || !r.anchor) continue
+      const range = r.anchor(doc)
+      if (!range || !('startContainer' in range)) continue
+      for (const b of range.getClientRects()) if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return cfi
+    } catch {
+      // a highlight from another edition of the file
+    }
+  }
+  return ''
 }
 
 /** Hands a picture to the app, which shows it full screen with pinch zoom. */
