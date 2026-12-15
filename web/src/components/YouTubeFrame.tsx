@@ -77,7 +77,7 @@ async function startFor(itemId: string | null): Promise<number> {
  * synced) and starts there next time, a few seconds back.
  *
  * A new [videoId] plays in the same player (loadVideoById), without a new iframe, so the next
- * video starts sooner. Reader and Flip give it key={itemId} and get a fresh player per article.
+ * video starts sooner. Reader and Catch up give it key={itemId} and get a fresh player per article.
  */
 export function YouTubeFrame({
   itemId,

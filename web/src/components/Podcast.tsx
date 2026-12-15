@@ -24,7 +24,7 @@ function formatTime(ms: number): string {
 }
 
 /**
- * A podcast episode in the reader and on a Flip page: plays in Feeder's own bottom player (the
+ * A podcast episode in the reader and on a Catch up card: plays in Feeder's own bottom player (the
  * same one playlists use), so where you got to, the speed and the lock-screen controls are the
  * same everywhere. The transcript follows playback (Transcript button).
  */
