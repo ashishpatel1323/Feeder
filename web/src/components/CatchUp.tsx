@@ -378,11 +378,11 @@ export function CatchUp(p: Props) {
             {counts.saved} saved · {counts.read} marked read
           </p>
           {counts.saved ? (
-            <button type="button" className="cu-btn primary" onClick={p.onOpenSaved}>
+            <button type="button" className="mf-btn primary" onClick={p.onOpenSaved}>
               <Icon name="bookmarkFilled" size={20} /> Open Saved ({counts.saved})
             </button>
           ) : null}
-          <button type="button" className="cu-btn" onClick={p.onExit}>
+          <button type="button" className="mf-btn" onClick={p.onExit}>
             Back to {p.backTo}
           </button>
         </div>
@@ -393,10 +393,10 @@ export function CatchUp(p: Props) {
       </div>
 
       <div className={`cu-bar${done ? ' off' : ''}`} inert={done || sheet}>
-        <button type="button" id="cu-mark" className="cu-btn" onClick={() => act('read')} title="Mark as read (← or M)" aria-keyshortcuts="ArrowLeft M">
+        <button type="button" id="cu-mark" className="mf-btn" onClick={() => act('read')} title="Mark as read (← or M)" aria-keyshortcuts="ArrowLeft M">
           <Icon name="check" size={20} /> Mark as read
         </button>
-        <button type="button" id="cu-save" className="cu-btn primary" onClick={() => act('save')} title="Save (→ or S)" aria-keyshortcuts="ArrowRight S">
+        <button type="button" id="cu-save" className="mf-btn primary" onClick={() => act('save')} title="Save (→ or S)" aria-keyshortcuts="ArrowRight S">
           <Icon name="bookmarkFilled" size={20} /> Save
         </button>
       </div>
@@ -417,10 +417,10 @@ function Sheet({ open, text, count, onMark, onLeave }: { open: boolean; text: st
       <i className="cu-grip" aria-hidden="true" />
       <h2 id="cu-sheet-title">Leave catch up?</h2>
       <p id="cu-sheet-text">{text}</p>
-      <button type="button" className="cu-btn primary" ref={primary} onClick={onMark}>
+      <button type="button" className="mf-btn primary" ref={primary} onClick={onMark}>
         Mark {count} as read
       </button>
-      <button type="button" className="cu-btn text" onClick={onLeave}>
+      <button type="button" className="mf-btn ghost" onClick={onLeave}>
         Leave them unread
       </button>
     </div>

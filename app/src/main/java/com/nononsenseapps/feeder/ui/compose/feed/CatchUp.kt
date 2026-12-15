@@ -161,6 +161,7 @@ import kotlinx.coroutines.launch
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import java.util.Date
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -204,8 +205,9 @@ fun CatchUp(
     val context = LocalContext.current
     val session by viewModel.session.collectAsState()
     val exit by rememberUpdatedState(onExit)
-    LaunchedEffect(viewModel) {
-        viewModel.start(load) {
+    val opening = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(viewModel, opening) {
+        viewModel.start(opening, load) {
             android.widget.Toast
                 .makeText(context, R.string.catch_up_nothing_unread, android.widget.Toast.LENGTH_SHORT)
                 .show()
@@ -216,9 +218,10 @@ fun CatchUp(
         viewModel.close()
         onExit()
     }
-    val current = session
+    // Not a stack left over from before, not even for the first frame
+    val current = session?.takeIf { it.opening == opening }
     if (current == null) {
-        BackHandler(onBack = onExit)
+        BackHandler(onBack = close)
         Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         return
     }
@@ -737,7 +740,7 @@ private fun CatchUpCardFace(
             )
         }
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(FeederTokens.Radius.xl),
         // White on the light grey, a step up from black in the dark
         color = if (colors.background.luminance() < 0.5f) colors.surfaceContainer else colors.surfaceContainerLowest,
         contentColor = colors.onSurface,
