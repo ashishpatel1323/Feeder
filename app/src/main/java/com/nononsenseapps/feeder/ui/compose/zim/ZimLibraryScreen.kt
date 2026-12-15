@@ -138,7 +138,6 @@ fun ZimLibraryScreen(
     val removeLabel = stringResource(R.string.ebook_remove_from_phone)
     val deleteLabel = stringResource(R.string.zim_delete)
     val downloadLabel = stringResource(R.string.shelf_download)
-    val noZimsHere = stringResource(R.string.shelf_no_zims_here)
     val openLabel = stringResource(R.string.shelf_open)
     val downloadOpenLabel = stringResource(R.string.shelf_download_open)
     val zimWhat = stringResource(R.string.zim_books_what)
@@ -226,7 +225,7 @@ fun ZimLibraryScreen(
                             copy == null &&
                             up == null
                         ) {
-                            add(ShelfAction(if (library.hasPendingUpload(book)) resumeUploadLabel else uploadLabel) { uploadOrExplain(context, link != null, zimWhat) { library.uploadToDropbox(book) } })
+                            add(ShelfAction(if (library.hasPendingUpload(book)) resumeUploadLabel else uploadLabel, ShelfAction.Kind.UPLOAD) { uploadOrExplain(context, link != null, zimWhat) { library.uploadToDropbox(book) } })
                         }
                         if (copy != null) add(ShelfAction(deleteDropboxLabel) { deletingRemote = copy to true })
                         add(
@@ -261,7 +260,7 @@ fun ZimLibraryScreen(
                     onOpen = { if (down == null) library.downloadFromDropbox(f) },
                     actions =
                         buildList {
-                            if (down == null) add(ShelfAction(downloadLabel) { library.downloadFromDropbox(f) })
+                            if (down == null) add(ShelfAction(downloadLabel, ShelfAction.Kind.DOWNLOAD) { library.downloadFromDropbox(f) })
                             add(ShelfAction(deleteDropboxLabel) { deletingRemote = f to false })
                         },
                 )
@@ -280,7 +279,7 @@ fun ZimLibraryScreen(
         rememberSharedShelf(
             kind = ShelfStatusRules.ZIM,
             books = shelfBooks,
-            complete = (remote != null && problem == null) || link == null,
+            complete = listedAt != null || link == null,
             listedAt = listedAt,
             signedIn = link != null,
             problem = problem,
@@ -296,7 +295,6 @@ fun ZimLibraryScreen(
         problem = problem.text(),
         emptyIcon = Icons.Outlined.Public,
         emptyText = stringResource(R.string.zim_intro) + "\n\n" + stringResource(R.string.zim_empty),
-        emptyDevice = noZimsHere,
         addLabel = stringResource(R.string.zim_add),
         addActions =
             listOf(

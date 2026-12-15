@@ -148,7 +148,6 @@ fun EbooksScreen(
     val deleteDropboxLabel = stringResource(R.string.ebook_delete_dropbox)
     val newLabel = stringResource(R.string.ebook_new)
     val booksWhat = stringResource(R.string.ebooks_what)
-    val noBooksHere = stringResource(R.string.shelf_no_books_here)
     val openLabel = stringResource(R.string.shelf_open)
     val downloadOpenLabel = stringResource(R.string.shelf_download_open)
     val items =
@@ -221,12 +220,12 @@ fun EbooksScreen(
                 onOpen = { onOpenBook(b.id) },
                 actions =
                     buildList {
-                        if (!b.local) add(ShelfAction(downloadLabel) { library.download(b.id) })
+                        if (!b.local) add(ShelfAction(downloadLabel, ShelfAction.Kind.DOWNLOAD) { library.download(b.id) })
                         if (b.local &&
                             b.dropboxPath == null &&
                             jobs.none { it.key == "up:${b.id}" }
                         ) {
-                            add(ShelfAction(uploadLabel) { uploadOrExplain(context, link != null, booksWhat) { library.uploadToDropbox(b.id) } })
+                            add(ShelfAction(uploadLabel, ShelfAction.Kind.UPLOAD) { uploadOrExplain(context, link != null, booksWhat) { library.uploadToDropbox(b.id) } })
                         }
                         if (b.local) {
                             add(
@@ -273,7 +272,6 @@ fun EbooksScreen(
         problem = problem.text(),
         emptyIcon = Icons.AutoMirrored.Outlined.MenuBook,
         emptyText = stringResource(R.string.ebooks_empty),
-        emptyDevice = noBooksHere,
         addLabel = stringResource(R.string.add_book),
         addActions =
             listOf(

@@ -157,13 +157,18 @@ class EbookLibrary private constructor(
     /** Uploads a book only on this phone to Dropbox, so the other devices have it too. */
     fun uploadToDropbox(id: String) {
         val b = get(id) ?: return
+        val key = "up:$id"
+        if (_jobs.value.any { it.key == key }) return
+        _jobs.update { it + BookJob(key, "Uploading ${b.title}", 0, b.size) }
         scope.launch {
             try {
-                upload(b)
+                dropbox.keepRunning { dropbox.queued { upload(b) } }
                 _messages.value = "${b.title} is in Dropbox"
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Could not upload ${b.title}", e)
                 _messages.value = "Upload of ${b.title} stopped (${e.message ?: "no connection"}). Tap Upload to Dropbox again to go on where it stopped"
+            } finally {
+                _jobs.update { jobs -> jobs.filterNot { it.key == key } }
             }
         }
     }
@@ -179,7 +184,6 @@ class EbookLibrary private constructor(
             f = tmp
         }
         val key = "up:${b.id}"
-        _jobs.update { it + BookJob(key, "Uploading ${b.title}", 0, f.length()) }
         try {
             val up =
                 // A copy made for the upload is new every try: name it by the book, so a retry goes on where it stopped
@@ -189,7 +193,6 @@ class EbookLibrary private constructor(
             patch(b.id) { it.copy(dropboxPath = up.path) }
         } finally {
             tmp?.delete()
-            _jobs.update { jobs -> jobs.filterNot { it.key == key } }
         }
     }
 
@@ -310,7 +313,7 @@ class EbookLibrary private constructor(
         _jobs.update { it + BookJob(key, b.title, 0, b.size) }
         scope.launch {
             try {
-                ensureLocal(id) { done, total -> _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } } }
+                dropbox.queued { ensureLocal(id) { done, total -> _jobs.update { jobs -> jobs.map { if (it.key == key) it.copy(done = done, total = total) else it } } } }
                 _messages.value = context.getString(com.nononsenseapps.feeder.R.string.ebook_downloaded_toast, b.title)
             } catch (e: Exception) {
                 _messages.value = e.message ?: "Download failed"

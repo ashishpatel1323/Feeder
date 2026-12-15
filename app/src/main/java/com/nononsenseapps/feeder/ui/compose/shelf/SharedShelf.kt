@@ -1,6 +1,5 @@
 package com.nononsenseapps.feeder.ui.compose.shelf
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,18 +18,6 @@ import com.nononsenseapps.feeder.model.shelf.LibraryCatalog
 import com.nononsenseapps.feeder.sync2.ThisDevice
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
-
-/** "Pixel 8", "Pixel 8 and Mac app", "Pixel 8, Mac app and 1 more". */
-fun holdersText(
-    context: Context,
-    names: List<String>,
-): String =
-    when (names.size) {
-        0 -> context.getString(R.string.shelf_another_device)
-        1 -> names[0]
-        2 -> context.getString(R.string.shelf_and, names[0], names[1])
-        else -> context.getString(R.string.shelf_and_more, names[0], names[1], names.size - 2)
-    }
 
 @Composable
 fun DropboxProblem?.text(): String? =
@@ -75,23 +62,14 @@ fun rememberSharedShelf(
     val here = books.mapTo(HashSet()) { it.id }
     val problemText = problem.text()
     return CatalogRules.elsewhere(rows.values, kind, here, device.id, listedAt = listedAt.takeIf { signedIn }).map { b ->
-        val who = holdersText(context, b.holders)
         ShelfItem(
             key = "elsewhere:${b.id}",
             title = b.title,
             subtitle = b.author.ifBlank { null },
-            detail =
-                if (!b.inDropbox) {
-                    context.getString(R.string.shelf_only_on, who)
-                } else if (b.holders.isNotEmpty()) {
-                    context.getString(R.string.shelf_listed_by, who)
-                } else {
-                    null
-                },
+            detail = if (b.inDropbox && b.holders.isNotEmpty()) context.getString(R.string.where_also_others) else null,
             fallback = fallback,
             coverFit = coverFit,
             where = if (b.inDropbox) Where.CLOUD else Where.ELSEWHERE,
-            whereText = who,
             size = b.size,
             progress = progressOf(b.id),
             status = statusOf(b.id) ?: BookStatus.NEW,
@@ -99,7 +77,7 @@ fun rememberSharedShelf(
             onOpen = {
                 val text =
                     when {
-                        !b.inDropbox -> context.getString(R.string.shelf_elsewhere_toast, b.title, who)
+                        !b.inDropbox -> context.getString(R.string.shelf_elsewhere_toast, b.title)
                         !signedIn -> context.getString(R.string.shelf_elsewhere_sign_in, b.title)
                         problemText != null -> problemText
                         else -> {

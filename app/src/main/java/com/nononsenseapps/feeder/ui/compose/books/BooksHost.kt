@@ -10,10 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfAdd
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfItem
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfJob
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfPrefs
 
 /** The subtabs of Books, in order. */
-enum class BookTab { EBOOKS, AUDIOBOOKS, ZIM, PLAYER }
+enum class BookTab { ALL, EBOOKS, AUDIOBOOKS, ZIM, PLAYER }
 
 /** Books opens on the subtab used last on this phone (not synced). */
 object BooksTabPreference {
@@ -22,7 +24,7 @@ object BooksTabPreference {
 
     fun get(context: Context): BookTab {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-        return BookTab.entries.firstOrNull { it.name == saved } ?: BookTab.EBOOKS
+        return BookTab.entries.firstOrNull { it.name == saved } ?: BookTab.ALL
     }
 
     fun set(
@@ -47,12 +49,17 @@ class BooksPageChrome {
     var addLabels by mutableStateOf(emptyList<String>())
     var prefs: ShelfPrefs? by mutableStateOf(null)
 
+    /** What the shelf lists, what it is adding, and why Dropbox couldn't be read: Books > All shows them too */
+    var items by mutableStateOf(emptyList<ShelfItem>())
+    var jobs by mutableStateOf(emptyList<ShelfJob>())
+    var problem by mutableStateOf<String?>(null)
+
     var onRefresh: (() -> Unit)? = null
     var addActions: List<ShelfAdd> = emptyList()
     var dropbox: (@Composable () -> Unit)? = null
 }
 
-/** Shared by the Books header and its three shelves. */
+/** Shared by the Books header and its shelves. */
 @Stable
 class BooksHost {
     val pages: Map<BookTab, BooksPageChrome> = BookTab.entries.associateWith { BooksPageChrome() }

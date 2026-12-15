@@ -104,6 +104,7 @@ object BookMeta {
     /** What each Books tab can group by; the first is the default. */
     val GROUPS_FOR: Map<String, List<GroupBy>> =
         mapOf(
+            "allbooks" to listOf(GroupBy.STATUS, GroupBy.KIND, GroupBy.GENRE, GroupBy.AUTHOR, GroupBy.ADDED, GroupBy.NONE),
             "ebooks" to listOf(GroupBy.STATUS, GroupBy.GENRE, GroupBy.AUTHOR, GroupBy.SERIES, GroupBy.ADDED, GroupBy.NONE),
             "audiobooks" to listOf(GroupBy.STATUS, GroupBy.GENRE, GroupBy.AUTHOR, GroupBy.SERIES, GroupBy.NARRATOR, GroupBy.ADDED, GroupBy.NONE),
             "zim" to listOf(GroupBy.STATUS, GroupBy.GENRE, GroupBy.SOURCE, GroupBy.ADDED, GroupBy.NONE),

@@ -361,13 +361,15 @@ class AudiobookLibrary private constructor(
         _jobs.update { it + (id to AudiobookJob(id, 0, b.size)) }
         scope.launch {
             try {
-                var before = 0L
-                for (t in b.tracks) {
-                    if (localFile(t) == null) {
-                        val dest = File(dir, "${t.hash}.${AudiobookRules.extOf(t.name).ifBlank { "audio" }}")
-                        dropbox.download(t.path, dest) { done, _ -> _jobs.update { it + (id to AudiobookJob(id, before + done, b.size)) } }
+                dropbox.queued {
+                    var before = 0L
+                    for (t in b.tracks) {
+                        if (localFile(t) == null) {
+                            val dest = File(dir, "${t.hash}.${AudiobookRules.extOf(t.name).ifBlank { "audio" }}")
+                            dropbox.download(t.path, dest) { done, _ -> _jobs.update { it + (id to AudiobookJob(id, before + done, b.size)) } }
+                        }
+                        before += t.size
                     }
-                    before += t.size
                 }
                 _messages.value = "${b.title} is on this phone"
             } catch (e: Exception) {
@@ -531,7 +533,7 @@ class AudiobookLibrary private constructor(
         _jobs.update { it + (id to AudiobookJob(id, 0, b.size, up = true)) }
         scope.launch {
             try {
-                dropbox.keepRunning { uploadBook(b) }
+                dropbox.keepRunning { dropbox.queued { uploadBook(b) } }
                 _messages.value = "${b.title} is in Dropbox"
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Upload failed", e)

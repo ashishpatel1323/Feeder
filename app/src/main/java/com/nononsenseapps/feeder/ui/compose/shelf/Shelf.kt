@@ -1,11 +1,9 @@
 package com.nononsenseapps.feeder.ui.compose.shelf
 
 import android.content.Context
-import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -102,8 +99,6 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
  */
 enum class Where { BOTH, DEVICE, CLOUD, ELSEWHERE }
 
-enum class Show { ALL, DEVICE, CLOUD }
-
 /**
  * How a picture sits in the square cover every tab uses: FILL crops it to the square (audiobook art,
  * a ZIM's landing page), FIT shows all of it (a book cover), ICON shows it small in the middle (a
@@ -113,8 +108,12 @@ enum class CoverFit { FILL, FIT, ICON }
 
 class ShelfAction(
     val label: String,
+    /** Upload to Dropbox and Download to this phone, which "Upload all" / "Download all" run too */
+    val kind: Kind? = null,
     val run: () -> Unit,
-)
+) {
+    enum class Kind { UPLOAD, DOWNLOAD }
+}
 
 class ShelfQuick(
     val icon: ImageVector,
@@ -146,8 +145,8 @@ data class ShelfItem(
     val coverFit: CoverFit = CoverFit.FILL,
     val fallback: ImageVector,
     val where: Where,
-    /** For ELSEWHERE: which devices have it ("Pixel 8") */
-    val whereText: String? = null,
+    /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
+    val streams: Boolean = false,
     val size: Long,
     /** Downloading or uploading right now, e.g. "Downloading 40%" */
     val busy: String? = null,
@@ -195,8 +194,8 @@ data class ShelfItem(
 
 /**
  * What to show and how. Cards or List is one choice for all four Books tabs, so they look the same
- * (and switching it on one tab switches the others at once); the All / On this phone / In Dropbox
- * filter is remembered per tab ("ebooks", "zim", "audiobooks", "player"). Same as the web app.
+ * (and switching it on one tab switches the others at once); the circles' filter
+ * ([WhereCircles]) is remembered per tab ("ebooks", "zim", "audiobooks", "player"). Same as the web app.
  */
 @Stable
 class ShelfPrefs(
@@ -280,12 +279,9 @@ fun rememberDetails(): Map<String, PickedDetails> {
 @Composable
 fun Availability(
     where: Where,
-    size: Long,
     busy: String?,
     modifier: Modifier = Modifier,
-    whereText: String? = null,
 ) {
-    val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (icon, text, colors) =
         when {
@@ -293,7 +289,7 @@ fun Availability(
             where == Where.BOTH ->
                 Triple(
                     Icons.Outlined.CheckCircle,
-                    stringResource(R.string.shelf_downloaded),
+                    stringResource(R.string.where_both),
                     if (dark) {
                         Color(0xFF1F4A33) to Color(0xFFB9EFCF)
                     } else {
@@ -304,7 +300,7 @@ fun Availability(
             where == Where.DEVICE ->
                 Triple(
                     Icons.Outlined.CheckCircle,
-                    stringResource(R.string.shelf_only_here),
+                    stringResource(R.string.where_only_here),
                     if (dark) {
                         Color(0xFF4D3A12) to Color(0xFFF7DCA3)
                     } else {
@@ -315,13 +311,13 @@ fun Availability(
             where == Where.ELSEWHERE ->
                 Triple(
                     Icons.Outlined.Devices,
-                    stringResource(R.string.shelf_on_device, whereText ?: stringResource(R.string.shelf_another_device)),
+                    stringResource(R.string.where_others),
                     if (dark) Color(0xFF3A2F52) to Color(0xFFDDD0F5) else Color(0xFFECE6F6) to Color(0xFF4A3470),
                 )
             else ->
                 Triple(
                     Icons.Outlined.Cloud,
-                    stringResource(R.string.shelf_in_dropbox_size, Formatter.formatShortFileSize(context, size)),
+                    stringResource(R.string.where_only_dropbox),
                     if (dark) Color(0xFF1D3657) to Color(0xFFC4DBFB) else Color(0xFFDBE8FB) to Color(0xFF1C4A8A),
                 )
         }
@@ -334,7 +330,7 @@ fun Availability(
     }
 }
 
-/** Filter chips (All / On this phone / In Dropbox) and the Cards | List switch. */
+/** The circles that say where everything is ([WhereCircles], also the filter), Group by, and the Cards | List switch. */
 @Composable
 fun ShelfControls(
     prefs: ShelfPrefs,
@@ -343,11 +339,6 @@ fun ShelfControls(
     /** The Cards | List switch; Books has it in its ⋮ menu instead */
     showLayout: Boolean = true,
 ) {
-    val all = items.size
-    val cloud = items.count { it.where == Where.CLOUD }
-    val device = items.count { it.where == Where.BOTH || it.where == Where.DEVICE }
-    // In Dropbox with nothing there shows All, as the shelf does
-    val current = if (prefs.show == Show.CLOUD && cloud == 0) Show.ALL else prefs.show
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (showLayout) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -367,104 +358,52 @@ fun ShelfControls(
                 )
             }
         }
-        // Always shown, on every tab, so the four tabs look the same
-        run {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GroupByChip(prefs)
-                FilterChip(selected = current == Show.ALL, onClick = { prefs.updateShow(Show.ALL) }, label = { Text(stringResource(R.string.shelf_all, all)) })
-                FilterChip(
-                    selected = current == Show.DEVICE,
-                    onClick = { prefs.updateShow(Show.DEVICE) },
-                    label = { Text(stringResource(R.string.shelf_on_phone_count, device)) },
-                    leadingIcon = { Icon(Icons.Outlined.CheckCircle, null, Modifier.size(18.dp)) },
-                )
-                FilterChip(
-                    selected = current == Show.CLOUD,
-                    onClick = { prefs.updateShow(Show.CLOUD) },
-                    label = { Text(stringResource(R.string.shelf_in_dropbox_count, cloud)) },
-                    leadingIcon = { Icon(Icons.Outlined.Cloud, null, Modifier.size(18.dp)) },
-                )
-            }
-        }
+        // Always shown, on every tab, so the tabs look the same
+        WhereCircles(items, prefs)
+        GroupByChip(prefs)
     }
 }
 
-/** The "On this phone" and "In Dropbox" sections, as cards or rows, inside a LazyVerticalGrid using [ShelfPrefs.columns]. */
+/** [items] in groups, filtered by the circles, as cards or rows, inside a LazyVerticalGrid using [ShelfPrefs.columns]. */
 fun LazyGridScope.shelf(
     items: List<ShelfItem>,
     prefs: ShelfPrefs,
-    emptyDevice: String,
-    /** What is in Dropbox plays from there right away (audiobooks), so it isn't dimmed */
-    streams: Boolean = false,
     /** Edit details and Find genres online; no "Edit details" in menus when left out */
     details: ShelfDetailsState? = null,
 ) {
+    // A filter chosen before (say Only in Dropbox, then its last book was deleted) must not hide everything
+    val show = prefs.show.active(items.map { it.where })
+    val shown = items.filter { it.where in show.parts }
     val by = prefs.groupBy.takeIf { it != GroupBy.STATUS && it != GroupBy.FOLDER }
     if (by != null) {
-        groupedShelf(items, prefs, emptyDevice, streams, by, details)
+        groupedShelf(shown, prefs, by, details)
         return
     }
     if (prefs.groupBy != GroupBy.FOLDER && items.any { it.status != null }) {
-        statusShelf(items, prefs, emptyDevice, streams, details)
+        statusShelf(shown, prefs, details)
         return
     }
-    val onPhone = items.filter { it.where == Where.BOTH || it.where == Where.DEVICE }
-    val cloud = items.filter { it.where == Where.CLOUD }
-    val away = items.filter { it.where == Where.ELSEWHERE }
-    // The chips are hidden while nothing is only in Dropbox: a filter chosen before (say In Dropbox,
-    // then its last book was deleted) must not keep hiding everything with no chip to undo it
-    val show = if (cloud.isEmpty()) Show.ALL else prefs.show
-    if (show != Show.CLOUD && onPhone.isNotEmpty()) {
-        if (cloud.isNotEmpty()) {
-            item(key = "head:phone", span = {
-                GridItemSpan(maxLineSpan)
-            }) { SectionHead(Icons.Outlined.CheckCircle, R.string.shelf_on_phone, if (streams) R.string.shelf_on_phone_hint_play else R.string.shelf_on_phone_hint) }
-        }
-        items(onPhone, key = { it.key }) { ShelfEntry(it, prefs.cards, streams, details) }
-    }
-    if (show == Show.DEVICE && onPhone.isEmpty()) {
-        item(key = "empty:phone", span = { GridItemSpan(maxLineSpan) }) {
-            Text(emptyDevice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-        }
-    }
-    if (show != Show.DEVICE && cloud.isNotEmpty()) {
-        item(
-            key = "head:cloud",
-            span = { GridItemSpan(maxLineSpan) },
-        ) { SectionHead(Icons.Outlined.Cloud, R.string.in_dropbox, if (streams) R.string.shelf_streams_hint else R.string.shelf_in_dropbox_hint) }
-        items(cloud, key = { it.key }) { ShelfEntry(it, prefs.cards, streams, details) }
-    }
-    if (show == Show.ALL && away.isNotEmpty()) {
-        item(key = "head:away", span = { GridItemSpan(maxLineSpan) }) { SectionHead(Icons.Outlined.Devices, R.string.shelf_other_devices, R.string.shelf_other_devices_hint) }
-        items(away, key = { it.key }) { ShelfEntry(it, prefs.cards, streams, details) }
+    val sections =
+        listOf(
+            Triple(shown.filter { it.where == Where.BOTH || it.where == Where.DEVICE }, Icons.Outlined.CheckCircle, R.string.where_on_device to R.string.shelf_on_phone_hint_play),
+            Triple(shown.filter { it.where == Where.CLOUD }, Icons.Outlined.Cloud, R.string.where_only_dropbox to R.string.shelf_streams_hint),
+            Triple(shown.filter { it.where == Where.ELSEWHERE }, Icons.Outlined.Devices, R.string.where_only_others to R.string.shelf_other_devices_hint),
+        ).filter { it.first.isNotEmpty() }
+    sections.forEach { (list, icon, text) ->
+        if (sections.size > 1) item(key = "head:${text.first}", span = { GridItemSpan(maxLineSpan) }) { SectionHead(icon, text.first, text.second) }
+        items(list, key = { it.key }) { ShelfEntry(it, prefs.cards, details) }
     }
 }
 
 /**
  * The shelf grouped like the Voice app: Current, Not started yet, Completed (closed until tapped).
- * Where a book is (phone or Dropbox) is the chips' filter and each cover's badge.
+ * Where a book is (phone or Dropbox) is the circles' filter and each cover's badge.
  */
 private fun LazyGridScope.statusShelf(
-    items: List<ShelfItem>,
+    shown: List<ShelfItem>,
     prefs: ShelfPrefs,
-    emptyDevice: String,
-    streams: Boolean,
     details: ShelfDetailsState?,
 ) {
-    val anyCloud = items.any { it.where == Where.CLOUD }
-    val show = if (!anyCloud) Show.ALL else prefs.show
-    val shown =
-        when (show) {
-            Show.ALL -> items
-            Show.DEVICE -> items.filter { it.where == Where.BOTH || it.where == Where.DEVICE }
-            Show.CLOUD -> items.filter { it.where == Where.CLOUD }
-        }
-    if (shown.isEmpty() && show == Show.DEVICE) {
-        item(key = "empty:phone", span = { GridItemSpan(maxLineSpan) }) {
-            Text(emptyDevice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-        }
-        return
-    }
     BookStatus.entries.forEach { status ->
         val group = shown.filter { (it.status ?: BookStatus.NEW) == status }.sortedByDescending { it.sortAt }
         if (group.isEmpty()) return@forEach
@@ -472,7 +411,7 @@ private fun LazyGridScope.statusShelf(
         item(key = "head:${status.code}", span = { GridItemSpan(maxLineSpan) }) {
             StatusHead(status, group.size, collapsible = status == BookStatus.DONE, open = open) { prefs.updateDoneOpen(!prefs.doneOpen) }
         }
-        if (open) items(group, key = { it.key }) { ShelfEntry(it, prefs.cards, streams, details) }
+        if (open) items(group, key = { it.key }) { ShelfEntry(it, prefs.cards, details) }
     }
 }
 
@@ -548,31 +487,15 @@ fun groupItems(
 
 /** The shelf grouped some other way than by status: genre, author, series, Recently added… */
 private fun LazyGridScope.groupedShelf(
-    items: List<ShelfItem>,
+    shown: List<ShelfItem>,
     prefs: ShelfPrefs,
-    emptyDevice: String,
-    streams: Boolean,
     by: GroupBy,
     details: ShelfDetailsState?,
 ) {
-    val anyCloud = items.any { it.where == Where.CLOUD }
-    val show = if (!anyCloud) Show.ALL else prefs.show
-    val shown =
-        when (show) {
-            Show.ALL -> items
-            Show.DEVICE -> items.filter { it.where == Where.BOTH || it.where == Where.DEVICE }
-            Show.CLOUD -> items.filter { it.where == Where.CLOUD }
-        }
-    if (shown.isEmpty() && show == Show.DEVICE) {
-        item(key = "empty:phone", span = { GridItemSpan(maxLineSpan) }) {
-            Text(emptyDevice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-        }
-        return
-    }
     groupItems(shown, by, tab = prefs.tab).forEach { g ->
         item(key = "head:${by.code}:${g.label}", span = { GridItemSpan(maxLineSpan) }) {
             GroupHead(g.label, g.items.size) {
-                if (g.missing && by == GroupBy.GENRE && details != null && prefs.tab != "zim") {
+                if (g.missing && by == GroupBy.GENRE && details != null && prefs.tab != "zim" && prefs.tab != "allbooks") {
                     val finding = details.finding
                     OutlinedButton(onClick = { details.findGenres(g.items) }, enabled = finding == null) {
                         Icon(Icons.Outlined.Search, null, Modifier.size(18.dp))
@@ -582,7 +505,7 @@ private fun LazyGridScope.groupedShelf(
                 }
             }
         }
-        items(g.items, key = { it.key }) { ShelfEntry(it, prefs.cards, streams, details) }
+        items(g.items, key = { it.key }) { ShelfEntry(it, prefs.cards, details) }
     }
 }
 
@@ -761,7 +684,6 @@ private fun SectionHead(
 private fun ShelfEntry(
     item: ShelfItem,
     cards: Boolean,
-    streams: Boolean,
     details: ShelfDetailsState? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -816,13 +738,13 @@ private fun ShelfEntry(
         }
     }
     val progress = item.progress?.takeIf { it > 0f && it < 0.999f }
-    val dim = if ((item.where == Where.CLOUD && !streams) || item.where == Where.ELSEWHERE) Modifier.alpha(0.72f) else Modifier
+    val dim = if ((item.where == Where.CLOUD && !item.streams) || item.where == Where.ELSEWHERE) Modifier.alpha(0.72f) else Modifier
     if (cards) {
         Column(Modifier.clickable(onClick = item.onOpen)) {
             Box {
                 Cover(item, small = false, modifier = dim)
                 Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
-                    Availability(item.where, item.size, item.busy, whereText = item.whereText)
+                    Availability(item.where, item.busy)
                     if (progress != null) {
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), gapSize = 0.dp, drawStopIndicator = {})
@@ -845,7 +767,7 @@ private fun ShelfEntry(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item.subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Availability(item.where, item.size, item.busy, whereText = item.whereText)
+                        Availability(item.where, item.busy)
                         item.detail?.let {
                             Spacer(Modifier.width(8.dp))
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
