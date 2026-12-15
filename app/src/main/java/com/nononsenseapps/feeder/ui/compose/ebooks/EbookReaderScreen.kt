@@ -16,7 +16,6 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,19 +34,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,11 +52,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -81,7 +72,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -115,9 +105,11 @@ import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPlace
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
 import com.nononsenseapps.feeder.ui.compose.highlights.PagePointer
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
+import com.nononsenseapps.feeder.ui.compose.highlights.besideBox
 import com.nononsenseapps.feeder.ui.compose.history.HistoryGraphCard
 import com.nononsenseapps.feeder.ui.compose.history.historyItems
 import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
@@ -139,6 +131,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -199,6 +192,8 @@ private data class TocEntry(
 private data class Selection(
     val cfi: String,
     val text: String,
+    /** Where it is on the page, for the toolbar beside it */
+    val place: HighlightPlace?,
 )
 
 /** Read aloud for a book uses an id no article has: below zero, from the book id. */
@@ -257,7 +252,10 @@ fun EbookReaderScreen(
     var sketchingNew by remember { mutableStateOf<Selection?>(null) }
     // Where the mouse last was on the page, and where the highlight toolbar is open (right-click)
     val pointer = remember { PagePointer() }
-    var popupAt by remember { mutableStateOf<Offset?>(null) }
+    var popupAt by remember { mutableStateOf<HighlightPlace?>(null) }
+
+    // A note is being written for the selected text: the page can't change it any more
+    var writingNote by remember { mutableStateOf(false) }
     var sketchingId by remember { mutableStateOf<String?>(null) }
     // The reading text size on this device, as CSS px for the book's pages (sp after the system font size)
     val readerSp = rememberReaderTextSp()
@@ -428,22 +426,26 @@ fun EbookReaderScreen(
                         if (r.cfi.isNotBlank()) positions.save(bookId, r.cfi, r.fraction.toDouble(), r.page, r.pages)
                     }
 
+                private fun placeOf(o: JsonObject) = besideBox((o["box"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.floatOrNull }, density.density)
+
                 private fun selectionOf(json: String): Selection? {
                     val o = runCatching { prefsJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
                     return o?.let {
                         val cfi = it["cfi"]?.jsonPrimitive?.contentOrNull
                         val text = it["text"]?.jsonPrimitive?.contentOrNull
-                        if (cfi.isNullOrBlank() || text.isNullOrBlank()) null else Selection(cfi, text)
+                        if (cfi.isNullOrBlank() || text.isNullOrBlank()) null else Selection(cfi, text, placeOf(it))
                     }
                 }
 
                 @JavascriptInterface
                 fun onSelection(json: String) =
                     main.post {
-                        // The toolbar at the pointer keeps the text it was opened for
-                        if (popupAt != null) return@post
+                        // The toolbar at the pointer, or with a note, keeps the text it was opened for
+                        if (popupAt is HighlightPlace.Pointer || writingNote) return@post
                         // Selected with a mouse: nothing opens until the right-click
                         selection = selectionOf(json)?.takeUnless { pointer.isMouse }
+                        // Scrolled out of view: the toolbar waits until the text is back
+                        popupAt = selection?.place
                         if (selection != null) editing = null
                     }
 
@@ -456,7 +458,7 @@ fun EbookReaderScreen(
                     if (selected == null) return@post onHighlightTapped(highlight)
                     selection = selected
                     editing = null
-                    popupAt = pointer.at
+                    popupAt = HighlightPlace.Pointer(pointer.at)
                 }
 
                 @JavascriptInterface
@@ -467,7 +469,7 @@ fun EbookReaderScreen(
                     selection = null
                     if (h.sketch.isNullOrBlank()) {
                         editing = h
-                        popupAt = pointer.at.takeIf { pointer.isMouse }
+                        popupAt = HighlightPlace.Pointer(pointer.at)
                     } else {
                         sketchingId = h.id
                     }
@@ -624,7 +626,7 @@ fun EbookReaderScreen(
     val playerVisible = remember { MutableTransitionState(false) }
     playerVisible.targetState = reading
 
-    // For the bar at the bottom (touch) and the toolbar at the pointer (mouse)
+    // For the toolbar beside the selected text or at the pointer
     val highlightActions =
         HighlightActions(
             onSave = save@{ color, note ->
@@ -673,6 +675,7 @@ fun EbookReaderScreen(
             },
             onClose = {
                 popupAt = null
+                writingNote = false
                 if (selection != null) js("feeder.clearSelection()")
                 selection = null
                 editing = null
@@ -724,36 +727,21 @@ fun EbookReaderScreen(
         },
         bottomBar = {
             Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                when {
-                    popupAt == null && (selection != null || editing != null) ->
-                        HighlightBar(
-                            text = selection?.text ?: editing!!.text,
-                            existing = editing,
-                            onSave = highlightActions.onSave,
-                            onCopy = highlightActions.onCopy,
-                            onShare = highlightActions.onShare,
-                            onDelete = highlightActions.onDelete,
-                            onClose = highlightActions.onClose,
-                            onSketch = highlightActions.onSketch,
-                        )
-
-                    else ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Slider(
-                                value = sliding ?: loc.fraction,
-                                onValueChange = { sliding = it },
-                                onValueChangeFinished = {
-                                    sliding?.let { js("feeder.goToFraction($it)") }
-                                    sliding = null
-                                },
-                                enabled = opened,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            // "45 / 312 · 14%" (pages hidden while dragging, where only the % is known)
-                            val pct = "${((sliding ?: loc.fraction) * 100).toInt()}%"
-                            Text(if (sliding == null && loc.pages > 0) "${loc.page} / ${loc.pages} · $pct" else pct, style = MaterialTheme.typography.bodySmall)
-                        }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Slider(
+                        value = sliding ?: loc.fraction,
+                        onValueChange = { sliding = it },
+                        onValueChangeFinished = {
+                            sliding?.let { js("feeder.goToFraction($it)") }
+                            sliding = null
+                        },
+                        enabled = opened,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    // "45 / 312 · 14%" (pages hidden while dragging, where only the % is known)
+                    val pct = "${((sliding ?: loc.fraction) * 100).toInt()}%"
+                    Text(if (sliding == null && loc.pages > 0) "${loc.page} / ${loc.pages} · $pct" else pct, style = MaterialTheme.typography.bodySmall)
                 }
                 HideableCompactTTSPlayer(
                     visibleState = playerVisible,
@@ -790,7 +778,7 @@ fun EbookReaderScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            popupAt?.let { at -> if (selection != null || editing != null) HighlightPopup(at, editing, highlightActions) }
+            popupAt?.let { place -> if (selection != null || editing != null) HighlightPopup(place, editing, highlightActions, onNote = { writingNote = true }) }
             val f = file
             if (f != null && error == null) {
                 AndroidView(
@@ -1060,67 +1048,6 @@ fun EbookReaderScreen(
 @Composable
 private fun SheetTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-}
-
-@Composable
-internal fun HighlightBar(
-    text: String,
-    existing: Highlight?,
-    onSave: (HighlightColor, String) -> Unit,
-    onCopy: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit,
-    onClose: () -> Unit,
-    /** Draw a margin sketch for the selected text instead (new selections only). */
-    onSketch: (() -> Unit)? = null,
-) {
-    var color by remember(existing?.id, text) { mutableStateOf(existing?.highlightColor ?: HighlightColor.YELLOW) }
-    var note by remember(existing?.id, text) { mutableStateOf(existing?.note ?: "") }
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HighlightColor.entries.forEach { c ->
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .background(Color(c.swatch), CircleShape)
-                            .border(if (c == color) 3.dp else 1.dp, if (c == color) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable {
-                                color = c
-                                if (existing != null) onSave(c, note)
-                            },
-                    )
-                }
-                Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
-            }
-            OutlinedTextField(value = note, onValueChange = { note = it }, placeholder = { Text(stringResource(R.string.ebook_note_hint)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (existing == null) {
-                    androidx.compose.material3.Button(onClick = { onSave(color, note) }) {
-                        Icon(Icons.Outlined.Highlight, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.ebook_highlight))
-                    }
-                    if (onSketch != null) {
-                        OutlinedButton(onClick = onSketch) {
-                            Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.sketch_action))
-                        }
-                    }
-                } else if (note.trim() != existing.note) {
-                    androidx.compose.material3.Button(onClick = { onSave(color, note) }) { Text(stringResource(R.string.ebook_save_note)) }
-                }
-                OutlinedButton(onClick = onCopy) { Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.ebook_copy), modifier = Modifier.size(18.dp)) }
-                OutlinedButton(onClick = onShare) { Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.ebook_share), modifier = Modifier.size(18.dp)) }
-                if (existing != null) {
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.ebook_delete)) }
-                }
-            }
-        }
-    }
 }
 
 @Composable

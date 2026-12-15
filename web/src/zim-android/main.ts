@@ -9,6 +9,7 @@
 import { indexText, rangeFor, type TextIndex } from '../ebook-android/textindex'
 import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
 import { withInkSketches } from '../lib/sketch'
+import { selectionBox } from '../lib/selectionBox'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
 
 interface Bridge {
@@ -38,16 +39,26 @@ if (!w.feederZim && document.body) {
 
   let selTimer = 0
   let lastSent = ''
-  document.addEventListener('selectionchange', () => {
+  /** The selected text, and where it is on screen for the toolbar beside it. */
+  const selectionJson = () => {
+    const a = selectionAnchor(document)
+    return a ? JSON.stringify({ ...a, box: selectionBox(document.getSelection()!.getRangeAt(0)) }) : 'null'
+  }
+  const sendSelection = (delay: number) => {
     window.clearTimeout(selTimer)
     selTimer = window.setTimeout(() => {
-      const a = selectionAnchor(document)
-      const json = a ? JSON.stringify(a) : 'null'
+      const json = selectionJson()
       if (json === lastSent) return
       lastSent = json
       bridge.onSelection(json)
-    }, 350)
-  })
+    }, delay)
+  }
+  document.addEventListener('selectionchange', () => sendSelection(350))
+  // The toolbar follows the selected text when the page moves or is zoomed
+  const moved = () => document.getSelection()?.isCollapsed === false && sendSelection(150)
+  document.addEventListener('scroll', moved, { capture: true, passive: true })
+  window.visualViewport?.addEventListener('scroll', moved)
+  window.visualViewport?.addEventListener('resize', moved)
   document.addEventListener(
     'click',
     (e) => {

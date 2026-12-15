@@ -77,7 +77,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -110,12 +109,13 @@ import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
-import com.nononsenseapps.feeder.ui.compose.ebooks.HighlightBar
 import com.nononsenseapps.feeder.ui.compose.ebooks.ttsIdOf
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPlace
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
 import com.nononsenseapps.feeder.ui.compose.highlights.PagePointer
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchEditorDialog
+import com.nononsenseapps.feeder.ui.compose.highlights.besideBox
 import com.nononsenseapps.feeder.ui.compose.history.HistorySheet
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
@@ -133,6 +133,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.kodein.di.compose.LocalDI
@@ -144,6 +145,8 @@ private data class ZimSelection(
     val text: String,
     val start: Int,
     val prefix: String,
+    /** Where it is on the page, for the toolbar beside it */
+    val place: HighlightPlace?,
 )
 
 private val bridgeJson = Json { ignoreUnknownKeys = true }
@@ -206,7 +209,11 @@ fun ZimReaderScreen(
     var sketchingNew by remember { mutableStateOf<ZimSelection?>(null) }
     // Where the mouse last was on the page, and where the highlight toolbar is open (right-click)
     val pointer = remember { PagePointer() }
-    var popupAt by remember { mutableStateOf<Offset?>(null) }
+    var popupAt by remember { mutableStateOf<HighlightPlace?>(null) }
+
+    // A note is being written for the selected text: the page can't change it any more
+    var writingNote by remember { mutableStateOf(false) }
+    val density by rememberUpdatedState(LocalDensity.current.density)
     var sketchingId by remember { mutableStateOf<String?>(null) }
     var highlightsSheet by remember { mutableStateOf(false) }
     var historySheet by remember { mutableStateOf(false) }
@@ -284,6 +291,8 @@ fun ZimReaderScreen(
         remember(bookId) {
             val main = Handler(Looper.getMainLooper())
             object {
+                private fun placeOf(o: JsonObject) = besideBox((o["box"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.floatOrNull }, density)
+
                 private fun selectionOf(json: String): ZimSelection? {
                     val o = runCatching { bridgeJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
                     return o?.let {
@@ -291,7 +300,7 @@ fun ZimReaderScreen(
                         if (text.isNullOrBlank()) {
                             null
                         } else {
-                            ZimSelection(text, it["start"]?.jsonPrimitive?.intOrNull ?: 0, it["prefix"]?.jsonPrimitive?.contentOrNull ?: "")
+                            ZimSelection(text, it["start"]?.jsonPrimitive?.intOrNull ?: 0, it["prefix"]?.jsonPrimitive?.contentOrNull ?: "", placeOf(it))
                         }
                     }
                 }
@@ -299,10 +308,12 @@ fun ZimReaderScreen(
                 @JavascriptInterface
                 fun onSelection(json: String) =
                     main.post {
-                        // The toolbar at the pointer keeps the text it was opened for
-                        if (popupAt != null) return@post
+                        // The toolbar at the pointer, or with a note, keeps the text it was opened for
+                        if (popupAt is HighlightPlace.Pointer || writingNote) return@post
                         // Selected with a mouse: nothing opens until the right-click
                         selection = selectionOf(json)?.takeUnless { pointer.isMouse }
+                        // Scrolled out of view: the toolbar waits until the text is back
+                        popupAt = selection?.place
                         if (selection != null) editing = null
                     }
 
@@ -315,7 +326,7 @@ fun ZimReaderScreen(
                     if (selected == null) return@post onHighlightTapped(highlight)
                     selection = selected
                     editing = null
-                    popupAt = pointer.at
+                    popupAt = HighlightPlace.Pointer(pointer.at)
                 }
 
                 @JavascriptInterface
@@ -326,7 +337,7 @@ fun ZimReaderScreen(
                     selection = null
                     if (h.sketch.isNullOrBlank()) {
                         editing = h
-                        popupAt = pointer.at.takeIf { pointer.isMouse }
+                        popupAt = HighlightPlace.Pointer(pointer.at)
                     } else {
                         sketchingId = h.id
                     }
@@ -436,6 +447,8 @@ fun ZimReaderScreen(
                 if (selection != null) js("window.feederZim&&feederZim.clearSelection()")
                 selection = null
                 editing = null
+                popupAt = null
+                writingNote = false
             }
             searching -> searching = false
             webView?.canGoBack() == true -> webView?.goBack()
@@ -443,7 +456,7 @@ fun ZimReaderScreen(
         }
     }
 
-    // For the bar at the bottom (touch) and the toolbar at the pointer (mouse)
+    // For the toolbar beside the selected text or at the pointer
     val highlightActions =
         HighlightActions(
             onSave = save@{ color, note ->
@@ -493,6 +506,7 @@ fun ZimReaderScreen(
             },
             onClose = {
                 popupAt = null
+                writingNote = false
                 if (selection != null) js("window.feederZim&&feederZim.clearSelection()")
                 selection = null
                 editing = null
@@ -594,18 +608,6 @@ fun ZimReaderScreen(
         },
         bottomBar = {
             Column {
-                if (popupAt == null && (selection != null || editing != null)) {
-                    HighlightBar(
-                        text = selection?.text ?: editing!!.text,
-                        existing = editing,
-                        onSave = highlightActions.onSave,
-                        onCopy = highlightActions.onCopy,
-                        onShare = highlightActions.onShare,
-                        onDelete = highlightActions.onDelete,
-                        onClose = highlightActions.onClose,
-                        onSketch = highlightActions.onSketch,
-                    )
-                }
                 HideableCompactTTSPlayer(
                     visibleState = playerVisible,
                     currentlyPlaying = ttsState == PlaybackStatus.PLAYING,
@@ -627,7 +629,7 @@ fun ZimReaderScreen(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            popupAt?.let { at -> if (selection != null || editing != null) HighlightPopup(at, editing, highlightActions) }
+            popupAt?.let { place -> if (selection != null || editing != null) HighlightPopup(place, editing, highlightActions, onNote = { writingNote = true }) }
             val start = mainPath
             when {
                 error != null -> Text(error!!, modifier = Modifier.padding(24.dp))
@@ -688,6 +690,8 @@ fun ZimReaderScreen(
                                             loading = true
                                             selection = null
                                             editing = null
+                                            popupAt = null
+                                            writingNote = false
                                             // A new page: stop reading the old one
                                             if (ttsStateHolder.progress.value.articleId == currentTtsId && ttsStateHolder.ttsState.value != PlaybackStatus.STOPPED) ttsStateHolder.stop()
                                         }

@@ -11,6 +11,7 @@
  */
 // PDF.js finds its worker, fonts and character maps next to this page (assets/ebook/pdfjs)
 ;(globalThis as { FEEDER_PDFJS_BASE?: string }).FEEDER_PDFJS_BASE = './pdfjs/'
+import { selectionBox } from '../lib/selectionBox'
 import '../vendor/foliate-js/view.js'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
@@ -180,12 +181,17 @@ function listen(v: FoliateView) {
     placeBookSketches(v, doc, index, sketches)
     if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
     let selTimer = 0
-    doc.addEventListener('selectionchange', () => {
+    const sendSelection = (delay: number) => {
       window.clearTimeout(selTimer)
-      selTimer = window.setTimeout(() => {
-        bridge.onSelection(selectionJson(v, doc, index))
-      }, 350)
-    })
+      selTimer = window.setTimeout(() => bridge.onSelection(selectionJson(v, doc, index)), delay)
+    }
+    doc.addEventListener('selectionchange', () => sendSelection(350))
+    // The toolbar follows the selected text when the page moves
+    const moved = () => {
+      if (!doc.defaultView) v.renderer?.removeEventListener('scroll', moved)
+      else if (doc.getSelection()?.isCollapsed === false) sendSelection(150)
+    }
+    v.renderer?.addEventListener('scroll', moved)
     // Right-click with a mouse: the app opens the highlight toolbar at the pointer. A long press
     // also fires contextmenu; that keeps the system's own selection handling.
     let mouse = false
@@ -229,7 +235,7 @@ function selectionJson(v: FoliateView, doc: Document, index: number): string {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return 'null'
   const range = sel.getRangeAt(0)
   const text = range.toString().trim()
-  return text ? JSON.stringify({ cfi: v.getCFI(index, range), text }) : 'null'
+  return text ? JSON.stringify({ cfi: v.getCFI(index, range), text, box: selectionBox(range) }) : 'null'
 }
 
 /** The CFI of the saved highlight or margin sketch under the pointer, or ''. */

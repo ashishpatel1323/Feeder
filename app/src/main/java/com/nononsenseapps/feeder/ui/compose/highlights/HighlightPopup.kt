@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -131,27 +133,86 @@ internal fun popupPosition(
 }
 
 /**
- * The highlight toolbar at the mouse pointer (right-click on selected text or a saved highlight):
- * a color highlights at once, then note, sketch, copy and share as icons. Place it in the same box
- * as the page; [at] is the pointer in that box.
+ * Top left of a popup for text selected by touch: centered under [selection] and its handles, or
+ * over it and the system's Copy bar where there is no room below. Always fully inside the window
+ * (above the keyboard).
+ */
+internal fun besideSelection(
+    selection: IntRect,
+    popup: IntSize,
+    window: IntSize,
+    below: Int,
+    above: Int,
+    margin: Int = 0,
+    keyboard: Int = 0,
+): IntOffset {
+    val bottom = window.height - keyboard
+    val under = selection.bottom + below
+    val y = if (under + popup.height <= bottom) under else selection.top - above - popup.height
+    return IntOffset(
+        (selection.center.x - popup.width / 2).coerceAtMost(window.width - popup.width - margin).coerceAtLeast(minOf(margin, maxOf(0, window.width - popup.width))),
+        // No room on either side (a long selection): at the bottom, over the text
+        if (y >= 0) y.coerceAtMost(maxOf(0, bottom - popup.height)) else maxOf(0, bottom - popup.height),
+    )
+}
+
+/** Where the highlight toolbar opens, in the box around the page. */
+sealed interface HighlightPlace {
+    /** Right-clicked or tapped here. */
+    data class Pointer(
+        val at: Offset,
+    ) : HighlightPlace
+
+    /** Beside text selected by touch; the selection can still be changed with its handles. */
+    data class Beside(
+        val selection: Rect,
+    ) : HighlightPlace
+}
+
+/** The `box` the reader page sends with a selection (CSS pixels, see selectionBox.ts) as a place. */
+fun besideBox(
+    box: List<Float>?,
+    density: Float,
+): HighlightPlace.Beside? =
+    box?.takeIf { it.size == 4 }?.let { (left, top, right, bottom) ->
+        HighlightPlace.Beside(Rect(left * density, top * density, right * density, bottom * density))
+    }
+
+/** Under the selection handles, and over the system's Copy bar. */
+private val BelowHandles = 32.dp
+private val AboveCopyBar = 72.dp
+
+/**
+ * The highlight toolbar, for selected text or a saved highlight: a color highlights at once, then
+ * note, sketch, copy and share as icons. Place it in the same box as the page.
+ * [onNote] says the note is being written: the selected text must stay as it is from then on.
  */
 @Composable
 fun HighlightPopup(
-    at: Offset,
+    place: HighlightPlace,
     existing: Highlight?,
     actions: HighlightActions,
+    onNote: () -> Unit = {},
 ) {
     val gap = with(LocalDensity.current) { FeederTokens.Space.sm.roundToPx() }
+    val below = with(LocalDensity.current) { BelowHandles.roundToPx() }
+    val above = with(LocalDensity.current) { AboveCopyBar.roundToPx() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
     val position =
-        remember(at, gap, keyboard) {
+        remember(place, gap, keyboard) {
             object : PopupPositionProvider {
                 override fun calculatePosition(
                     anchorBounds: IntRect,
                     windowSize: IntSize,
                     layoutDirection: LayoutDirection,
                     popupContentSize: IntSize,
-                ) = popupPosition(IntOffset(anchorBounds.left + at.x.toInt(), anchorBounds.top + at.y.toInt()), popupContentSize, windowSize, gap, keyboard)
+                ) = when (place) {
+                    is HighlightPlace.Pointer ->
+                        popupPosition(IntOffset(anchorBounds.left + place.at.x.toInt(), anchorBounds.top + place.at.y.toInt()), popupContentSize, windowSize, gap, keyboard)
+
+                    is HighlightPlace.Beside ->
+                        besideSelection(place.selection.roundToIntRect().translate(anchorBounds.topLeft), popupContentSize, windowSize, below, above, gap, keyboard)
+                }
             }
         }
     var noteOpen by remember { mutableStateOf(!existing?.note.isNullOrBlank()) }
@@ -162,7 +223,14 @@ fun HighlightPopup(
         actions.onClose()
     }
 
-    Popup(popupPositionProvider = position, onDismissRequest = actions.onClose, properties = PopupProperties(focusable = true)) {
+    // Beside a touch selection the page keeps the focus and its touches, so the handles work; writing
+    // a note takes them
+    val modal = noteOpen || place is HighlightPlace.Pointer
+    Popup(
+        popupPositionProvider = position,
+        onDismissRequest = actions.onClose,
+        properties = PopupProperties(focusable = modal, dismissOnClickOutside = modal),
+    ) {
         Surface(
             shape = RoundedCornerShape(FeederTokens.Radius.xl),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -178,7 +246,10 @@ fun HighlightPopup(
                         Swatch(c, on = c == existing?.highlightColor) { act { actions.onSave(c, note) } }
                     }
                     VerticalDivider(Modifier.height(24.dp).padding(horizontal = FeederTokens.Space.xs))
-                    Action(Icons.AutoMirrored.Outlined.StickyNote2, R.string.ebook_note_hint) { noteOpen = !noteOpen }
+                    Action(Icons.AutoMirrored.Outlined.StickyNote2, R.string.ebook_note_hint) {
+                        if (!noteOpen) onNote()
+                        noteOpen = !noteOpen
+                    }
                     actions.onSketch?.let { Action(Icons.Outlined.Draw, R.string.sketch_action) { act(it) } }
                     Action(Icons.Outlined.ContentCopy, R.string.ebook_copy) { act(actions.onCopy) }
                     Action(Icons.Outlined.Share, R.string.ebook_share) { act(actions.onShare) }
