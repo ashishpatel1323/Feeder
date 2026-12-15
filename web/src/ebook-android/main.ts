@@ -11,6 +11,7 @@
  */
 // PDF.js finds its worker, fonts and character maps next to this page (assets/ebook/pdfjs)
 ;(globalThis as { FEEDER_PDFJS_BASE?: string }).FEEDER_PDFJS_BASE = './pdfjs/'
+import { selectionBox } from '../lib/selectionBox'
 import '../vendor/foliate-js/view.js'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
@@ -18,7 +19,7 @@ import { authorString, bookCss, injectCsp, langString, type ReaderPrefs } from '
 import { indexText, rangeFor, type TextIndex } from './textindex'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
 import { withInkSketches } from '../lib/sketch'
-import { atEnd, atStart, drawFixedHighlights, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 
 interface Bridge {
   onOpened(json: string): void
@@ -180,12 +181,17 @@ function listen(v: FoliateView) {
     placeBookSketches(v, doc, index, sketches)
     if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
     let selTimer = 0
-    doc.addEventListener('selectionchange', () => {
+    const sendSelection = (delay: number) => {
       window.clearTimeout(selTimer)
-      selTimer = window.setTimeout(() => {
-        bridge.onSelection(selectionJson(v, doc, index))
-      }, 350)
-    })
+      selTimer = window.setTimeout(() => bridge.onSelection(selectionJson(v, doc, index)), delay)
+    }
+    doc.addEventListener('selectionchange', () => sendSelection(350))
+    // The toolbar follows the selected text when the page moves
+    const moved = () => {
+      if (!doc.defaultView) v.renderer?.removeEventListener('scroll', moved)
+      else if (doc.getSelection()?.isCollapsed === false) sendSelection(150)
+    }
+    v.renderer?.addEventListener('scroll', moved)
     // Right-click with a mouse: the app opens the highlight toolbar at the pointer. A long press
     // also fires contextmenu; that keeps the system's own selection handling.
     let mouse = false
@@ -193,7 +199,7 @@ function listen(v: FoliateView) {
     doc.addEventListener('contextmenu', (c) => {
       if (!mouse) return
       const selected = selectionJson(v, doc, index)
-      const cfi = selected === 'null' ? highlightCfiAt(v, doc, index, c) : ''
+      const cfi = selected === 'null' ? markCfiAt(v, doc, index, c) : ''
       if (selected === 'null' && !cfi) return
       c.preventDefault()
       window.clearTimeout(selTimer)
@@ -229,26 +235,15 @@ function selectionJson(v: FoliateView, doc: Document, index: number): string {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return 'null'
   const range = sel.getRangeAt(0)
   const text = range.toString().trim()
-  return text ? JSON.stringify({ cfi: v.getCFI(index, range), text }) : 'null'
+  return text ? JSON.stringify({ cfi: v.getCFI(index, range), text, box: selectionBox(range) }) : 'null'
 }
 
 /** The CFI of the saved highlight or margin sketch under the pointer, or ''. */
-function highlightCfiAt(v: FoliateView, doc: Document, index: number, e: MouseEvent): string {
+function markCfiAt(v: FoliateView, doc: Document, index: number, e: MouseEvent): string {
   const strip = (e.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
   const sketch = strip?.dataset.sketch ? sketches.find((x) => x.id === strip.dataset.sketch) : undefined
   if (sketch) return sketch.cfi
-  for (const cfi of highlights.keys()) {
-    try {
-      const r = v.resolveNavigation(cfi)
-      if (r?.index !== index || !r.anchor) continue
-      const range = r.anchor(doc)
-      if (!range || !('startContainer' in range)) continue
-      for (const b of range.getClientRects()) if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return cfi
-    } catch {
-      // a highlight from another edition of the file
-    }
-  }
-  return ''
+  return highlightCfiAt(v, doc, index, e, highlights.keys())
 }
 
 /** Hands a picture to the app, which shows it full screen with pinch zoom. */
