@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 
 /**
@@ -327,7 +328,11 @@ private fun Tip(
                 colors.warn to colors.warnInk,
                 paper,
                 stringResource(if (uploads.size > 1) R.string.where_upload_all else R.string.where_upload),
-            ) { run(ShelfAction.Kind.UPLOAD, uploads) }
+            ) {
+                // Signed out, each upload only says how to sign in: once is enough
+                val signedIn = DropboxClient.get(context).link.value != null
+                run(ShelfAction.Kind.UPLOAD, if (signedIn) uploads else uploads.take(1))
+            }
         uploading > 0 ->
             TipRow(Icons.Outlined.CloudUpload, pluralStringResource(R.plurals.where_uploading, uploading, uploading), stringResource(R.string.where_uploading_hint), neutral, paper)
     }
