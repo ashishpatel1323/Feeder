@@ -16,7 +16,7 @@ import {
   savePosition,
 } from '../lib/ebooks/library'
 import { loadFoliate } from '../lib/ebooks/foliate'
-import { atEnd, atStart, drawFixedHighlights, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 import { bookCss, injectCsp, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/ebooks/reader'
 import { deleteHighlight, HIGHLIGHT_COLORS, quoteText, saveHighlight, updateHighlight } from '../lib/highlights'
 import { bookChip, trackOpen, type Where } from '../lib/history'
@@ -29,6 +29,7 @@ import { TextSizeControl } from './TextSize'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightBar } from './Highlights'
+import { newPress, watchRightClick } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { withInkSketches } from '../lib/sketch'
 import { HistoryList } from './History'
@@ -332,6 +333,9 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     })
   const [pending, setPending] = useState<Pending | null>(null)
   const [editing, setEditing] = useState<Highlight | null>(null)
+  /** Right-clicked with a mouse: the highlight options open here instead of at the bottom. */
+  const [popupAt, setPopupAt] = useState<{ x: number; y: number } | null>(null)
+  const press = useRef(newPress())
   /** A margin sketch being drawn: for a selection or an existing sketch. */
   const [sketching, setSketching] = useState<{ pending: Pending } | { id: string } | null>(null)
   /** Opens a tapped highlight: sketches in the sketch editor, the rest in the highlight bar. */
@@ -339,7 +343,10 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     if (h.sketch) {
       setEditing(null)
       setSketching({ id: h.id })
-    } else setEditing(h)
+    } else {
+      setPopupAt(press.current.mouse ? press.current.at : null)
+      setEditing(h)
+    }
   }
   const openHighlightRef = useRef(openHighlight)
   openHighlightRef.current = openHighlight
@@ -423,16 +430,31 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         markFixedPage(view, doc)
         drawFixedHighlights(view, doc, index, highlightsRef.current)
         placeBookSketches(view, doc, index, highlightsRef.current)
-        const checkSelection = () =>
-          window.setTimeout(() => {
-            const sel = doc.getSelection()
-            if (!sel || sel.isCollapsed || !sel.rangeCount) return
-            const range = sel.getRangeAt(0)
-            const text = range.toString().trim()
-            if (!text) return
-            setEditing(null)
-            setPending({ cfi: view.getCFI(index, range), text })
-          }, 10)
+        const takeSelection = (at: { x: number; y: number } | null) => {
+          const sel = doc.getSelection()
+          if (!sel || sel.isCollapsed || !sel.rangeCount) return false
+          const range = sel.getRangeAt(0)
+          const text = range.toString().trim()
+          if (!text) return false
+          setPopupAt(at)
+          setEditing(null)
+          setPending({ cfi: view.getCFI(index, range), text })
+          return true
+        }
+        // Selected with a mouse: the options open on a right-click
+        const checkSelection = () => window.setTimeout(() => !press.current.mouse && takeSelection(null), 10)
+        watchRightClick(doc, press.current, {
+          highlight: (c) => {
+            const strip = (c.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
+            const cfi = strip ? '' : highlightCfiAt(view, doc, index, c, highlightsRef.current.flatMap((x) => (x.cfi ? [x.cfi] : [])))
+            const h = highlightsRef.current.find((x) => (strip ? x.id === strip.dataset.sketch : !!cfi && x.cfi === cfi))
+            if (!h) return false
+            setPending(null)
+            openHighlightRef.current(h)
+            return true
+          },
+          selection: () => takeSelection(press.current.at),
+        })
         doc.addEventListener('pointerup', checkSelection)
         doc.addEventListener('keyup', (k) => k.shiftKey && checkSelection())
         doc.addEventListener('keydown', onKey)
@@ -760,6 +782,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         <HighlightBar
           text={pending?.text ?? editing!.text}
           existing={editing}
+          at={popupAt}
           onSave={async (color, note) => {
             if (editing) {
               await updateHighlight(editing.id, { color, note: note.trim() })

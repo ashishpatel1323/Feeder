@@ -44,6 +44,7 @@ import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type S
 import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightBar } from './Highlights'
+import { newPress, watchRightClick } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { HistoryList } from './History'
 import { Icon, IconButton } from './Icon'
@@ -677,6 +678,9 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   const [loads, setLoads] = useState(0)
   const [pending, setPending] = useState<{ start: number; text: string; prefix: string } | null>(null)
   const [editing, setEditing] = useState<Highlight | null>(null)
+  /** Right-clicked with a mouse: the highlight options open here instead of at the bottom. */
+  const [popupAt, setPopupAt] = useState<{ x: number; y: number } | null>(null)
+  const press = useRef(newPress())
   /** A margin sketch being drawn: for a selection (anchor) or an existing sketch. */
   const [sketching, setSketching] = useState<{ anchor: { text: string; start: number; prefix: string } } | { id: string } | null>(null)
   const [panel, setPanel] = useState<false | 'highlights' | 'history' | 'summary'>(false)
@@ -837,6 +841,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
           const h = hit ? highlightsRef.current.find((x) => x.id === hit) : null
           if (h) {
             setPending(null)
+            setPopupAt(press.current.mouse ? press.current.at : null)
             setEditing(h)
           }
           return
@@ -855,11 +860,34 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
       // Selecting text offers to highlight it
       const checkSelection = () =>
         window.setTimeout(() => {
+          // Selected with a mouse: the options open on a right-click
+          if (press.current.mouse) return
           const a = selectionAnchor(d)
           if (!a) return
+          setPopupAt(null)
           setEditing(null)
           setPending(a)
         }, 10)
+      watchRightClick(d, press.current, {
+        highlight: (e) => {
+          const hit = sketchAt(e.target) ?? highlightAt(d, e.clientX, e.clientY, painted.current)
+          const h = hit ? highlightsRef.current.find((x) => x.id === hit) : null
+          if (!h) return false
+          setPending(null)
+          setEditing(h.sketch ? null : h)
+          if (h.sketch) setSketching({ id: h.id })
+          else setPopupAt(press.current.at)
+          return true
+        },
+        selection: () => {
+          const a = selectionAnchor(d)
+          if (!a) return false
+          setEditing(null)
+          setPending(a)
+          setPopupAt(press.current.at)
+          return true
+        },
+      })
       d.addEventListener('pointerup', checkSelection)
       d.addEventListener('keyup', (k) => k.shiftKey && checkSelection())
       // Scrolling the page yourself stops read aloud from scrolling it
@@ -1060,6 +1088,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         <HighlightBar
           text={pending?.text ?? editing!.text}
           existing={editing}
+          at={popupAt}
           onSave={async (color, note) => {
             if (editing) {
               await updateHighlight(editing.id, { color, note: note.trim() })

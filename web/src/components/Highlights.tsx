@@ -1,22 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Highlight, HighlightColor } from '../lib/db'
 import { allQuotesText, HIGHLIGHT_COLORS, quoteText } from '../lib/highlights'
+import { HighlightPopup } from './HighlightPopup'
 import { Icon, IconButton } from './Icon'
 import { parseSketch, sketchSvg } from '../lib/sketch'
 
-/** Docked bar under the article: shown for a fresh selection or when an existing highlight is tapped. */
-export function HighlightBar(p: {
+export interface HighlightBarProps {
   /** The selected or highlighted text, for the preview line. */
   text: string
   existing: Highlight | null
-  onSave: (color: HighlightColor, note: string) => void
-  onShare: (color: HighlightColor, note: string) => void
-  onCopyText: (note: string) => void
-  onDelete: () => void
+  onSave: (color: HighlightColor, note: string) => void | Promise<void>
+  onShare: (color: HighlightColor, note: string) => void | Promise<void>
+  onCopyText: (note: string) => void | Promise<void>
+  onDelete: () => void | false | null | Promise<void>
   onClose: () => void
   /** Draw a margin sketch for the selected text instead (new selections only). */
   onSketch?: () => void
-}) {
+  /** Right-clicked here with a mouse: a small toolbar at the pointer instead of the docked bar. */
+  at?: { x: number; y: number } | null
+}
+
+/** Highlight options for a fresh selection or a saved highlight: docked under the page, or at the pointer. */
+export function HighlightBar(p: HighlightBarProps) {
+  return p.at ? <HighlightPopup key={`${p.at.x},${p.at.y},${p.existing?.id ?? ''}`} {...p} at={p.at} /> : <DockedBar {...p} />
+}
+
+function DockedBar(p: HighlightBarProps) {
   const [color, setColor] = useState<HighlightColor>(p.existing?.color ?? 'yellow')
   const [note, setNote] = useState(p.existing?.note ?? '')
   const existingId = p.existing?.id

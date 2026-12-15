@@ -8,6 +8,7 @@ import { confirmDeleteHighlight } from '../lib/confirmDelete'
 import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { copyText, HighlightBar, HighlightsRail } from './Highlights'
+import { newPress, watchRightClick } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { withInkSketches } from '../lib/sketch'
 import { combinedSubject, ShareDialog, type ShareSubject } from './ShareDialog'
@@ -141,6 +142,9 @@ export function Reader(p: Props) {
 
   // Highlights, in reading order
   const [bar, setBar] = useState<BarTarget | null>(null)
+  /** Right-clicked with a mouse: the highlight options open here instead of at the bottom. */
+  const [popupAt, setPopupAt] = useState<{ x: number; y: number } | null>(null)
+  const press = useRef(newPress())
   const [railOpen, setRailOpen] = useState(false)
   const [share, setShare] = useState<ShareSubject | null>(null)
   const [textSizeOpen, setTextSizeOpen] = useState(false)
@@ -155,24 +159,45 @@ export function Reader(p: Props) {
     if (pendingHighlightsSupported) CSS.highlights.delete('hl-pending')
   }
 
-  // A text selection in the article opens the highlight bar
+  // A text selection in the article opens the highlight bar; with a mouse, a right-click on it
+  // opens the options at the pointer
   useEffect(() => {
-    const onSel = () => {
+    const takeSelection = (at: { x: number; y: number } | null) => {
       const sel = window.getSelection()
       const body = bodyRef.current
-      if (!sel || sel.isCollapsed || !sel.rangeCount || !body) return
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !body) return false
       const range = sel.getRangeAt(0)
-      if (!body.contains(range.commonAncestorContainer)) return
+      if (!body.contains(range.commonAncestorContainer)) return false
       const anchor = anchorOf(body, range)
-      if (!anchor) return
+      if (!anchor) return false
       setPill(null)
       readAloud.showTapWord(null)
+      if (press.current.mouse && !at) return false
+      setPopupAt(at)
       setBar({ kind: 'new', anchor })
       // Keep the chosen text marked while typing a note, when the selection itself goes away
       if (pendingHighlightsSupported) CSS.highlights.set('hl-pending', new window.Highlight(range.cloneRange()))
+      return true
     }
+    const onSel = () => void takeSelection(null)
     document.addEventListener('selectionchange', onSel)
-    return () => document.removeEventListener('selectionchange', onSel)
+    const unwatch = watchRightClick(document, press.current, {
+      highlight: (e) => {
+        const mark = (e.target as Element | null)?.closest?.<HTMLElement>('mark.hl')
+        if (!mark?.dataset.hl || !bodyRef.current?.contains(mark)) return false
+        setPill(null)
+        readAloud.showTapWord(null)
+        clearPending()
+        setPopupAt(press.current.at)
+        setBar({ kind: 'edit', id: mark.dataset.hl })
+        return true
+      },
+      selection: () => takeSelection(press.current.at),
+    })
+    return () => {
+      document.removeEventListener('selectionchange', onSel)
+      unwatch()
+    }
   }, [])
 
   // New article: close the bar and the share screen
@@ -380,6 +405,7 @@ export function Reader(p: Props) {
       setPill(null)
       readAloud.showTapWord(null)
       clearPending()
+      setPopupAt(press.current.mouse ? press.current.at : null)
       setBar({ kind: 'edit', id: mark.dataset.hl })
       return
     }
@@ -727,7 +753,10 @@ export function Reader(p: Props) {
             onShare={(h) => setShare(subjectOf(h))}
             onEdit={(h) => {
               if (h.sketch) setSketching({ kind: 'edit', id: h.id })
-              else setBar({ kind: 'edit', id: h.id })
+              else {
+                setPopupAt(null)
+                setBar({ kind: 'edit', id: h.id })
+              }
               flash(h.id)
               if (window.matchMedia('(max-width: 1100px)').matches) setRailOpen(false)
             }}
@@ -742,6 +771,7 @@ export function Reader(p: Props) {
         <HighlightBar
           text={bar.kind === 'new' ? bar.anchor.text : editing!.text}
           existing={editing}
+          at={popupAt}
           onSave={saveFromBar}
           onShare={shareFromBar}
           onCopyText={copyFromBar}

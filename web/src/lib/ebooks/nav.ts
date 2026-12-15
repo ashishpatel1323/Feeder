@@ -89,6 +89,22 @@ export function drawFixedHighlights(v: FoliateView | null | undefined, doc: Docu
   }
 }
 
+/** The CFI (of the given ones) whose text is under the pointer in a chapter or PDF page, or ''. */
+export function highlightCfiAt(v: FoliateView, doc: Document, index: number, e: { clientX: number; clientY: number }, cfis: Iterable<string>): string {
+  for (const cfi of cfis) {
+    try {
+      const r = v.resolveNavigation(cfi)
+      if (r?.index !== index || !r.anchor) continue
+      const range = r.anchor(doc)
+      if (!range || !('startContainer' in range)) continue
+      for (const b of range.getClientRects()) if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return cfi
+    } catch {
+      // a highlight from another edition of the file
+    }
+  }
+  return ''
+}
+
 export function redrawFixedHighlights(v: FoliateView | null | undefined, highlights: { cfi?: string; color: string }[]) {
   if (!v || !isFixed(v)) return
   for (const { doc } of v.renderer.getContents()) if (doc) drawFixedHighlights(v, doc, undefined, highlights)

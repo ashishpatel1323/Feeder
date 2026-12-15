@@ -18,7 +18,7 @@ import { authorString, bookCss, injectCsp, langString, type ReaderPrefs } from '
 import { indexText, rangeFor, type TextIndex } from './textindex'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
 import { withInkSketches } from '../lib/sketch'
-import { atEnd, atStart, drawFixedHighlights, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 
 interface Bridge {
   onOpened(json: string): void
@@ -193,7 +193,7 @@ function listen(v: FoliateView) {
     doc.addEventListener('contextmenu', (c) => {
       if (!mouse) return
       const selected = selectionJson(v, doc, index)
-      const cfi = selected === 'null' ? highlightCfiAt(v, doc, index, c) : ''
+      const cfi = selected === 'null' ? markCfiAt(v, doc, index, c) : ''
       if (selected === 'null' && !cfi) return
       c.preventDefault()
       window.clearTimeout(selTimer)
@@ -233,22 +233,11 @@ function selectionJson(v: FoliateView, doc: Document, index: number): string {
 }
 
 /** The CFI of the saved highlight or margin sketch under the pointer, or ''. */
-function highlightCfiAt(v: FoliateView, doc: Document, index: number, e: MouseEvent): string {
+function markCfiAt(v: FoliateView, doc: Document, index: number, e: MouseEvent): string {
   const strip = (e.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
   const sketch = strip?.dataset.sketch ? sketches.find((x) => x.id === strip.dataset.sketch) : undefined
   if (sketch) return sketch.cfi
-  for (const cfi of highlights.keys()) {
-    try {
-      const r = v.resolveNavigation(cfi)
-      if (r?.index !== index || !r.anchor) continue
-      const range = r.anchor(doc)
-      if (!range || !('startContainer' in range)) continue
-      for (const b of range.getClientRects()) if (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom) return cfi
-    } catch {
-      // a highlight from another edition of the file
-    }
-  }
-  return ''
+  return highlightCfiAt(v, doc, index, e, highlights.keys())
 }
 
 /** Hands a picture to the app, which shows it full screen with pinch zoom. */
