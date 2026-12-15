@@ -105,6 +105,7 @@ fun ZimLibraryScreen(
     val message by library.messages.collectAsState()
     val remote by library.remote.collectAsState()
     val problem by library.dropboxProblem.collectAsState()
+    val listedAt by library.listedAt.collectAsState()
     val dropbox = remember { DropboxClient.get(context) }
     val link by dropbox.link.collectAsState()
     val di = LocalDI.current
@@ -280,6 +281,7 @@ fun ZimLibraryScreen(
             kind = ShelfStatusRules.ZIM,
             books = shelfBooks,
             complete = (remote != null && problem == null) || link == null,
+            listedAt = listedAt,
             signedIn = link != null,
             problem = problem,
             fallback = Icons.Outlined.Public,

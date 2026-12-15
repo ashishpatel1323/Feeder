@@ -143,7 +143,7 @@ export interface ElsewhereBook {
   title: string
   author: string
   size: number
-  /** Some device saw it in Dropbox */
+  /** Some device saw it in Dropbox, and this one hasn't read Dropbox since */
   inDropbox: boolean
   /** Names of the devices that have the file */
   holders: string[]
@@ -153,14 +153,16 @@ export interface ElsewhereBook {
 
 /**
  * Books of [kind] that other devices list and this one doesn't ([here] = ids this device lists).
- * Rows from devices not heard from in [STALE_AFTER] are left out.
+ * Rows from devices not heard from in [STALE_AFTER] are left out. [listedAt] = when this device last
+ * read Dropbox in full itself (null when it couldn't): what another device said about Dropbox before
+ * that no longer counts, as the file would be on this shelf if it were still there.
  */
-export function elsewhere(rows: CatalogRow[], kind: CatalogKind, here: ReadonlySet<string>, me = deviceId(), now = Date.now()): ElsewhereBook[] {
+export function elsewhere(rows: CatalogRow[], kind: CatalogKind, here: ReadonlySet<string>, me = deviceId(), now = Date.now(), listedAt: number | null = null): ElsewhereBook[] {
   const out = new Map<string, ElsewhereBook>()
   for (const r of rows) {
     if (r.kind !== kind || r.del || r.dv === me || here.has(r.id) || now - r.ts > STALE_AFTER) continue
     const b = out.get(r.id) ?? { kind, id: r.id, title: r.t, author: r.a ?? '', size: r.n, inDropbox: false, holders: [], ts: 0 }
-    if (r.d) b.inDropbox = true
+    if (r.d && (listedAt == null || r.ts > listedAt)) b.inDropbox = true
     if (r.l && !b.holders.includes(r.dn)) b.holders.push(r.dn)
     if (r.ts > b.ts) {
       b.ts = r.ts

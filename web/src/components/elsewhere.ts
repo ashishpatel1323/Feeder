@@ -17,6 +17,8 @@ export function useSharedShelf(
   books: CatalogBook[] | undefined,
   complete: boolean,
   opts: {
+    /** When this device last read Dropbox in full, or null: older word from other devices about Dropbox is ignored */
+    listedAt: number | null
     coverIcon: IconName
     coverFit?: CoverFit
     signedIn: boolean
@@ -35,7 +37,7 @@ export function useSharedShelf(
   const rows = useLiveQuery(() => db.catalog.where('kind').equals(kind).toArray(), [kind]) ?? []
   if (!books) return []
   const here = new Set(books.map((b) => b.id))
-  return elsewhere(rows, kind, here).map((b): ShelfItem => {
+  return elsewhere(rows, kind, here, undefined, undefined, opts.signedIn ? opts.listedAt : null).map((b): ShelfItem => {
     const who = holdersText(b.holders)
     const open = () => {
       if (!b.inDropbox) opts.toast(`${b.title} is only on ${who}. There, pick Upload to Dropbox from its ⋮ menu, and it shows up here too.`)

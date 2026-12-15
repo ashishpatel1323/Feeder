@@ -86,7 +86,7 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
   const [jobs, setJobs] = useState<Job[]>([])
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [listed, setListed] = useState(false)
+  const [listedAt, setListedAt] = useState<number | null>(null)
   const [downloading, setDownloading] = useState<Set<string>>(new Set())
   const [uploading, setUploading] = useState<Record<string, number>>({})
   const prefs = useShelfPrefs('ebooks', 'cards')
@@ -95,15 +95,16 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
 
   const refresh = useCallback(() => {
     setBusy(true)
+    const started = Date.now()
     refreshFromDropbox()
       .then(() => {
         setProblem(null)
-        setListed(true)
+        setListedAt(started)
       })
       .catch((e) => {
         const why = dropboxProblem(e)
         setProblem(why)
-        setListed(false)
+        setListedAt(null)
         if (!why) toast(e instanceof Error ? e.message : String(e))
       })
       .finally(() => setBusy(false))
@@ -231,7 +232,8 @@ function Library({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; onMe
     () => books?.map((b): CatalogBook => ({ id: b.id, title: b.title, author: b.author, size: b.size, inDropbox: !!b.dropboxPath, onDevice: b.local })),
     [books],
   )
-  const away = useSharedShelf('ebook', catalog, listed || !dbx.signedIn, {
+  const away = useSharedShelf('ebook', catalog, listedAt != null || !dbx.signedIn, {
+    listedAt,
     coverIcon: 'book',
     coverFit: 'fit',
     signedIn: dbx.signedIn,

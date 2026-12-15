@@ -88,6 +88,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   const [jobs, setJobs] = useState<Job[]>([])
   const [catalog, setCatalog] = useState(false)
   const [remote, setRemote] = useState<DropboxFile[] | null>(null)
+  const [listedAt, setListedAt] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const dbx = useDropbox()
@@ -126,13 +127,16 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
   }, [])
 
   const refreshRemote = useCallback(() => {
+    const started = Date.now()
     listDropboxZims().then(
       (r) => {
         setRemote(r)
+        setListedAt(r ? started : null)
         setProblem(null)
       },
       (e) => {
         setRemote(null)
+        setListedAt(null)
         const why = dropboxProblem(e)
         setProblem(why)
         if (!why) toast(e instanceof Error ? e.message : String(e))
@@ -360,7 +364,7 @@ function ZimLibrary({ onOpen, onMenu, toast }: { onOpen: (id: string) => void; o
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [books, remote],
   )
-  const away = useSharedShelf('zim', shelfBooks, !!remote || !dbx.signedIn, { coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
+  const away = useSharedShelf('zim', shelfBooks, !!remote || !dbx.signedIn, { listedAt, coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
 
   return (
     <LibraryListing

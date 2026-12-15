@@ -102,10 +102,10 @@ class ZimLibrary private constructor(
 
     /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
     val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
-    private val _listed = MutableStateFlow(false)
+    private val _listedAt = MutableStateFlow<Long?>(null)
 
-    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
-    val listed: StateFlow<Boolean> = _listed.asStateFlow()
+    /** When Dropbox was last read in full, or null (so books missing from it then are gone) */
+    val listedAt: StateFlow<Long?> = _listedAt.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
 
     /** A one-off message for the user (an import finished or failed). */
@@ -146,15 +146,16 @@ class ZimLibrary private constructor(
                 _remote.value = null
                 return@launch
             }
+            val started = System.currentTimeMillis()
             try {
                 _remote.value = dropbox.listFolder(DropboxClient.ZIM_FOLDER).filter { it.name.endsWith(".zim", ignoreCase = true) }
                 _dropboxProblem.value = null
-                _listed.value = true
+                _listedAt.value = started
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "Could not read Dropbox", e)
                 val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
                 _dropboxProblem.value = why
-                _listed.value = false
+                _listedAt.value = null
                 if (why == null) _messages.value = e.message
             }
         }

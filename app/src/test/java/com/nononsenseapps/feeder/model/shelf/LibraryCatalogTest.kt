@@ -40,6 +40,21 @@ class LibraryCatalogTest {
     }
 
     @Test
+    fun oldWordAboutDropboxDoesNotCountOnceItWasReadHere() {
+        val rows =
+            listOf(
+                row("zim", "deleted", "phone", "Pixel 8", d = true, l = false, ts = now - 10),
+                row("zim", "still-on-phone", "phone", "Pixel 8", d = true, l = true, ts = now - 10),
+                row("zim", "just-uploaded", "phone", "Pixel 8", d = true, l = true, ts = now + 10),
+            )
+
+        fun list(listedAt: Long?) = CatalogRules.elsewhere(rows, "zim", emptySet(), "me", now + 20, listedAt).map { it.id to it.inDropbox }
+        // Dropbox can't be read here: the other devices' word is all there is
+        assertEquals(listOf("deleted" to true, "still-on-phone" to true, "just-uploaded" to true), list(null))
+        assertEquals(listOf("still-on-phone" to false, "just-uploaded" to true), list(now))
+    }
+
+    @Test
     fun keysAndValuesMatchTheWebApp() {
         assertEquals(Triple("zim", "hub_architecture:21", "dev-1"), CatalogRules.parse("zim:hub_architecture:21@dev-1"))
         assertNull(CatalogRules.parse("video:x@y"))

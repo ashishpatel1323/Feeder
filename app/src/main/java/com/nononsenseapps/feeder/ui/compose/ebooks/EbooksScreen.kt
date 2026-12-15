@@ -106,7 +106,7 @@ fun EbooksScreen(
     val link by dropbox.link.collectAsState()
     val coverVersion by library.coverVersion.collectAsState()
     val problem by library.dropboxProblem.collectAsState()
-    val listed by library.listed.collectAsState()
+    val listedAt by library.listedAt.collectAsState()
     var deleting by remember { mutableStateOf<Book?>(null) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -252,7 +252,8 @@ fun EbooksScreen(
         rememberSharedShelf(
             kind = ShelfStatusRules.EBOOK,
             books = shelfBooks,
-            complete = listed || link == null,
+            complete = listedAt != null || link == null,
+            listedAt = listedAt,
             signedIn = link != null,
             problem = problem,
             fallback = Icons.AutoMirrored.Outlined.MenuBook,

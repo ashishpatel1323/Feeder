@@ -92,10 +92,10 @@ class EbookLibrary private constructor(
 
     /** Why the last read of Dropbox failed, or null when it worked (or isn't signed in) */
     val dropboxProblem: StateFlow<com.nononsenseapps.feeder.model.shelf.DropboxProblem?> = _dropboxProblem.asStateFlow()
-    private val _listed = MutableStateFlow(false)
+    private val _listedAt = MutableStateFlow<Long?>(null)
 
-    /** Whether Dropbox was read in full since the app started (so books missing from it are gone) */
-    val listed: StateFlow<Boolean> = _listed.asStateFlow()
+    /** When Dropbox was last read in full, or null (so books missing from it then are gone) */
+    val listedAt: StateFlow<Long?> = _listedAt.asStateFlow()
     private val _messages = MutableStateFlow<String?>(null)
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
@@ -137,16 +137,17 @@ class EbookLibrary private constructor(
             mutex.withLock {
                 scanFolders()
                 if (dropbox.link.value == null) return@withLock
+                val started = System.currentTimeMillis()
                 try {
                     val files = dropbox.listFolder(DropboxClient.EBOOKS_FOLDER)
                     change { merge(it, files).books }
                     _dropboxProblem.value = null
-                    _listed.value = true
+                    _listedAt.value = started
                 } catch (e: Exception) {
                     Log.w(LOG_TAG, "Could not read Dropbox", e)
                     val why = com.nononsenseapps.feeder.model.shelf.DropboxProblem.of(e)
                     _dropboxProblem.value = why
-                    _listed.value = false
+                    _listedAt.value = null
                     if (why == null) _messages.value = e.message
                 }
             }

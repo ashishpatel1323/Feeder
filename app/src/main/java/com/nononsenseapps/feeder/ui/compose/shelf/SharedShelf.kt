@@ -51,6 +51,8 @@ fun rememberSharedShelf(
     kind: String,
     books: List<CatalogBook>?,
     complete: Boolean,
+    /** When this phone last read Dropbox in full, or null: older word from other devices about Dropbox is ignored */
+    listedAt: Long?,
     signedIn: Boolean,
     problem: DropboxProblem?,
     fallback: ImageVector,
@@ -72,7 +74,7 @@ fun rememberSharedShelf(
     if (books == null) return emptyList()
     val here = books.mapTo(HashSet()) { it.id }
     val problemText = problem.text()
-    return CatalogRules.elsewhere(rows.values, kind, here, device.id).map { b ->
+    return CatalogRules.elsewhere(rows.values, kind, here, device.id, listedAt = listedAt.takeIf { signedIn }).map { b ->
         val who = holdersText(context, b.holders)
         ShelfItem(
             key = "elsewhere:${b.id}",

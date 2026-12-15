@@ -250,7 +250,7 @@ fun AudiobooksScreen(
     val version by library.version.collectAsState()
     val playing by player.state.collectAsState()
     val problem by library.dropboxProblem.collectAsState()
-    val listed by library.listed.collectAsState()
+    val listedAt by library.listedAt.collectAsState()
     val prefs = rememberShelfPrefs("audiobooks", defaultCards = true)
     val bookDetails = rememberDetails()
     var deleting by remember { mutableStateOf<Audiobook?>(null) }
@@ -366,7 +366,8 @@ fun AudiobooksScreen(
         rememberSharedShelf(
             kind = ShelfStatusRules.AUDIOBOOK,
             books = shelfBooks,
-            complete = listed || link == null,
+            complete = listedAt != null || link == null,
+            listedAt = listedAt,
             signedIn = link != null,
             problem = problem,
             fallback = Icons.Default.Headphones,
