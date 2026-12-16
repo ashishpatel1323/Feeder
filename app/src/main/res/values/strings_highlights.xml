@@ -10,8 +10,8 @@
   <string name="highlight_color_green">Green</string>
   <string name="highlight_color_blue">Blue</string>
   <string name="highlight_color_pink">Pink</string>
-  <string name="highlight_note_hint">Add a note (optional)</string>
-  <string name="highlight_save_note">Save note</string>
+  <string name="highlight_note_hint">Add a comment (optional)</string>
+  <string name="highlight_save_note">Save comment</string>
   <string name="highlight_saved">Saved</string>
   <string name="highlight_share_image">Share image</string>
   <string name="highlight_copy_text">Copy text + link</string>
@@ -32,7 +32,14 @@
   <string name="highlights_empty">No highlights yet. Open an article, select some text and choose Highlight.</string>
   <string name="highlights_no_match">No highlights match.</string>
   <string name="highlights_all">All %1$d</string>
-  <string name="highlights_with_notes">With notes</string>
+  <string name="highlights_with_notes">With comments</string>
+  <!-- Comments: the words on a highlight, shown on the page without a tap -->
+  <string name="comment_action">Comment</string>
+  <string name="comment_new">New comment</string>
+  <string name="comments_show">Show comments</string>
+  <string name="comments_hide">Hide comments</string>
+  <string name="comment_open">Show comment</string>
+  <string name="comment_added">Comment added</string>
   <string name="highlights_search">Search highlights</string>
   <string name="highlights_show_in_article">Show in the article</string>
   <string name="highlight_article_gone">That article is no longer in Feeder</string>
@@ -63,8 +70,8 @@
   <string name="share_gradient_night">Night</string>
   <string name="share_size_story">Story 9:16</string>
   <string name="share_size_post">Post 4:5</string>
-  <string name="share_include_note">Include my note</string>
-  <string name="share_include_notes">Include notes</string>
+  <string name="share_include_note">Include my comment</string>
+  <string name="share_include_notes">Include comments</string>
   <string name="share_feeder_mark">Feeder mark</string>
   <string name="share_save_image">Save image</string>
   <string name="share_image_saved">Saved to Pictures/Feeder</string>

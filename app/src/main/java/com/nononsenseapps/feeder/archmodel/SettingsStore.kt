@@ -578,6 +578,15 @@ class SettingsStore(
         sp.edit().putBoolean(PREF_FAST_READING, value).apply()
     }
 
+    /** Comments on highlights show on the page without a tap (articles, ZIM pages); off = small bubbles. */
+    private val _showComments = MutableStateFlow(sp.getBoolean(PREF_SHOW_COMMENTS, true))
+    val showComments = _showComments.asStateFlow()
+
+    fun setShowComments(value: Boolean) {
+        _showComments.value = value
+        sp.edit().putBoolean(PREF_SHOW_COMMENTS, value).apply()
+    }
+
     private val _feedItemStyle =
         MutableStateFlow(
             feedItemStyleFromString(sp.getStringNonNull(PREF_FEED_ITEM_STYLE, FeedItemStyle.CARD.name)),
@@ -897,6 +906,7 @@ const val PREF_LIST_SHOW_ONLY_TITLES = "prefs_list_show_only_titles"
 
 const val PREF_LIST_SHOW_READING_TIME = "pref_show_reading_time"
 const val PREF_FAST_READING = "pref_fast_reading"
+const val PREF_SHOW_COMMENTS = "pref_show_comments"
 
 const val PREF_OPEN_DRAWER_ON_FAB = "pref_open_drawer_on_fab"
 

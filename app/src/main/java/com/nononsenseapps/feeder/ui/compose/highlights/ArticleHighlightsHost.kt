@@ -46,6 +46,10 @@ import org.kodein.di.instance
 data class ArticleHighlightsState(
     val count: Int,
     val onShowList: () -> Unit,
+    /** Highlights with a comment, and whether comments show on the page (top bar's Comments button). */
+    val commentCount: Int = 0,
+    val showComments: Boolean = true,
+    val onToggleComments: () -> Unit = {},
 )
 
 /**
@@ -65,6 +69,8 @@ fun ArticleHighlightsHost(
     val di = LocalDI.current
     val store: HighlightStore by di.instance()
     val dao: Sync2Dao by di.instance()
+    val repository: com.nononsenseapps.feeder.archmodel.Repository by di.instance()
+    val showComments by repository.showComments.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val deleteConfirmer = rememberDeleteConfirmer()
     val itemKey by produceState<String?>(null, articleId) {
@@ -74,6 +80,8 @@ fun ArticleHighlightsHost(
     val mine = remember(all, itemKey) { all.filter { it.itemKey == itemKey }.withInkSketches().sortedBy { it.start } }
 
     var pending by remember { mutableStateOf<Pair<String, HighlightAnchor?>?>(null) }
+    // The selection menu's Comment: the sheet opens with the comment field ready
+    var pendingComment by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     // A margin sketch being drawn: for a selection (text + place) or an existing sketch (id)
     var sketchingNew by remember { mutableStateOf<Pair<String, HighlightAnchor?>?>(null) }
@@ -82,8 +90,8 @@ fun ArticleHighlightsHost(
     var share by remember { mutableStateOf<ShareSubject?>(null) }
 
     val userHighlights =
-        remember(mine) {
-            UserHighlights(mine, onSketchParagraph = { text, anchor -> sketchingNew = text to anchor }) {
+        remember(mine, showComments) {
+            UserHighlights(mine, onSketchParagraph = { text, anchor -> sketchingNew = text to anchor }, showComments = showComments) {
                 if (it.sketch.isNullOrBlank()) editing = it.id else sketchingId = it.id
             }
         }
@@ -94,6 +102,7 @@ fun ArticleHighlightsHost(
     // selected text, so Highlight runs the menu's own Copy into a clipboard that catches it
     // (the real clipboard is left alone).
     val label = stringResource(R.string.highlight_action)
+    val commentLabel = stringResource(R.string.comment_action)
     val sketchLabel = stringResource(R.string.sketch_action)
     val selectAllLabel = stringResource(android.R.string.selectAll)
     val copyItem = remember { arrayOfNulls<TextContextMenuItem>(1) }
@@ -110,7 +119,21 @@ fun ArticleHighlightsHost(
                     item(key = HighlightMenuKey, label = label) {
                         val copy = copyItem[0]
                         if (copy != null) {
-                            clipboard.catchNext(scope) { text -> pending = text to currentUser.locator?.anchorOf(text) }
+                            clipboard.catchNext(scope) { text ->
+                                pendingComment = false
+                                pending = text to currentUser.locator?.anchorOf(text)
+                            }
+                            copy.onClick(this)
+                        }
+                        close()
+                    }
+                    item(key = CommentMenuKey, label = commentLabel) {
+                        val copy = copyItem[0]
+                        if (copy != null) {
+                            clipboard.catchNext(scope) { text ->
+                                pendingComment = true
+                                pending = text to currentUser.locator?.anchorOf(text)
+                            }
                             copy.onClick(this)
                         }
                         close()
@@ -144,7 +167,13 @@ fun ArticleHighlightsHost(
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 content(
                     if (itemKey != null) {
-                        ArticleHighlightsState(mine.size, { showList = true })
+                        ArticleHighlightsState(
+                            count = mine.size,
+                            onShowList = { showList = true },
+                            commentCount = userHighlights.commented.size,
+                            showComments = showComments,
+                            onToggleComments = { repository.setShowComments(!showComments) },
+                        )
                     } else {
                         null
                     },
@@ -172,8 +201,9 @@ fun ArticleHighlightsHost(
             existing = null,
             onSave = { color, note ->
                 create(text, anchor, color, note)
-                toast(context, R.string.highlight_added)
+                toast(context, if (note.isNotBlank()) R.string.comment_added else R.string.highlight_added)
                 pending = null
+                pendingComment = false
             },
             onShare = { color, note ->
                 // Sharing a selection saves it as a highlight too
@@ -184,7 +214,11 @@ fun ArticleHighlightsHost(
                 copyText(context, quoteText(text.trim(), title, feedTitle, link, note), context.getString(R.string.highlight_copied))
             },
             onDelete = {},
-            onDismiss = { pending = null },
+            onDismiss = {
+                pending = null
+                pendingComment = false
+            },
+            startCommenting = pendingComment,
         )
     }
 
@@ -287,6 +321,8 @@ fun ArticleHighlightsHost(
 private object HighlightMenuKey
 
 private object SketchMenuKey
+
+private object CommentMenuKey
 
 private data class MovedMenuKey(
     val key: Any,

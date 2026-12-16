@@ -15534,3 +15534,137 @@ html.offline-on #root {
     display: none;
   }
 }
+
+/* -- comments on highlights (lib/comments.ts): shown without a tap, under the paragraph, or in
+   the right margin when there is room (has-margin, like margin sketches). No text nodes: the
+   words come from data attributes, so read aloud and highlight offsets are unchanged. */
+.article-body .feeder-comments {
+  display: block;
+  margin: var(--sp-2) 0 var(--sp-1);
+  text-indent: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  font-weight: 400;
+}
+.article-body .feeder-comment {
+  display: block;
+  position: relative;
+  box-sizing: border-box;
+  margin: 0 0 6px;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 30px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.article-body .feeder-comment:hover { background: var(--surface-3); }
+.article-body .feeder-comment:focus-visible { outline: 2px solid var(--accent); }
+.article-body .feeder-comment.active { border-color: var(--accent); }
+.article-body .feeder-comment::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--fc-dot);
+}
+.article-body .feeder-comment.fc-yellow { --fc-dot: #f2c200; }
+.article-body .feeder-comment.fc-green { --fc-dot: #2fa86a; }
+.article-body .feeder-comment.fc-blue { --fc-dot: #3b82f6; }
+.article-body .feeder-comment.fc-pink { --fc-dot: #db4f9b; }
+.article-body .feeder-comment > span { display: block; }
+.article-body .feeder-comment .fc-text::before { content: attr(data-c); }
+.article-body .feeder-comment .fc-when::before { content: attr(data-c); font-size: var(--fs-xs); color: var(--text-3); }
+.article-body .feeder-comment .fc-when[data-c=''] { display: none; }
+/* Room beside the article: the comments sit in the right margin, level with their paragraph */
+.reader-scroll.has-margin .article-body :has(> .feeder-comments) { position: relative; }
+.reader-scroll.has-margin .article-body .feeder-comments {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--article-pad-x, 20px) + var(--sp-3));
+  width: min(280px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
+  margin: 0;
+}
+.reader-scroll.has-margin .article-body .feeder-comment { background: var(--surface); border-color: var(--border); }
+.reader-scroll.has-margin .article-body .feeder-comment.active { border-color: var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
+/* A sketch and comments by the same paragraph: comments go under the sketch */
+.reader-scroll.has-margin .article-body :has(> .feeder-sketch) > .feeder-comments { top: auto; bottom: 0; transform: translateY(100%); }
+/* Comments hidden (top bar): a small bubble where each one is; a tap opens just that one */
+.feeder-comments-off .article-body .feeder-comments { display: inline; position: static; width: auto; margin: 0 0 0 4px; }
+.feeder-comments-off .article-body .feeder-comment:not(.open) {
+  display: inline-block;
+  vertical-align: middle;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  margin: 0 2px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.feeder-comments-off .article-body .feeder-comment:not(.open)::before {
+  left: 6px;
+  top: 4px;
+  width: 13px;
+  height: 13px;
+  border-radius: 0;
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.feeder-comments-off .article-body .feeder-comment:not(.open) > span { display: none; }
+.feeder-comments-off .article-body .feeder-comment.open { display: block; margin-top: 6px; }
+:root[data-theme='paper'] .article-body .feeder-comment { background: #fff; border-color: #000; box-shadow: none; }
+:root[data-theme='paper'] .article-body .feeder-comment.active { border-width: 2px; }
+:root[data-theme='paper'] .article-body .feeder-comment::before { border: 1px solid #000; box-sizing: border-box; }
+:root[data-theme='paper'] .article-body .feeder-comment.fc-yellow { --fc-dot: #fff; }
+:root[data-theme='paper'] .article-body .feeder-comment.fc-green { --fc-dot: #bbb; }
+:root[data-theme='paper'] .article-body .feeder-comment.fc-blue { --fc-dot: #777; }
+:root[data-theme='paper'] .article-body .feeder-comment.fc-pink { --fc-dot: #000; }
+:root[data-theme='paper'] .feeder-comments-off .article-body .feeder-comment:not(.open)::before { background: #000; }
+
+/* Highlight bar: the Comment button and the ⋯ menu */
+.hl-pop-comment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font: 600 var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+.hl-pop-comment.on { outline: 2px solid var(--accent); }
+.hl-pop-more { display: flex; flex-direction: column; padding: var(--sp-1) 0; border-top: 1px solid var(--border); margin-top: var(--sp-1); }
+.hl-pop-more button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+}
+.hl-pop-more button:hover { background: var(--surface-2); }
+.hl-pop-more button.danger { color: var(--danger); }
+.hl-pop-note textarea.hl-note-input { min-height: 72px; resize: vertical; font: 400 var(--fs-base) / 1.45 var(--font-ui); }
+.hl-pop-quote { font-family: var(--font-read); font-size: var(--fs-sm); color: var(--text-2); max-width: 340px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hl-pop-note.as-comment { flex-direction: column; align-items: stretch; padding-top: var(--sp-1); width: min(360px, calc(100vw - 32px)); }
+.hl-pop-note-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.hl-pop-note-actions .spacer { flex: 1; }
+.hl-pop-note-colors { display: flex; gap: 6px; }
+.hl-swatch.small { width: 22px; height: 22px; }

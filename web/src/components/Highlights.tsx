@@ -40,7 +40,7 @@ export function HighlightCard(p: {
           <Icon name="link" size={16} /> Copy
         </button>
         {p.onEdit ? (
-          <button type="button" className="hl-mini" onClick={p.onEdit} title={h.sketch ? 'Edit the sketch' : 'Change the color or note'}>
+          <button type="button" className="hl-mini" onClick={p.onEdit} title={h.sketch ? 'Edit the sketch' : 'Change the colour or comment'}>
             <Icon name="edit" size={16} /> Edit
           </button>
         ) : null}
@@ -184,7 +184,7 @@ export function HighlightsPage(p: {
             </button>
           ))}
           <button type="button" className={`hl-filter${color === 'notes' ? ' on' : ''}`} onClick={() => setColor('notes')}>
-            <Icon name="note" size={16} /> With notes
+            <Icon name="comment" size={16} /> With comments
           </button>
           <input ref={searchRef} className="hl-search" type="search" placeholder="Search highlights" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>

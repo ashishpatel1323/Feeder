@@ -295,8 +295,8 @@ export function ShareDialog(p: { subject: ShareSubject; onClose: () => void; toa
                   {SHARE_SIZES[k].label}
                 </button>
               ))}
-              <label className={s.note ? '' : 'disabled'} title={s.note ? undefined : 'No notes to include'}>
-                <input type="checkbox" checked={showNote} disabled={!s.note} onChange={(e) => setShowNote(e.target.checked)} /> Include {s.quotes && s.quotes.length > 1 ? 'notes' : 'my note'}
+              <label className={s.note ? '' : 'disabled'} title={s.note ? undefined : 'No comments to include'}>
+                <input type="checkbox" checked={showNote} disabled={!s.note} onChange={(e) => setShowNote(e.target.checked)} /> Include {s.quotes && s.quotes.length > 1 ? 'comments' : 'my comment'}
               </label>
               <label>
                 <input type="checkbox" checked={prefs.showMark} onChange={(e) => setPrefs((pr) => ({ ...pr, showMark: e.target.checked }))} /> Feeder mark

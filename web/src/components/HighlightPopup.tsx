@@ -5,9 +5,18 @@ import { besidePlace, popupPlace, type HighlightPlace } from '../lib/rightClick'
 import { rangeBox } from '../lib/selectionBox'
 import { Icon, type IconName } from './Icon'
 
+const LAST_COLOR = 'feeder.hlLastColor'
+function lastHighlightColor(): HighlightColor {
+  const c = localStorage.getItem(LAST_COLOR)
+  return HIGHLIGHT_COLORS.some((x) => x.id === c) ? (c as HighlightColor) : 'yellow'
+}
+function rememberHighlightColor(c: HighlightColor) {
+  localStorage.setItem(LAST_COLOR, c)
+}
+
 /**
  * The highlight toolbar, for selected text or a saved highlight: a color highlights at once, then
- * note, sketch, share and copy as icons. It opens at the pointer (right-click, or a tap on a saved
+ * a Comment button, and sketch, share, copy and delete in ⋯. It opens at the pointer (right-click, or a tap on a saved
  * highlight) or beside the text (selected by touch, pen or keyboard), never docked to the window.
  */
 export function HighlightPopup(p: {
@@ -20,12 +29,16 @@ export function HighlightPopup(p: {
   onClose: () => void
   /** Draw a margin sketch for the selected text instead (new selections only). */
   onSketch?: () => void
+  /** Open with the comment box showing (a tap on a comment card). */
+  startCommenting?: boolean
 }) {
-  const color: HighlightColor = p.existing?.color ?? 'yellow'
+  // A comment on a new selection uses the colour picked last
+  const [color, setColor] = useState<HighlightColor>(p.existing?.color ?? lastHighlightColor())
   const [note, setNote] = useState(p.existing?.note ?? '')
-  const [noteOpen, setNoteOpen] = useState(!!p.existing?.note)
+  const [noteOpen, setNoteOpen] = useState(!!p.existing?.note || !!p.startCommenting)
+  const [moreOpen, setMoreOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
 
   const beside = 'beside' in p.place ? p.place.beside : null
@@ -52,7 +65,7 @@ export function HighlightPopup(p: {
     // Pages scroll, turn and zoom in their own frames: follow the text itself
     const timer = window.setInterval(put, 120)
     return () => window.clearInterval(timer)
-  }, [beside, x, y, noteOpen, live])
+  }, [beside, x, y, noteOpen, live, moreOpen])
 
   // The selection is gone (a tap elsewhere), or Esc: close
   useEffect(() => {
@@ -77,6 +90,7 @@ export function HighlightPopup(p: {
   }, [placed, live, noteOpen])
 
   const save = async (c: HighlightColor) => {
+    rememberHighlightColor(c)
     await p.onSave(c, note)
     p.onClose()
   }
@@ -116,42 +130,92 @@ export function HighlightPopup(p: {
           />
         ))}
         <span className="hl-pop-sep" />
-        {action('note', 'Add a note', () => setNoteOpen((o) => !o), noteOpen ? ' on' : '')}
-        {!p.existing && p.onSketch ? action('draw', 'Sketch', p.onSketch) : null}
-        {action('share', 'Share image', async () => {
-          await p.onShare(color, note)
-          p.onClose()
-        })}
-        {action('link', 'Copy text + link', async () => {
-          await p.onCopyText(note)
-          p.onClose()
-        })}
-        {p.existing
-          ? action(
-              'delete',
-              'Delete',
-              () => {
+        <button type="button" className={`hl-pop-comment${noteOpen ? ' on' : ''}`} aria-expanded={noteOpen} onClick={() => setNoteOpen((o) => !o)}>
+          <Icon name="comment" size={18} />
+          Comment
+        </button>
+        {action('moreHoriz', 'More', () => setMoreOpen((o) => !o), moreOpen ? ' on' : '')}
+      </div>
+      {moreOpen ? (
+        <div className="hl-pop-more" role="menu">
+          {!p.existing && p.onSketch ? (
+            <button type="button" role="menuitem" onClick={p.onSketch}>
+              <Icon name="draw" size={18} /> Sketch
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={async () => {
+              await p.onShare(color, note)
+              p.onClose()
+            }}
+          >
+            <Icon name="share" size={18} /> Share image
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={async () => {
+              await p.onCopyText(note)
+              p.onClose()
+            }}
+          >
+            <Icon name="link" size={18} /> Copy text + link
+          </button>
+          {p.existing ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="danger"
+              onClick={() => {
                 p.onClose()
                 void p.onDelete()
-              },
-              ' danger',
-            )
-          : null}
-      </div>
+              }}
+            >
+              <Icon name="delete" size={18} /> Delete
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {noteOpen ? (
-        <div className="hl-pop-note">
-          <input
+        <div className="hl-pop-note as-comment">
+          <textarea
             ref={field}
             className="hl-note-input"
-            placeholder="Add a note…"
-            aria-label="Note"
+            placeholder="Add a comment…"
+            aria-label="Comment"
+            rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void save(color)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && void save(color)}
           />
-          <button type="button" className="mf-btn primary" disabled={note.trim() === (p.existing?.note ?? '')} onClick={() => void save(color)}>
-            Save note
-          </button>
+          <div className="hl-pop-note-actions">
+            {!p.existing ? (
+              <span className="hl-pop-note-colors" role="radiogroup" aria-label="Colour">
+                {HIGHLIGHT_COLORS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={color === c.id}
+                    className={`hl-swatch small${color === c.id ? ' on' : ''}`}
+                    style={{ background: c.swatch }}
+                    title={c.label}
+                    aria-label={c.label}
+                    onClick={() => setColor(c.id)}
+                  />
+                ))}
+              </span>
+            ) : null}
+            <span className="spacer" />
+            <button type="button" className="mf-btn" onClick={() => (p.existing ? setNoteOpen(false) : p.onClose())}>
+              Cancel
+            </button>
+            <button type="button" className="mf-btn primary" disabled={!p.existing ? !note.trim() : note.trim() === (p.existing.note ?? '')} onClick={() => void save(color)}>
+              {p.existing?.note ? 'Save' : 'Comment'}
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

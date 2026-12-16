@@ -63,7 +63,7 @@ function metaText(e: RecentEntry): string {
 
 /**
  * History: everything opened on any synced device (articles, videos, episodes, audiobooks,
- * ebooks, ZIM pages), and highlights, notes and feeds made or deleted, newest first in Mail-style
+ * ebooks, ZIM pages), and highlights, comments and feeds made or deleted, newest first in Mail-style
  * groups. Tapping an entry goes back to it. Removing entries never deletes the things themselves.
  */
 export function HistoryPage(p: {
@@ -89,7 +89,7 @@ export function HistoryPage(p: {
   const remove = async (r: RecentEntry | 'all') => {
     const ok = await confirmDelete(
       r === 'all'
-        ? { title: 'Clear all history?', scope: 'all-devices', confirmLabel: 'Clear', extra: 'Your articles, videos, books, highlights, notes and feeds stay as they are.' }
+        ? { title: 'Clear all history?', scope: 'all-devices', confirmLabel: 'Clear', extra: 'Your articles, videos, books, highlights, comments and feeds stay as they are.' }
         : { title: 'Remove from history?', itemName: titleText(r), scope: 'all-devices', confirmLabel: 'Remove', extra: `The ${thingText(r.t)} itself is not deleted.` },
     )
     if (!ok) return
@@ -142,7 +142,7 @@ export function HistoryPage(p: {
           <div className="dl-empty">
             <Icon name="history" size={40} />
             <p>{entries.length ? 'Nothing here for this filter.' : 'No history yet.'}</p>
-            {!entries.length ? <p className="mf-note">Articles, videos, episodes, books and ZIM pages you open show up here, with highlights, notes and feeds you add or delete, from all your synced devices.</p> : null}
+            {!entries.length ? <p className="mf-note">Articles, videos, episodes, books and ZIM pages you open show up here, with highlights, comments and feeds you add or delete, from all your synced devices.</p> : null}
           </div>
         ) : (
           groups.map((g) => (

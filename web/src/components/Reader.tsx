@@ -8,6 +8,7 @@ import { confirmDeleteHighlight } from '../lib/confirmDelete'
 import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { HighlightPopup } from './HighlightPopup'
+import { commentAt, toggleOneComment } from '../lib/comments'
 import { copyText, HighlightsRail } from './Highlights'
 import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
@@ -151,6 +152,13 @@ export function Reader(p: Props) {
   const [textSizeOpen, setTextSizeOpen] = useState(false)
   const ordered = useMemo(() => [...(highlights ?? [])].sort((a, b) => a.start - b.start), [highlights])
   const editing = bar?.kind === 'edit' ? (highlights?.find((h) => h.id === bar.id) ?? null) : null
+  // Comments on highlights show on the page; the top bar's Comments button hides them
+  const showComments = p.settings.showComments !== false
+  // The comment being edited is outlined, like the selected comment in a shared document
+  useEffect(() => {
+    bodyRef.current?.querySelectorAll<HTMLElement>('.feeder-comment').forEach((c) => c.classList.toggle('active', !!editing && c.dataset.hl === editing.id))
+  }, [editing, html])
+  const commentCount = useMemo(() => (highlights ?? []).filter((h) => !h.sketch && !h.ink && h.note?.trim()).length, [highlights])
   // Margin sketch being drawn: for a fresh selection or an existing sketch
   const [sketching, setSketching] = useState<BarTarget | null>(null)
   const sketchEditing = sketching?.kind === 'edit' ? (highlights?.find((h) => h.id === sketching.id) ?? null) : null
@@ -410,7 +418,22 @@ export function Reader(p: Props) {
       setSketching({ kind: 'edit', id: strip.dataset.sketch })
       return
     }
-    // Tapping a highlight opens it in the bar (recolor, note, share, delete)
+    // Tapping a comment: with comments hidden, opens just that one; else opens it to edit
+    const card = commentAt(target)
+    if (card?.dataset.hl) {
+      setPill(null)
+      readAloud.showTapWord(null)
+      if (!showComments && !card.classList.contains('open')) {
+        toggleOneComment(card)
+        return
+      }
+      clearPending()
+      const box = card.getBoundingClientRect()
+      setPopupAt(e.detail === 0 ? { x: box.left, y: box.bottom } : press.current.at)
+      setBar({ kind: 'edit', id: card.dataset.hl })
+      return
+    }
+    // Tapping a highlight opens it in the bar (recolor, comment, share, delete)
     const mark = target.closest<HTMLElement>('mark.hl')
     if (mark?.dataset.hl && !(playing && ra.status === 'playing')) {
       setPill(null)
@@ -596,6 +619,17 @@ export function Reader(p: Props) {
         >
           <Icon name="highlight" size={18} /> <span><span className="narrow-label">Highlights </span>{highlights?.length ?? 0}</span>
         </button>
+        {commentCount ? (
+          <button
+            type="button"
+            className={`hl-chip${showComments ? ' on' : ''}`}
+            onClick={() => updateSettings({ showComments: !showComments })}
+            title={showComments ? 'Hide comments' : 'Show comments'}
+            aria-pressed={showComments}
+          >
+            <Icon name="comment" size={18} /> <span><span className="narrow-label">Comments </span>{commentCount}</span>
+          </button>
+        ) : null}
         <IconButton icon={item.saved ? 'bookmarkFilled' : 'bookmark'} label={item.saved ? 'Saved (S)' : 'Save (S)'} active={!!item.saved} onClick={toggleSave} />
         <IconButton icon="share" label="Share" onClick={shareLink} />
         <MoreMenu
@@ -631,7 +665,7 @@ export function Reader(p: Props) {
         {webPage && item.link ? <WebPageFrame url={item.link} title={item.title} /> : null}
         <div
           style={webPage && item.link ? { display: 'none' } : undefined}
-          className={hasMargin ? 'reader-scroll has-margin' : 'reader-scroll'}
+          className={`reader-scroll${hasMargin ? ' has-margin' : ''}${showComments ? '' : ' feeder-comments-off'}`}
           ref={scrollRef}
           data-scroll
           onScroll={updateProgress}
@@ -726,7 +760,19 @@ export function Reader(p: Props) {
                 ) : null}
               </p>
             ) : null}
-            <div className="article-body" ref={bodyRef} onClick={onBodyClick} dangerouslySetInnerHTML={{ __html: html }} />
+            <div
+              className="article-body"
+              ref={bodyRef}
+              onClick={onBodyClick}
+              onKeyDown={(e) => {
+                const card = (e.key === 'Enter' || e.key === ' ') && commentAt(e.target)
+                if (!card) return
+                e.preventDefault()
+                e.stopPropagation()
+                card.click()
+              }}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
           </article>
           {pill ? (
             <div className="read-pill-group" style={{ left: pill.x, top: pill.y + 18 }}>
