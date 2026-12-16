@@ -19,6 +19,7 @@ export { anchorOf, locate, locateRange, textOf } from './textanchor'
 import { locateRange, textOf } from './textanchor'
 import { noteHighlightChange } from './recent'
 import { parseSketch, placeStrip, sketchStrip } from './sketch'
+import { placeComments } from './comments'
 
 /**
  * Wraps each highlight's text in <mark class="hl hl-color" data-hl="id"> elements. Only adds
@@ -74,6 +75,8 @@ export function applyHighlights(html: string, all: Highlight[]): string {
     node.replaceWith(frag)
   }
   addSketchStrips(root, full, sketches)
+  // Comments show under their paragraph (or beside it, in the margin), without a tap
+  placeComments(root, full, highlights)
   return template.innerHTML
 }
 

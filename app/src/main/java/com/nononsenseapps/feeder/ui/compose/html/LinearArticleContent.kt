@@ -12,6 +12,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import com.nononsenseapps.feeder.ui.compose.highlights.visitTexts
+import com.nononsenseapps.feeder.ui.compose.highlights.ParagraphComments
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchChip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.pointer.PointerType
@@ -251,6 +252,10 @@ fun ColumnArticleContent(
         remember(articleContent, locator, userHighlights?.list) {
             userHighlights?.let { sketchStrips(articleContent, locator, it.sketches) } ?: emptyMap()
         }
+    val commentsAt =
+        remember(articleContent, locator, userHighlights?.list) {
+            userHighlights?.let { sketchStrips(articleContent, locator, it.commented, byStart = true) } ?: emptyMap()
+        }
     val currentOnReadAloudFrom by rememberUpdatedState(onReadAloudFrom)
     val tapHandler =
         remember(articleContent, isReadingAloud, onReadAloudFrom != null) {
@@ -308,63 +313,75 @@ fun ColumnArticleContent(
                             val side = (maxWidth - readerWidth) / 2
                             val paragraph = remember(element) { element.firstText() }
                             val onSketchParagraph = userHighlights?.onSketchParagraph
-                            if (side >= MARGIN_MIN && (elementSketches.isNotEmpty() || (paragraph != null && onSketchParagraph != null))) {
-                                Box(Modifier.fillMaxWidth()) {
+                            val elementComments = commentsAt[index].orEmpty()
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (side >= MARGIN_MIN && (elementSketches.isNotEmpty() || (paragraph != null && onSketchParagraph != null))) {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        LinearElementContent(
+                                            linearElement = element,
+                                            idToIndex = articleContent.idToIndex,
+                                            allowHorizontalScroll = true,
+                                            onLinkClick = onLinkClick,
+                                            modifier = Modifier.align(Alignment.TopCenter).width(readerWidth),
+                                        )
+                                        if (paragraph != null && onSketchParagraph != null) {
+                                            Box(Modifier.matchParentSize()) {
+                                                MarginPenSpot(
+                                                    onPen = { onSketchParagraph(paragraph, locator.anchorOf(paragraph)) },
+                                                    modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight().width(side),
+                                                )
+                                            }
+                                        }
+                                        if (elementSketches.isNotEmpty()) {
+                                            Column(
+                                                Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .width(side)
+                                                    .padding(horizontal = 16.dp),
+                                            ) {
+                                                for (h in elementSketches) {
+                                                    SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (elementSketches.isEmpty()) {
                                     LinearElementContent(
                                         linearElement = element,
                                         idToIndex = articleContent.idToIndex,
                                         allowHorizontalScroll = true,
                                         onLinkClick = onLinkClick,
-                                        modifier = Modifier.align(Alignment.TopCenter).width(readerWidth),
+                                        modifier = Modifier.width(readerWidth),
                                     )
-                                    if (paragraph != null && onSketchParagraph != null) {
-                                        Box(Modifier.matchParentSize()) {
-                                            MarginPenSpot(
-                                                onPen = { onSketchParagraph(paragraph, locator.anchorOf(paragraph)) },
-                                                modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight().width(side),
-                                            )
-                                        }
-                                    }
-                                    if (elementSketches.isNotEmpty()) {
-                                        Column(
-                                            Modifier
-                                                .align(Alignment.TopEnd)
-                                                .width(side)
-                                                .padding(horizontal = 16.dp),
-                                        ) {
-                                            for (h in elementSketches) {
+                                } else {
+                                    // No margin: on a phone a small Sketch chip at the paragraph's end,
+                                    // otherwise the strip right after the paragraph
+                                    val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
+                                    Column(Modifier.width(readerWidth)) {
+                                        LinearElementContent(
+                                            linearElement = element,
+                                            idToIndex = articleContent.idToIndex,
+                                            allowHorizontalScroll = true,
+                                            onLinkClick = onLinkClick,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        for (h in elementSketches) {
+                                            if (phone) {
+                                                SketchChip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) }, modifier = Modifier.align(Alignment.End))
+                                            } else {
                                                 SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
                                             }
                                         }
                                     }
                                 }
-                            } else if (elementSketches.isEmpty()) {
-                                LinearElementContent(
-                                    linearElement = element,
-                                    idToIndex = articleContent.idToIndex,
-                                    allowHorizontalScroll = true,
-                                    onLinkClick = onLinkClick,
-                                    modifier = Modifier.width(readerWidth),
-                                )
-                            } else {
-                                // No margin: on a phone a small Sketch chip at the paragraph's end,
-                                // otherwise the strip right after the paragraph
-                                val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
-                                Column(Modifier.width(readerWidth)) {
-                                    LinearElementContent(
-                                        linearElement = element,
-                                        idToIndex = articleContent.idToIndex,
-                                        allowHorizontalScroll = true,
-                                        onLinkClick = onLinkClick,
-                                        modifier = Modifier.fillMaxWidth(),
+                                // Comments on highlights in this paragraph, under it, without a tap
+                                if (elementComments.isNotEmpty() && userHighlights != null) {
+                                    ParagraphComments(
+                                        comments = elementComments,
+                                        shown = userHighlights.showComments,
+                                        onOpen = { userHighlights.onTap(it) },
+                                        modifier = Modifier.width(readerWidth),
                                     )
-                                    for (h in elementSketches) {
-                                        if (phone) {
-                                            SketchChip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) }, modifier = Modifier.align(Alignment.End))
-                                        } else {
-                                            SketchStrip(highlight = h, onClick = { userHighlights?.onTap?.invoke(h) })
-                                        }
-                                    }
                                 }
                             }
                         }

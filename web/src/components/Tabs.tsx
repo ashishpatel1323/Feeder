@@ -22,7 +22,7 @@ export const TABS: { tab: BarTab; label: string; icon: IconName; key: string; hi
   { tab: 'youtube', label: 'YouTube', icon: 'subscriptions', key: 'y', hint: 'Your YouTube subscriptions' },
   { tab: 'playlists', label: 'Playlists', icon: 'queue', key: 'p', hint: 'Smart and hand-made playlists' },
   { tab: 'books', label: 'Books', icon: 'book', key: 'b', hint: 'Ebooks, audiobooks, offline websites and Player' },
-  { tab: 'highlights', label: 'Highlights', icon: 'highlight', key: 'i', hint: 'Notes and quotes' },
+  { tab: 'highlights', label: 'Highlights', icon: 'highlight', key: 'i', hint: 'Quotes and comments' },
   { tab: 'downloads', label: 'Downloads', icon: 'download', key: 'w', hint: 'Videos and episodes saved for offline' },
   { tab: 'history', label: 'History', icon: 'history', key: 'h', hint: 'Everything you opened, on all your devices' },
   { tab: 'search', label: 'Search', icon: 'search', key: 's', hint: 'Search everything, or add a link' },

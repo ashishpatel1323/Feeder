@@ -6,11 +6,8 @@ import { deleteHighlight, quoteText, saveHighlight, updateHighlight } from '../l
 import { trackOpen } from '../lib/history'
 import { noteZimPage } from '../lib/recent'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
-import { readerTextSize, type Settings } from '../lib/settings'
-import { TextSizePopover } from './TextSize'
-import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
+import { updateSettings, type Settings } from '../lib/settings'
 import { relativeUrl } from '../lib/zim/address'
-import { appIsDark } from '../lib/ebooks/reader'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, parseZimItemId, readableRoot, scrollToRange, selectionAnchor, sketchAt, zimItemId } from '../lib/zim/marks'
 import { withInkSketches } from '../lib/sketch'
 import { formatBytes } from '../lib/offline'
@@ -45,6 +42,7 @@ import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type L
 import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightPopup } from './HighlightPopup'
+import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
 import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { HistoryList } from './History'
@@ -689,15 +687,9 @@ const frameHistory = (w: Window) => (w as Window & { navigation?: { canGoBack: b
 function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: ZimJump | null; settings: Settings; onBack: () => void; toast: (m: string) => void }) {
   // Reading: the screen stays on until the archive is closed
   useScreenWakeLock()
-  // Reading view: pages show their main text like an article, at the reader's text size, unless
-  // this book is set to its original pages (lib/zim/readingview.ts); remembered per book
-  const originalKey = `feeder.zimOriginal.${id}`
-  const [originalPages, setOriginalPages] = useState(() => localStorage.getItem(originalKey) === '1')
-  const readingRef = useRef(!originalPages)
-  readingRef.current = !originalPages
-  const [textSizeOpen, setTextSizeOpen] = useState(false)
-  const textSizeRef = useRef(readerTextSize(settings))
-  textSizeRef.current = readerTextSize(settings)
+  // Pages always show as they were saved (the old Reading view is gone); comments on highlights
+  // show under their paragraphs unless hidden with the top bar's Comments button
+  const showComments = settings.showComments !== false
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [title, setTitle] = useState(id)
@@ -733,6 +725,7 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
   const itemId = path === null ? null : zimItemId(id, path)
   const bookHighlights = useLiveQuery(() => db.highlights.where('itemId').startsWith(zimItemId(id, '')).toArray().then(withInkSketches), [id]) ?? []
   const highlights = useMemo(() => bookHighlights.filter((h) => h.itemId === itemId), [bookHighlights, itemId])
+  const pageComments = useMemo(() => highlights.filter((h) => !h.sketch && !h.ink && h.note?.trim()).length, [highlights])
   const highlightsRef = useRef<Highlight[]>([])
   highlightsRef.current = highlights
   const painted = useRef(new Map<string, Range>())
@@ -837,23 +830,18 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
     } else go(jump.path)
   }, [jump])
 
-  // Text size changed (Aa menu): the reading view reflows at once
-  useEffect(() => {
-    const d = doc()
-    if (d && readingRef.current) setZimReadingSize(d, readerTextSize(settings))
-  }, [settings.readerTextSize, loads])
-
   // Highlights painted on the page, again when they change (here, synced or on the Highlights page)
   useEffect(() => {
     const d = doc()
     if (!d || path === null) return
-    painted.current = paintHighlights(d, highlights.filter((h) => !h.ink))
+    painted.current = paintHighlights(d, highlights.filter((h) => !h.ink), { paper: document.documentElement.dataset.theme === 'paper' })
+    if (d.body) setCommentsShown(d.body, showComments)
     const want = scrollTo.current
     if (want && painted.current.has(want)) {
       scrollTo.current = null
       scrollToRange(d, painted.current.get(want)!)
     }
-  }, [highlights, loads, path])
+  }, [highlights, loads, path, showComments])
 
   const onLoad = () => {
     const w = frame.current?.contentWindow
@@ -885,7 +873,6 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         void noteZimPage(id, at.path, w.document.title).catch(() => undefined)
       }
       const d = w.document
-      if (readingRef.current) applyZimReadingView(d, `${location.origin}/fonts/`, appIsDark(), textSizeRef.current)
       injectMarkStyles(d)
       // Links out of the book open in a new tab
       d.addEventListener('click', (e) => {
@@ -897,6 +884,19 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             setPending(null)
             setEditing(null)
             setSketching({ id: sk })
+            return
+          }
+          // A tap on a comment: hidden comments open one at a time; else it opens to edit
+          const card = commentAt(e.target)
+          const commented = card?.dataset.hl ? highlightsRef.current.find((x) => x.id === card.dataset.hl) : null
+          if (card && commented) {
+            if (d.body?.classList.contains('feeder-comments-off') && !card.classList.contains('open')) {
+              toggleOneComment(card)
+              return
+            }
+            setPending(null)
+            setPopupAt(press.current.at)
+            setEditing(commented)
             return
           }
           // A tap on a highlight opens it
@@ -1055,17 +1055,17 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
             </div>
           ) : null}
         </div>
-        <IconButton
-          icon={originalPages ? 'article' : 'open'}
-          label={originalPages ? 'Reading view: the main text at your text size' : 'Original page: the site as it was saved'}
-          onClick={() => {
-            const next = !originalPages
-            localStorage.setItem(originalKey, next ? '1' : '0')
-            setOriginalPages(next)
-            frame.current?.contentWindow?.location.reload()
-          }}
-        />
-        {!originalPages ? <IconButton icon="textSize" label="Text size" onClick={() => setTextSizeOpen((v) => !v)} /> : null}
+        {pageComments ? (
+          <button
+            type="button"
+            className={`hl-chip${showComments ? ' on' : ''}`}
+            onClick={() => void updateSettings({ showComments: !showComments })}
+            title={showComments ? 'Hide comments' : 'Show comments'}
+            aria-pressed={showComments}
+          >
+            <Icon name="comment" size={18} /> <span><span className="narrow-label">Comments </span>{pageComments}</span>
+          </button>
+        ) : null}
         <IconButton icon="home" label="Main page" onClick={() => go('')} />
         <IconButton icon="highlight" label={`Highlights in this book (${bookHighlights.length})`} onClick={() => setPanel((x) => (x === 'highlights' ? false : 'highlights'))} />
         <IconButton icon="history" label="History" onClick={() => setPanel((x) => (x === 'history' ? false : 'history'))} />
@@ -1077,7 +1077,6 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
         />
         <IconButton icon="headphones" label="Listen: read aloud" text="Listen" onClick={() => (listening ? readAloud.toggle() : startListening())} disabled={!itemId} className="bar-primary" />
       </header>
-      {textSizeOpen ? <TextSizePopover s={settings} onClose={() => setTextSizeOpen(false)} /> : null}
       {path !== null ? (
         <div className="zim-address">
           <button type="button" className="mf-btn ghost" onClick={goBack} disabled={!canGoBack} title="Back to the previous page">

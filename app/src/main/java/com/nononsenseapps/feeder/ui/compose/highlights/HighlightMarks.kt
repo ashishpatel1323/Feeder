@@ -20,12 +20,17 @@ class UserHighlights(
     val list: List<Highlight>,
     /** Starts a new margin sketch for a whole paragraph (a tap in the empty margin beside it). */
     val onSketchParagraph: ((text: String, anchor: HighlightAnchor?) -> Unit)? = null,
+    /** Comments show under their paragraphs; false = a small bubble per comment (top bar's Comments button). */
+    val showComments: Boolean = true,
     val onTap: (Highlight) -> Unit,
 ) {
     /** Margin sketches (shown as strips after their paragraph); the rest are marked in the text. */
     val sketches: List<Highlight> = list.filter { !it.sketch.isNullOrBlank() }
 
     val marked: List<Highlight> = list.filter { it.sketch.isNullOrBlank() && it.ink.isNullOrBlank() }
+
+    /** Highlights with a comment, shown under the paragraph their text starts in. */
+    val commented: List<Highlight> = marked.filter { it.note.isNotBlank() }
 
     @Volatile
     var locator: HighlightLocator? = null
@@ -78,6 +83,8 @@ internal fun sketchStrips(
     article: LinearArticle,
     locator: HighlightLocator,
     sketches: List<Highlight>,
+    // Comments go with the paragraph their text starts in; sketches with the one it ends in
+    byStart: Boolean = false,
 ): Map<Int, List<Highlight>> {
     if (sketches.isEmpty() || article.elements.isEmpty()) return emptyMap()
     val texts = article.highlightTexts()
@@ -86,7 +93,8 @@ internal fun sketchStrips(
     article.elements.forEachIndexed { index, element -> element.visitTexts { topOf[it] = index } }
     val out = sortedMapOf<Int, MutableList<Highlight>>()
     for (h in sketches) {
-        val last = locator.ranges(h.text, h.prefix, h.start).keys.maxOrNull()
+        val keys = locator.ranges(h.text, h.prefix, h.start).keys
+        val last = if (byStart) keys.minOrNull() else keys.maxOrNull()
         val top = last?.let { texts.getOrNull(it) }?.let { topOf[it] } ?: article.elements.lastIndex
         out.getOrPut(top) { mutableListOf() } += h
     }

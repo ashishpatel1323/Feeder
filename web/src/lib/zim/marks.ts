@@ -10,7 +10,8 @@
  * the page's body (every text node, see textOf) and a few characters before it.
  */
 import { anchorOf, locateRange, textOf } from '../textanchor'
-import { injectSketchStyles, parseSketch, placeStrip, removeStrips, sketchStrip, type SketchColor } from '../sketch'
+import { injectSketchStyles, isDarkPage, parseSketch, placeStrip, removeStrips, sketchStrip, type SketchColor } from '../sketch'
+import { injectCommentStyles, placeComments } from '../comments'
 
 export const ZIM_ITEM_PREFIX = 'zim:\n'
 
@@ -32,6 +33,10 @@ export interface PageMark {
   color: string
   /** Margin sketches only: the drawing (lib/sketch.ts), shown as a strip after the paragraph. */
   sketch?: string
+  /** The comment on the highlight (the `note` field), shown under its paragraph. */
+  note?: string | null
+  createdAt?: number
+  modifiedAt?: number | null
 }
 
 type HighlightWindow = Window & { CSS?: typeof CSS; Highlight?: typeof Highlight }
@@ -75,8 +80,11 @@ export function rangeAt(root: Node, start: number, end: number): Range | null {
   return null
 }
 
-/** Paints the highlights on the page; returns where each one is (for taps). */
-export function paintHighlights(doc: Document, marks: PageMark[]): Map<string, Range> {
+/**
+ * Paints the highlights on the page, and their comments under their paragraphs; returns where
+ * each highlight is (for taps). `paper`: the app's e-ink theme (black on white comments).
+ */
+export function paintHighlights(doc: Document, marks: PageMark[], opts: { paper?: boolean } = {}): Map<string, Range> {
   const w = doc.defaultView as HighlightWindow | null
   const out = new Map<string, Range>()
   const root = doc.body
@@ -94,6 +102,10 @@ export function paintHighlights(doc: Document, marks: PageMark[]): Map<string, R
     const color = COLORS.includes(m.color) ? m.color : 'yellow'
     byColor.set(color, [...(byColor.get(color) ?? []), r])
   }
+  // Comments hold no text, so the ranges above stay where they are
+  const withComments = marks.filter((m) => !m.sketch && m.note?.trim() && out.has(m.id))
+  if (withComments.length) injectCommentStyles(doc, isDarkPage(doc), opts.paper)
+  placeComments(root, full, withComments)
   const registry = w?.CSS && 'highlights' in w.CSS ? w.CSS.highlights : null
   if (registry && w?.Highlight) {
     for (const c of COLORS) {

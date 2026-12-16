@@ -381,6 +381,10 @@ class Repository(
 
     fun setFastReading(value: Boolean) = settingsStore.setFastReading(value)
 
+    val showComments = settingsStore.showComments
+
+    fun setShowComments(value: Boolean) = settingsStore.setShowComments(value)
+
     val useDynamicTheme = settingsStore.useDynamicTheme
 
     fun setUseDynamicTheme(value: Boolean) = settingsStore.setUseDynamicTheme(value)

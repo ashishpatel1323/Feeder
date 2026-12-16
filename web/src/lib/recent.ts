@@ -422,7 +422,7 @@ export const FILTERS: { id: RecentFilter; label: string }[] = [
   { id: 'playlist', label: 'Playlists' },
   { id: 'books', label: 'Books' },
   { id: 'media', label: 'Player' },
-  { id: 'marks', label: 'Highlights & notes' },
+  { id: 'marks', label: 'Highlights & comments' },
   { id: 'feed', label: 'Feeds' },
 ]
 
@@ -489,11 +489,11 @@ export const TYPE_LABEL: Record<RecentType, string> = {
   zim: 'ZIM page',
   media: 'Player',
   highlight: 'Highlight',
-  note: 'Note',
+  note: 'Comment',
   feed: 'Feed',
 }
 
 /** "the article", "the video"…: what removing an entry does not delete. */
 export function thingText(t: RecentType): string {
-  return { article: 'article', youtube: 'video', podcast: 'episode', audiobook: 'audiobook', ebook: 'ebook', zim: 'page', media: 'file', highlight: 'highlight', note: 'note', feed: 'feed' }[t]
+  return { article: 'article', youtube: 'video', podcast: 'episode', audiobook: 'audiobook', ebook: 'ebook', zim: 'page', media: 'file', highlight: 'highlight', note: 'comment', feed: 'feed' }[t]
 }

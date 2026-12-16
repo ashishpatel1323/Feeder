@@ -30,6 +30,8 @@ export interface Settings {
   readerTextSize: number | null
   /** Bold the start of every word in the reader ("fast reading"). */
   fastReading: boolean
+  /** Comments on highlights show on the page without a tap (articles, ZIM pages); off = small bubbles. */
+  showComments: boolean
   readAloudRate: number
   readAloudVoice: string
   readAloudAutoContinue: boolean
@@ -81,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   readerTextSize: null,
   fastReading: false,
+  showComments: true,
   readAloudRate: 1,
   readAloudVoice: '',
   readAloudAutoContinue: true,

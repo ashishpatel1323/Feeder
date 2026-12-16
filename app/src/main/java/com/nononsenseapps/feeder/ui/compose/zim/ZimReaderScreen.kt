@@ -39,15 +39,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -79,7 +76,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -87,9 +83,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nononsenseapps.feeder.ApplicationCoroutineScope
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
@@ -106,11 +102,10 @@ import com.nononsenseapps.feeder.model.videosummary.VideoSummariser
 import com.nononsenseapps.feeder.model.videosummary.zimSummaryKey
 import com.nononsenseapps.feeder.model.zim.ZimLibrary
 import com.nononsenseapps.feeder.model.zim.ZimWebContent
-import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
-import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
 import com.nononsenseapps.feeder.ui.compose.ebooks.ttsIdOf
+import com.nononsenseapps.feeder.ui.compose.highlights.CommentsToggleButton
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPlace
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
@@ -122,10 +117,12 @@ import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
+import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
 import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
 import com.nononsenseapps.feeder.ui.compose.utils.KeepScreenOn
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -140,7 +137,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
-import java.util.UUID
 
 /** Text selected on a page, anchored like an article highlight (see web/src/lib/zim/marks.ts). */
 private data class ZimSelection(
@@ -190,14 +186,10 @@ fun ZimReaderScreen(
     val highlightStore: HighlightStore by di.instance()
     val ttsStateHolder: TTSStateHolder by di.instance()
     val repository: Repository by di.instance()
-    // Reading view: ZIM pages show their main text like an article, at the reader's text size,
-    // unless this book is set to show its original pages (lib/zim/readingview.ts)
-    val readerSp = rememberReaderTextSp()
-    val textSizePx = with(LocalDensity.current) { readerSp.sp.toDp().value }
-    var textSizeSheet by remember { mutableStateOf(false) }
-    val zimPrefs = remember { context.getSharedPreferences("zim", android.content.Context.MODE_PRIVATE) }
-    var originalPages by remember(bookId) { mutableStateOf(zimPrefs.getBoolean("original:$bookId", false)) }
-    val readingDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Pages always show as they were saved (the old Reading view is gone). Comments on highlights
+    // show under their paragraphs unless hidden with the top bar's Comments button
+    val showComments by repository.showComments.collectAsStateWithLifecycle()
+    val paper = LocalPaperMode.current
     val recentHistory: com.nononsenseapps.feeder.model.history.CentralHistoryRecorder by di.instance()
 
     /** The page shown, as its path in the book; null until a page of the book has loaded. */
@@ -277,6 +269,9 @@ fun ZimReaderScreen(
                         "start" to JsonPrimitive(it.start),
                         "prefix" to JsonPrimitive(it.prefix),
                         "color" to JsonPrimitive(it.color),
+                        "note" to JsonPrimitive(it.note),
+                        "createdAt" to JsonPrimitive(it.createdAt),
+                        "modifiedAt" to JsonPrimitive(it.modifiedAt),
                     ) + (it.sketch?.let { sk -> mapOf("sketch" to JsonPrimitive(sk)) } ?: emptyMap()) +
                         // Old page handwriting: the page shows it as a margin sketch
                         (it.ink?.let { ink -> mapOf("ink" to JsonPrimitive(ink)) } ?: emptyMap()),
@@ -289,9 +284,8 @@ fun ZimReaderScreen(
     val currentPageTitle by rememberUpdatedState(pageTitle)
     val currentBookTitle by rememberUpdatedState(bookTitle)
     val currentTtsId by rememberUpdatedState(ttsId)
-    val currentTextSize by rememberUpdatedState(textSizePx)
-    val currentOriginal by rememberUpdatedState(originalPages)
-    val currentReadingDark by rememberUpdatedState(readingDark)
+    val currentShowComments by rememberUpdatedState(showComments)
+    val currentPaper by rememberUpdatedState(paper)
     val currentItemKey by rememberUpdatedState(itemKey)
     val bridge =
         remember(bookId) {
@@ -590,10 +584,9 @@ fun ZimReaderScreen(
                             IconButton(onClick = { searching = true }) {
                                 Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.zim_search_in, bookTitle))
                             }
-                            if (!originalPages) {
-                                IconButton(onClick = { textSizeSheet = true }) {
-                                    Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.reader_text_size))
-                                }
+                            val pageComments = pageHighlights.count { it.sketch == null && it.ink == null && it.note.isNotBlank() }
+                            if (pageComments > 0) {
+                                CommentsToggleButton(count = pageComments, shown = showComments, onToggle = { repository.setShowComments(!showComments) })
                             }
                             IconButton(onClick = { highlightsSheet = true }) {
                                 Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
@@ -603,19 +596,6 @@ fun ZimReaderScreen(
                             }
                             IconButton(onClick = { if (reading) ttsStateHolder.play() else js("window.feederZim&&feederZim.ttsText()") }, enabled = pagePath != null) {
                                 Icon(Icons.Outlined.Headphones, contentDescription = stringResource(R.string.ebook_listen))
-                            }
-                            run {
-                                // Reading view (the main text at your text size) or the site as it was saved
-                                IconButton(onClick = {
-                                    originalPages = !originalPages
-                                    zimPrefs.edit().putBoolean("original:$bookId", originalPages).apply()
-                                    webView?.reload()
-                                }) {
-                                    Icon(
-                                        if (originalPages) Icons.Outlined.Article else Icons.Outlined.Language,
-                                        contentDescription = stringResource(if (originalPages) R.string.zim_reading_view else R.string.zim_original_page),
-                                    )
-                                }
                             }
                             IconButton(onClick = { mainPath?.let { open(it) } }) {
                                 Icon(Icons.Outlined.Home, contentDescription = stringResource(R.string.zim_main_page))
@@ -681,7 +661,7 @@ fun ZimReaderScreen(
                                             view: WebView,
                                             request: WebResourceRequest,
                                         ): WebResourceResponse? {
-                                            // The app's fonts, for the reading view (same page on every device)
+                                            // The app's fonts (pages may ask for them)
                                             if (request.url.host == ZimWebContent.HOST &&
                                                 request.url.path
                                                     .orEmpty()
@@ -756,9 +736,8 @@ fun ZimReaderScreen(
                                             // History: every page shown is its own entry
                                             at?.let { (_, path) -> recentHistory.zimPage(bookId, path, pageTitle, currentBookTitle) }
                                             if (at != null && script != null) {
-                                                val readingOn = !currentOriginal
                                                 view.evaluateJavascript(
-                                                    "window.FEEDER_ZIM_READING={on:$readingOn,fontBase:'https://${ZimWebContent.HOST}/__feeder/fonts/',dark:$currentReadingDark,textSize:$currentTextSize};",
+                                                    "window.FEEDER_ZIM_LOOK={comments:$currentShowComments,paper:$currentPaper};",
                                                     null,
                                                 )
                                                 view.evaluateJavascript(script, null)
@@ -788,9 +767,8 @@ fun ZimReaderScreen(
         }
     }
 
-    // Text size changed: the reading view reflows at once
-    LaunchedEffect(textSizePx, pageLoads) { js("window.feederZim&&feederZim.setTextSize&&feederZim.setTextSize($textSizePx)") }
-    if (textSizeSheet) ReaderTextSizeSheet(onDismiss = { textSizeSheet = false })
+    // Comments shown or hidden (top bar): the page follows at once
+    LaunchedEffect(showComments, pageLoads) { js("window.feederZim&&feederZim.setCommentsShown&&feederZim.setCommentsShown($showComments)") }
     sketchingNew?.let { sel ->
         SketchEditorDialog(
             quote = sel.text,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
@@ -48,11 +49,14 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -132,8 +136,14 @@ fun HighlightSheet(
     onCopy: (String) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    // Opened from Comment (selection menu or a tap on a comment): the comment field has the focus
+    startCommenting: Boolean = false,
 ) {
     var color by rememberSaveable(existing?.id, text) { mutableStateOf(existing?.highlightColor ?: HighlightColor.YELLOW) }
+    val commentFocus = remember { FocusRequester() }
+    if (startCommenting) {
+        LaunchedEffect(Unit) { runCatching { commentFocus.requestFocus() } }
+    }
     var note by rememberSaveable(existing?.id, text) { mutableStateOf(existing?.note ?: "") }
     val dirtyNote = existing != null && note.trim() != existing.note
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -142,7 +152,13 @@ fun HighlightSheet(
             modifier = Modifier.padding(start = FeederTokens.Space.xl, end = FeederTokens.Space.xl, bottom = FeederTokens.Space.xl),
         ) {
             Text(
-                stringResource(if (existing != null) R.string.highlight_edit else R.string.highlight_new),
+                stringResource(
+                    when {
+                        existing != null -> R.string.highlight_edit
+                        startCommenting -> R.string.comment_new
+                        else -> R.string.highlight_new
+                    },
+                ),
                 style = MaterialTheme.typography.titleLarge,
             )
             QuotePreview(text, color)
@@ -159,7 +175,7 @@ fun HighlightSheet(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text(stringResource(R.string.highlight_note_hint)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(commentFocus),
                 minLines = 2,
             )
             FlowRow(
@@ -167,10 +183,10 @@ fun HighlightSheet(
                 verticalArrangement = Arrangement.spacedBy(FeederTokens.Space.xs),
             ) {
                 if (existing == null) {
-                    Button(onClick = { onSave(color, note) }) {
-                        Icon(Icons.Outlined.BorderColor, contentDescription = null)
+                    Button(onClick = { onSave(color, note) }, enabled = !startCommenting || note.isNotBlank()) {
+                        Icon(if (note.isNotBlank()) Icons.AutoMirrored.Outlined.Comment else Icons.Outlined.BorderColor, contentDescription = null)
                         Spacer(Modifier.width(FeederTokens.Space.sm))
-                        Text(stringResource(R.string.highlight_action))
+                        Text(stringResource(if (note.isNotBlank() || startCommenting) R.string.comment_action else R.string.highlight_action))
                     }
                 } else {
                     Button(onClick = { onSave(color, note) }, enabled = dirtyNote) {

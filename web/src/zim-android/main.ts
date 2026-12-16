@@ -7,7 +7,7 @@
  * through `FeederZim` (a JavaScript interface) and is driven through `window.feederZim`.
  */
 import { indexText, rangeFor, type TextIndex } from '../ebook-android/textindex'
-import { applyZimReadingView, setZimReadingSize } from '../lib/zim/readingview'
+import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
 import { withInkSketches } from '../lib/sketch'
 import { selectionBox } from '../lib/selectionBox'
 import { firstVisibleText, highlightAt, injectMarkStyles, keepInView, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
@@ -31,9 +31,10 @@ if (!w.feederZim && document.body) {
   let following = true
   let lastMark: Range | null = null
 
-  // Reading view: the page's main text like an article, at the app's text size (the app says so)
-  const reading = (w as unknown as { FEEDER_ZIM_READING?: { on: boolean; fontBase: string; dark: boolean; textSize?: number } }).FEEDER_ZIM_READING
-  if (reading?.on) applyZimReadingView(document, reading.fontBase, reading.dark, reading.textSize ?? 18)
+  // Pages always show as they were saved. The app says whether comments show and if it is in Paper
+  const look = (w as unknown as { FEEDER_ZIM_LOOK?: { comments?: boolean; paper?: boolean } }).FEEDER_ZIM_LOOK ?? {}
+  let commentsShown = look.comments !== false
+  setCommentsShown(document.body, commentsShown)
 
   injectMarkStyles(document)
 
@@ -64,6 +65,13 @@ if (!w.feederZim && document.body) {
     (e) => {
       if (document.getSelection()?.isCollapsed === false) return
       if ((e.target as Element | null)?.closest?.('a[href]')) return
+      // A tap on a comment: hidden comments open one at a time; else it opens to edit
+      const card = commentAt(e.target)
+      if (card?.dataset.hl) {
+        if (!commentsShown && !card.classList.contains('open')) toggleOneComment(card)
+        else bridge.onHighlightTap(card.dataset.hl)
+        return
+      }
       // A tap on a margin sketch opens it (sketches are highlights with a drawing)
       const sketch = sketchAt(e.target)
       if (sketch) {
@@ -94,7 +102,7 @@ if (!w.feederZim && document.body) {
   w.feederZim = {
     setHighlights(json: string) {
       const marks = withInkSketches(JSON.parse(json) as (PageMark & { ink?: string })[])
-      painted = paintHighlights(document, marks.filter((m) => !m.ink || m.sketch))
+      painted = paintHighlights(document, marks.filter((m) => !m.ink || m.sketch), { paper: look.paper })
       if (scrollWanted && painted.has(scrollWanted)) {
         scrollToRange(document, painted.get(scrollWanted)!)
         scrollWanted = null
@@ -105,9 +113,10 @@ if (!w.feederZim && document.body) {
       if (r) scrollToRange(document, r)
       else scrollWanted = id
     },
-    /** The reading view's text size (dp = CSS px), when it changes in the app. */
-    setTextSize(px: number) {
-      if (reading?.on) setZimReadingSize(document, px)
+    /** Shows comments under their paragraphs, or hides them as small bubbles (the top bar's Comments button). */
+    setCommentsShown(on: boolean) {
+      commentsShown = on
+      setCommentsShown(document.body, on)
     },
     /** About a screen down (1) or up (-1). */
     pageBy(dir: number) {

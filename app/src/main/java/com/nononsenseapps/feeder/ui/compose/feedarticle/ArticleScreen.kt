@@ -89,6 +89,7 @@ import com.nononsenseapps.feeder.ui.compose.components.TranslationProgressConten
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.highlights.ArticleHighlightsHost
 import com.nononsenseapps.feeder.ui.compose.highlights.ArticleHighlightsState
+import com.nononsenseapps.feeder.ui.compose.highlights.CommentsToggleButton
 import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeSheet
 import com.nononsenseapps.feeder.ui.compose.html.ColumnArticleContent
 import com.nononsenseapps.feeder.ui.compose.item.ItemHeader
@@ -499,6 +500,14 @@ fun ArticleScreen(
                         }
                     },
                     actions = {
+                        // Comments on highlights: shown on the page, this hides them as bubbles
+                        if (highlights != null && highlights.commentCount > 0) {
+                            CommentsToggleButton(
+                                count = highlights.commentCount,
+                                shown = highlights.showComments,
+                                onToggle = highlights.onToggleComments,
+                            )
+                        }
                         ArticleTopBarActions(
                             saved = viewState.isBookmarked,
                             onToggleSave = onToggleBookmark,
