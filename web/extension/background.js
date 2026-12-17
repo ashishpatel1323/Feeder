@@ -1,3 +1,7 @@
+// Highlights, comments and summaries on any web page, kept in Feeder's sync (built from
+// web/src/extension/sync.ts by `npm run build:extension`)
+importScripts('sync.js')
+
 // The static rule (rules.json) covers pages Feeder opens in its frame. A link clicked inside that
 // page loads from the site itself, so this adds a rule for frames in Feeder's own tabs as well,
 // and takes it away as soon as the tab leaves Feeder, so other sites keep every protection.

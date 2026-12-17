@@ -262,7 +262,7 @@ export function floatComments(doc: Document) {
   const placed = boxes
     .map((b) => ({ b, home: b.parentElement!, r: b.parentElement!.getBoundingClientRect() }))
     .filter((x) => x.home !== body)
-  if (!placed.length || placed.some((x) => view - x.r.right < FLOAT_MIN)) return
+  if (!placed.length || placed.some((x) => view - x.r.right < FLOAT_MIN || somethingBeside(body, x.home, x.r, Math.min(300, view - x.r.right - 40)))) return
   const layer = el(doc, 'feeder-cm-layer')
   layer.id = 'feeder-cm-layer'
   body.append(layer)
@@ -280,6 +280,28 @@ export function floatComments(doc: Document) {
     b.style.top = `${top}px`
     below = top + b.offsetHeight
   }
+}
+
+/**
+ * Whether the page shows something of its own where a paragraph's comments would go in the right
+ * margin (a site's sidebar or menu beside the text), so the cards would cover it: a visible
+ * sibling of the paragraph or of one of its containers, to the right of it, at its height.
+ */
+function somethingBeside(body: HTMLElement, home: Element, r: DOMRect, width: number): boolean {
+  const left = r.right + 20
+  const right = left + width
+  const top = r.top
+  const bottom = r.top + Math.max(r.height, 120)
+  for (let el: Element | null = home; el && el !== body; el = el.parentElement) {
+    for (const sib of el.parentElement?.children ?? []) {
+      if (sib === el || sib.classList.contains('feeder-cm-layer') || sib.classList.contains('feeder-cn-layer')) continue
+      const b = sib.getBoundingClientRect()
+      if (!b.width || !b.height || b.right <= left || b.left >= right || b.bottom <= top || b.top >= bottom) continue
+      if (b.left < r.right - 1) continue // spans the text's own column too: a container, not a sidebar
+      return true
+    }
+  }
+  return false
 }
 
 /** The comment card under a tap, if any. */
