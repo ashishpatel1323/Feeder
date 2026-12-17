@@ -19,7 +19,8 @@ import { authorString, bookCss, injectCsp, langString, type ReaderPrefs } from '
 import { indexText, rangeFor, type TextIndex } from './textindex'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
 import { withInkSketches } from '../lib/sketch'
-import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
+import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 
 interface Bridge {
   onOpened(json: string): void
@@ -53,13 +54,21 @@ let highlights = new Map<string, string>()
 type SketchMark = { id: string; cfi: string; color: string; sketch: string }
 let sketches: SketchMark[] = []
 
-type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string }
+/** Comments on highlights: cards under their paragraph (lib/comments.ts), hidden to bubbles from the app's top bar. */
+type CommentMark = { id: string; cfi: string; color: string; note: string; createdAt?: number; modifiedAt?: number | null }
+let comments: CommentMark[] = []
+let commentLook = { shown: true, paper: false }
+
+type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string; note?: string | null; createdAt?: number; modifiedAt?: number | null }
 /** Splits the app's list: plain highlights by CFI and sketches (old page handwriting shows as a sketch). */
 function readHighlights(json: string) {
   const all = JSON.parse(json) as HighlightJson[]
   const fixed = !!view?.isFixedLayout
   const marks = withInkSketches(all)
   sketches = marks.filter((h) => h.sketch).map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, sketch: h.sketch! }))
+  comments = all
+    .filter((h) => !h.sketch && !h.ink && h.note?.trim())
+    .map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, note: h.note!.trim(), createdAt: h.createdAt, modifiedAt: h.modifiedAt }))
   return new Map(marks.filter((h) => !h.ink && (!h.sketch || fixed)).map((h) => [h.cfi, h.color]))
 }
 
@@ -77,6 +86,12 @@ function applyPrefs() {
   setStyles(view, bookCss(prefs, appDark, prefs.textSize))
   const bg = { light: '#ffffff', sepia: '#f4ecd8', dark: '#111412' }[prefs.theme === 'auto' ? (appDark ? 'dark' : 'light') : prefs.theme]
   document.documentElement.style.setProperty('--bg', bg)
+  // The cards' colours follow the page's
+  replaceBookComments(view, comments, { paper: commentLook.paper })
+}
+
+function showCommentsEverywhere() {
+  for (const { doc } of view?.renderer?.getContents() ?? []) if (doc) setCommentsShown(doc.documentElement, commentLook.shown)
 }
 
 async function open(url: string, name: string, cfi: string | null, prefsJson: string, dark: boolean, highlightsJson: string) {
@@ -179,6 +194,8 @@ function listen(v: FoliateView) {
     markFixedPage(v, doc)
     drawFixedHighlights(v, doc, index, [...highlights].map(([cfi, color]) => ({ cfi, color })))
     placeBookSketches(v, doc, index, sketches)
+    placeBookComments(v, doc, index, comments, { paper: commentLook.paper })
+    setCommentsShown(doc.documentElement, commentLook.shown)
     if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
     let selTimer = 0
     const sendSelection = (delay: number) => {
@@ -206,6 +223,14 @@ function listen(v: FoliateView) {
       bridge.onContextMenu(selected, cfi)
     })
     doc.addEventListener('click', (c) => {
+      // A tap on a comment opens its highlight in the app; with comments hidden, a bubble opens just that one
+      const card = commentAt(c.target)
+      if (card) {
+        if (!commentLook.shown && !card.classList.contains('open')) return toggleOneComment(card)
+        const h = comments.find((x) => x.id === card.dataset.hl)
+        if (h) bridge.onHighlightTap(h.cfi)
+        return
+      }
       // A tap on a margin sketch opens it (the app finds it by its CFI, like a highlight)
       const strip = (c.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
       const sk = strip?.dataset.sketch ? sketches.find((x) => x.id === strip.dataset.sketch) : undefined
@@ -352,14 +377,26 @@ function ttsClear() {
   },
   setHighlights(json: string) {
     const before = JSON.stringify(sketches)
+    const commentsBefore = JSON.stringify(comments)
     const next = readHighlights(json)
     if (JSON.stringify(sketches) !== before) replaceBookSketches(view, sketches)
+    if (JSON.stringify(comments) !== commentsBefore) {
+      replaceBookComments(view, comments, { paper: commentLook.paper })
+      showCommentsEverywhere()
+    }
     if (view) {
       for (const [cfi, color] of next) if (highlights.get(cfi) !== color) void view.addAnnotation({ value: cfi, color })
       for (const cfi of highlights.keys()) if (!next.has(cfi)) void view.deleteAnnotation({ value: cfi })
     }
     highlights = next
     redrawFixedHighlights(view, [...next].map(([cfi, color]) => ({ cfi, color })))
+  },
+  /** Comments shown (or hidden to bubbles), and Paper (e-ink) look: from the app's settings */
+  setCommentLook(shown: boolean, paper: boolean) {
+    const paperChanged = paper !== commentLook.paper
+    commentLook = { shown, paper }
+    if (paperChanged) replaceBookComments(view, comments, { paper })
+    showCommentsEverywhere()
   },
   goTo: (target: string) => void view?.goTo(target),
   goToFraction: (f: number) => void view?.goToFraction(f),

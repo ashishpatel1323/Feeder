@@ -33,7 +33,7 @@
   <string name="ebook_publisher_font">Use the book\'s own fonts</string>
   <string name="ebook_listen">Listen</string>
   <string name="ebook_highlight">Highlight</string>
-  <string name="ebook_note_hint">Add a note</string>
+  <string name="ebook_note_hint">Add a comment</string>
   <string name="ebook_save_note">Save note</string>
   <string name="ebook_copy">Copy</string>
   <string name="ebook_share">Share</string>

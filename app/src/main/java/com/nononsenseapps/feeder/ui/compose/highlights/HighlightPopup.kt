@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -247,7 +247,7 @@ fun HighlightPopup(
                         Swatch(c, on = c == existing?.highlightColor) { act { actions.onSave(c, note) } }
                     }
                     VerticalDivider(Modifier.height(24.dp).padding(horizontal = FeederTokens.Space.xs))
-                    Action(Icons.AutoMirrored.Outlined.StickyNote2, R.string.ebook_note_hint) {
+                    Action(Icons.AutoMirrored.Outlined.Comment, R.string.ebook_note_hint) {
                         if (!noteOpen) onNote()
                         noteOpen = !noteOpen
                     }
