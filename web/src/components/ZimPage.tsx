@@ -353,7 +353,8 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
         actions,
         source: zimSource(b.file),
         addedAt: Date.parse(b.date) || undefined,
-        details: { kind: 'zim', key: mk, fileTitle: b.title },
+        // Details set while it was only in Dropbox may be under a copy's name ("site-1"): keep finding them once downloaded
+        details: { kind: 'zim', key: detailsOf.has(mk) ? mk : zimDetailsKey(b.file, detailsOf.keys()), fileTitle: b.title },
       }
     }).map((i) => withDetails(i, detailsOf.get(i.details!.key))),
     ...onlyInDropbox.map((f): ShelfItem => {

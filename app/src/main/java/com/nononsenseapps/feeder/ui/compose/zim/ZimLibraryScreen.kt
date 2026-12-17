@@ -198,6 +198,8 @@ fun ZimLibraryScreen(
             val copy = remote?.firstOrNull { library.sameZim(book, it) }
             val up = jobs.firstOrNull { it.key == "up:${book.file.name}" }
             val markKey = ShelfStatusRules.key(ShelfStatusRules.ZIM, book.id)
+            // Details set while it was only in Dropbox may be under a copy's name ("site-1"): keep finding them once downloaded
+            val detailsKey = if (markKey in bookDetails) markKey else library.detailsKey(book.file.name, bookDetails.keys)
             val opened = lastOpened[book.id] ?: 0
             // A site has no end, so it never becomes Completed by itself
             val auto = ShelfStatusRules.auto(null, opened = opened > 0 || library.lastPath(book.id) != null, canFinish = false)
@@ -208,7 +210,7 @@ fun ZimLibraryScreen(
                 onStatus = { marks.setStatus(markKey, it) },
                 source = BookMeta.zimSource(book.file.name),
                 addedAt = book.file.lastModified(),
-                details = ShelfDetails(ShelfStatusRules.ZIM, markKey, book.title),
+                details = ShelfDetails(ShelfStatusRules.ZIM, detailsKey, book.title),
                 key = "local:${book.id}",
                 title = book.title,
                 subtitle = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.description(book.description),
@@ -243,7 +245,7 @@ fun ZimLibraryScreen(
                             },
                         )
                     },
-            ).withDetails(bookDetails[markKey])
+            ).withDetails(bookDetails[detailsKey])
         } +
             onlyInDropbox.map { f ->
                 val down = jobs.firstOrNull { it.label == f.name }
