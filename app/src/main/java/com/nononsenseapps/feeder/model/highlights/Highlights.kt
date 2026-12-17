@@ -17,11 +17,13 @@ enum class HighlightColor(
     val swatch: Long,
     /** Stronger color for strokes on share images. */
     val ink: Long,
+    /** Darkest: comment numbers (white on it) and underlines, as the web's --hl-ink-*. */
+    val mark: Long,
 ) {
-    YELLOW("yellow", 0xFFFFE066, 0xFFFFD43B),
-    GREEN("green", 0xFFB7EBC8, 0xFF5CC583),
-    BLUE("blue", 0xFFBCDCFF, 0xFF5AA5F0),
-    PINK("pink", 0xFFF6C3E0, 0xFFE07BB4),
+    YELLOW("yellow", 0xFFFFE066, 0xFFFFD43B, 0xFFD9A800),
+    GREEN("green", 0xFFB7EBC8, 0xFF5CC583, 0xFF2FA86A),
+    BLUE("blue", 0xFFBCDCFF, 0xFF5AA5F0, 0xFF3B82F6),
+    PINK("pink", 0xFFF6C3E0, 0xFFE07BB4, 0xFFDB4F9B),
     ;
 
     companion object {

@@ -247,7 +247,7 @@ export function bookHighlightDraw(highlight: DrawFn, cfi: string, color: string,
     const label = String(n)
     const w = Math.max(15, 6 + label.length * 7)
     const x = last.right + 1
-    const y = last.top - 6
+    const y = last.top - 9
     g.append(make('rect', { x, y, width: w, height: 15, rx: 7.5, fill: ink, 'fill-opacity': 1 }))
     const t = make('text', { x: x + w / 2, y: y + 11, 'text-anchor': 'middle', fill: '#fff', 'fill-opacity': 1, 'font-family': 'system-ui, -apple-system, sans-serif', 'font-size': 10, 'font-weight': 700 })
     t.textContent = label

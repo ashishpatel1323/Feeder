@@ -212,7 +212,7 @@ export function placeNumberDots(doc: Document, items: { id: string; n: number; c
       dots[i].style.display = last ? '' : 'none'
       if (!last) return
       dots[i].style.left = `${last.right - origin.left + 1}px`
-      dots[i].style.top = `${last.top - origin.top - 6}px`
+      dots[i].style.top = `${last.top - origin.top - 9}px`
     })
   }
   place()

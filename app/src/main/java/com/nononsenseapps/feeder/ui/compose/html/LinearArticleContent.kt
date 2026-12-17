@@ -11,18 +11,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import com.nononsenseapps.feeder.ui.compose.highlights.visitTexts
-import com.nononsenseapps.feeder.ui.compose.highlights.ParagraphComments
-import com.nononsenseapps.feeder.ui.compose.highlights.SketchChip
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -61,15 +56,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -78,10 +77,13 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -93,6 +95,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -140,15 +143,24 @@ import com.nononsenseapps.feeder.ui.compose.coil.RestrainedFillWidthScaling
 import com.nononsenseapps.feeder.ui.compose.coil.RestrainedFitScaling
 import com.nononsenseapps.feeder.ui.compose.coil.rememberTintedVectorPainter
 import com.nononsenseapps.feeder.ui.compose.feedarticle.YouTubeVideoBlock
+import com.nononsenseapps.feeder.ui.compose.highlights.CommentDot
+import com.nononsenseapps.feeder.ui.compose.highlights.HighlightMark
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightTextColor
+import com.nononsenseapps.feeder.ui.compose.highlights.LocalCommentDots
+import com.nononsenseapps.feeder.ui.compose.highlights.LocalCommentNumbers
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalHighlightMarks
 import com.nononsenseapps.feeder.ui.compose.highlights.LocalUserHighlights
+import com.nononsenseapps.feeder.ui.compose.highlights.ParagraphComments
+import com.nononsenseapps.feeder.ui.compose.highlights.SketchChip
 import com.nononsenseapps.feeder.ui.compose.highlights.SketchStrip
 import com.nononsenseapps.feeder.ui.compose.highlights.background
+import com.nononsenseapps.feeder.ui.compose.highlights.commentDots
+import com.nononsenseapps.feeder.ui.compose.highlights.commentNumbers
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightLocator
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightMarks
 import com.nononsenseapps.feeder.ui.compose.highlights.highlightTexts
 import com.nononsenseapps.feeder.ui.compose.highlights.sketchStrips
+import com.nononsenseapps.feeder.ui.compose.highlights.visitTexts
 import com.nononsenseapps.feeder.ui.compose.images.rememberImageViewer
 import com.nononsenseapps.feeder.ui.compose.layouts.Table
 import com.nononsenseapps.feeder.ui.compose.layouts.TableCell
@@ -170,6 +182,7 @@ import com.nononsenseapps.feeder.ui.compose.theme.CodeBlockBackground
 import com.nononsenseapps.feeder.ui.compose.theme.CodeInlineStyle
 import com.nononsenseapps.feeder.ui.compose.theme.LinkTextStyle
 import com.nononsenseapps.feeder.ui.compose.theme.LocalDimens
+import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.ui.compose.theme.LocalTypographySettings
 import com.nononsenseapps.feeder.ui.compose.theme.OnCodeBlockBackground
 import com.nononsenseapps.feeder.ui.compose.theme.hasImageAspectRatioInReader
@@ -252,9 +265,21 @@ fun ColumnArticleContent(
         remember(articleContent, locator, userHighlights?.list) {
             userHighlights?.let { sketchStrips(articleContent, locator, it.sketches) } ?: emptyMap()
         }
-    val commentsAt =
+    // Comments are numbered in reading order: the card and a dot after the words show the number
+    val commentNumbers =
         remember(articleContent, locator, userHighlights?.list) {
-            userHighlights?.let { sketchStrips(articleContent, locator, it.commented, byStart = true) } ?: emptyMap()
+            userHighlights?.let { commentNumbers(locator, it.commented) } ?: emptyMap()
+        }
+    val dots =
+        remember(articleContent, locator, commentNumbers) {
+            userHighlights?.let { commentDots(articleContent, locator, it.commented, commentNumbers) } ?: emptyMap()
+        }
+    val commentsAt =
+        remember(articleContent, locator, userHighlights?.list, commentNumbers) {
+            userHighlights
+                ?.let { sketchStrips(articleContent, locator, it.commented, byStart = true) }
+                ?.mapValues { (_, list) -> list.sortedBy { commentNumbers[it.id] ?: Int.MAX_VALUE } }
+                ?: emptyMap()
         }
     val currentOnReadAloudFrom by rememberUpdatedState(onReadAloudFrom)
     val tapHandler =
@@ -270,6 +295,8 @@ fun ColumnArticleContent(
     CompositionLocalProvider(
         LocalSpeechHighlights provides highlights,
         LocalHighlightMarks provides marks,
+        LocalCommentDots provides dots,
+        LocalCommentNumbers provides commentNumbers,
         LocalSpeechWordHighlights provides wordHighlights,
         LocalSpeechFocusTarget provides focusTarget,
         LocalReadAloudTapHandler provides tapHandler,
@@ -378,6 +405,7 @@ fun ColumnArticleContent(
                                 if (elementComments.isNotEmpty() && userHighlights != null) {
                                     ParagraphComments(
                                         comments = elementComments,
+                                        numbers = commentNumbers,
                                         shown = userHighlights.showComments,
                                         onOpen = { userHighlights.onTap(it) },
                                         modifier = Modifier.width(readerWidth),
@@ -857,6 +885,10 @@ fun LinearTextContent(
             val original = linearText.toAnnotatedString(idToIndex = idToIndex, onLinkClick = onLinkClick)
             val range = LocalSpeechHighlights.current[linearText]
             val marks = LocalHighlightMarks.current[linearText].orEmpty()
+            val dots = LocalCommentDots.current[linearText].orEmpty()
+            val numbered = LocalCommentNumbers.current
+            val dotMeasurer = rememberTextMeasurer()
+            val paper = LocalPaperMode.current
             val userHighlights = LocalUserHighlights.current
             val density = LocalDensity.current
             val wordRange = LocalSpeechWordHighlights.current[linearText]
@@ -1016,6 +1048,15 @@ fun LinearTextContent(
                                     Modifier
                                 } else {
                                     Modifier.readAloudTap { onTextTap(it) }
+                                },
+                            ).then(
+                                if (dots.isEmpty() && marks.none { it.id in numbered }) {
+                                    Modifier
+                                } else {
+                                    Modifier.drawWithContent {
+                                        drawContent()
+                                        layoutHolder[0]?.let { drawCommentMarks(it, marks, numbered, dots, dotMeasurer, paper) }
+                                    }
                                 },
                             ),
                 )
@@ -2061,4 +2102,46 @@ private fun MarginPenSpot(
             }
         },
     )
+}
+
+/**
+ * Highlights with a comment: underlined in their colour, with the comment's number in a dot after
+ * the last word (the card under the paragraph has the same number). Drawn over the text, so the
+ * text and its offsets (read aloud, taps) stay as they are.
+ */
+private fun DrawScope.drawCommentMarks(
+    layout: TextLayoutResult,
+    marks: List<HighlightMark>,
+    numbered: Map<String, Int>,
+    dots: List<CommentDot>,
+    measurer: TextMeasurer,
+    paper: Boolean,
+) {
+    val length = layout.layoutInput.text.length
+    if (length == 0) return
+    val line = 2.dp.toPx()
+    for (m in marks) {
+        if (m.id !in numbered) continue
+        val a = m.range.first.coerceIn(0, length - 1)
+        val b = m.range.last.coerceIn(0, length - 1)
+        val ink = if (paper) Color.Black else Color(m.color.mark)
+        for (l in layout.getLineForOffset(a)..layout.getLineForOffset(b)) {
+            val from = maxOf(a, layout.getLineStart(l))
+            val to = minOf(b, layout.getLineEnd(l, visibleEnd = true) - 1)
+            if (to < from) continue
+            val left = minOf(layout.getBoundingBox(from).left, layout.getBoundingBox(to).left)
+            val right = maxOf(layout.getBoundingBox(from).right, layout.getBoundingBox(to).right)
+            val y = layout.getLineBaseline(l) + 3.dp.toPx()
+            drawRect(ink, topLeft = Offset(left, y), size = androidx.compose.ui.geometry.Size(right - left, line))
+        }
+    }
+    val h = 15.dp.toPx()
+    for (d in dots) {
+        val box = layout.getBoundingBox(d.end.coerceIn(0, length - 1))
+        val label = measurer.measure(d.number.toString(), TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+        val w = maxOf(h, label.size.width + 6.dp.toPx())
+        val topLeft = Offset(box.right + 1.dp.toPx(), box.top - 5.dp.toPx())
+        drawRoundRect(if (paper) Color.Black else Color(d.color.mark), topLeft = topLeft, size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = CornerRadius(h / 2))
+        drawText(label, topLeft = Offset(topLeft.x + (w - label.size.width) / 2, topLeft.y + (h - label.size.height) / 2))
+    }
 }
