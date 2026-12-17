@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.highlights.Highlight
+import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import java.text.DateFormat
 import java.util.Calendar
@@ -114,16 +115,19 @@ fun CommentCard(
     val surface = MaterialTheme.colorScheme.surface
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(FeederTokens.Radius.md),
         color = if (paper) Color.White else bar.copy(alpha = 0.2f).compositeOver(surface),
         border = BorderStroke(if (paper) 2.dp else 1.dp, bar),
         shadowElevation = if (paper) 0.dp else 2.dp,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .drawBehind { drawRect(bar, size = Size(5.dp.toPx(), size.height)) },
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier
+                // Inside the Surface, so the bar is drawn over its background and clipped to its corners
+                .drawBehind { drawRect(bar, size = Size(5.dp.toPx(), size.height)) }
+                .padding(horizontal = FeederTokens.Space.md, vertical = FeederTokens.Space.sm),
+            horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm),
+        ) {
             Icon(
                 Icons.AutoMirrored.Outlined.Comment,
                 contentDescription = null,
