@@ -1,17 +1,37 @@
 # Feeder page helper (Chrome extension)
 
-Lets Feeder's web app show an article's own page in the reader pane (More › Web page, or a feed set
-to open articles as "Web page"). Most sites send `X-Frame-Options` or CSP `frame-ancestors`, which
-stop browsers from showing them inside another site. This extension removes those two headers, but
-only for frames inside Feeder (localhost, 127.0.0.1 and feeder-web-snowy.vercel.app). Every other
-site and tab is untouched. The Mac app does the same by itself and doesn't need this.
+Two jobs:
+
+1. **Highlights, comments and summaries on any web page**, saved to your Feeder. Select text on
+   a page: the same toolbar as in Feeder (four colours, Comment, ⋯) highlights it. Comments are
+   numbered and show beside their words, under the paragraph or in the right margin when there is
+   room, exactly as on Feeder's ZIM pages (the same code paints them: `src/lib/zim/marks.ts`). The
+   toolbar button opens a side panel with **This page** (a Claude summary) and the page's
+   highlights. Everything goes into Feeder's own sync as one more device: highlights show on
+   Feeder's Highlights page on every device (opening one opens the page), and come back when you
+   visit the page again. A page you already have as a Feeder article shares that article's
+   highlights. Right-click a page for **Summarise this page with Feeder**.
+2. **Feeder's Web page pane.** Most sites send `X-Frame-Options` or CSP `frame-ancestors`, which
+   stop browsers from showing them inside another site. The helper removes those two headers, but
+   only for frames inside Feeder (localhost, 127.0.0.1 and feeder-web-snowy.vercel.app). The Mac
+   app does this by itself.
 
 ## Install
 
 1. Download `feeder-page-helper.zip` from Feeder (the Web page pane links to it) and unzip it,
    or use this folder.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the unzipped folder.
-4. Reload Feeder.
+3. Click **Load unpacked** and pick the folder.
+4. Click the Feeder button in Chrome's toolbar (pin it from the puzzle-piece menu) and paste the
+   add-device link from Feeder › Settings › Sync. If Feeder's web app is open in Chrome with sync
+   on, the helper joins that sync by itself.
 
-Another Feeder address? Add it to `matches` in `manifest.json` and to `initiatorDomains` in `rules.json`.
+## Building
+
+`page.js`, `panel.js` and `sync.js` are built from `web/src/extension` by
+`npm run build:extension` (in `web/`); commit them with the change. Summaries use Claude cloud
+through Feeder's backend (`/api/v2/summarise`), with the article prompt Feeder uses.
+
+Another Feeder address? Add it to the Feeder `matches` in `manifest.json`, to `exclude_matches`,
+to `initiatorDomains` in `rules.json` and to `FEEDER_ORIGINS` in `background.js` and
+`src/extension/sync.ts`.

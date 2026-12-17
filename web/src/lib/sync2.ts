@@ -51,7 +51,8 @@
 import type { DeviceStamp } from './device'
 import { offlineNow } from './settings'
 import { apiHeaders, HttpError } from './api'
-import { b64encode, decodeKey, decryptString, encryptString, type SecretKeys } from './crypto'
+import { b64encode, decodeKey, decryptString, encryptString } from './crypto'
+import { deriveKeys, knownKey, recordId } from './sync2keys'
 import { applyDropboxLink, dropboxLink, DROPBOX_TS_KEY, type DropboxLink } from './dropbox'
 import { eventFromValue, historyValue } from './history'
 import { applyRecent, recentValue } from './recent'
@@ -344,7 +345,7 @@ const OLD_CHAIN_DONE_KEY = 'syncChainMovedToV2'
 export const LAYOUT_KEY = 'main'
 export const PLAYLIST_ORDER_SYNC_KEY = 'main'
 
-export const knownKey = (kind: string, key: string) => `${kind}\n${key}`
+export { knownKey } from './sync2keys'
 
 export async function getSyncState(): Promise<SyncState | null> {
   return getKv<SyncState | null>(STATE_KEY, null)
@@ -352,37 +353,9 @@ export async function getSyncState(): Promise<SyncState | null> {
 const saveState = (s: SyncState | null) => setKv(STATE_KEY, s)
 
 // ---------------------------------------------------------------------------------------------
-// Keys. The Android app derives the same values (sync2/Sync2Keys.kt).
+// Keys: lib/sync2keys.ts (no app imports, so the Chrome extension shares them)
 
-const enc = new TextEncoder()
-
-function b64url(bytes: Uint8Array): string {
-  return b64encode(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-async function hmac(key: CryptoKey, text: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)))
-}
-
-export interface Sync2Keys {
-  secret: SecretKeys
-  account: string
-  auth: string
-  idKey: CryptoKey
-}
-
-export async function deriveKeys(syncCode: string, secretKey: string): Promise<Sync2Keys> {
-  const secret = await decodeKey(secretKey)
-  const account = b64url(await hmac(secret.hmac, `feeder-sync2 account\n${syncCode.toLowerCase()}`))
-  const auth = b64url(await hmac(secret.hmac, `feeder-sync2 auth\n${syncCode.toLowerCase()}`))
-  const idBytes = await hmac(secret.hmac, 'feeder-sync2 id')
-  const idKey = await crypto.subtle.importKey('raw', idBytes as Uint8Array<ArrayBuffer>, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  return { secret, account, auth, idKey }
-}
-
-export async function recordId(keys: Sync2Keys, kind: string, key: string): Promise<string> {
-  return b64url(await hmac(keys.idKey, knownKey(kind, key)))
-}
+export { deriveKeys, recordId, type Sync2Keys } from './sync2keys'
 
 // ---------------------------------------------------------------------------------------------
 // Values

@@ -13,7 +13,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:android-reader": "vite build --config vite.android-reader.config.ts",
-    "build:android-zim": "vite build --config vite.android-zim.config.ts"
+    "build:android-zim": "vite build --config vite.android-zim.config.ts",
+    "build:extension": "node scripts/build-extension.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
