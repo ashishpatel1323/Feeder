@@ -15545,42 +15545,47 @@ html.offline-on #root {
   font-family: var(--font-ui);
   font-size: var(--fs-md);
   line-height: 1.45;
-  font-weight: 400;
+  font-weight: 500;
 }
 .article-body .feeder-comment {
   display: block;
   position: relative;
   box-sizing: border-box;
-  margin: 0 0 6px;
-  padding: var(--sp-2) var(--sp-3) var(--sp-2) 30px;
+  margin: 0 0 var(--sp-2);
+  padding: 10px var(--sp-3) 10px 38px;
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid transparent;
+  /* Tinted in its highlight colour with a bar of that colour, so it stands out from the article text */
+  background: var(--fc-bg, color-mix(in srgb, var(--fc-bar) 20%, var(--surface)));
+  border: 1px solid var(--fc-bar);
+  border-left-width: 5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   color: var(--text);
   cursor: pointer;
   text-align: left;
   white-space: pre-wrap;
 }
-.article-body .feeder-comment:hover { background: var(--surface-3); }
+.article-body .feeder-comment:hover { filter: brightness(0.97); }
 .article-body .feeder-comment:focus-visible { outline: 2px solid var(--accent); }
-.article-body .feeder-comment.active { border-color: var(--accent); }
+.article-body .feeder-comment.active { outline: 2px solid var(--accent); outline-offset: 1px; }
 .article-body .feeder-comment::before {
   content: '';
   position: absolute;
   left: 12px;
-  top: 13px;
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  background: var(--fc-dot);
+  top: 12px;
+  width: 18px;
+  height: 18px;
+  background: var(--fc-bar);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.article-body .feeder-comment.fc-yellow { --fc-dot: #f2c200; }
-.article-body .feeder-comment.fc-green { --fc-dot: #2fa86a; }
-.article-body .feeder-comment.fc-blue { --fc-dot: #3b82f6; }
-.article-body .feeder-comment.fc-pink { --fc-dot: #db4f9b; }
+.article-body .feeder-comment.fc-yellow { --fc-bar: #d9a800; }
+.article-body .feeder-comment.fc-green { --fc-bar: #2fa86a; }
+.article-body .feeder-comment.fc-blue { --fc-bar: #3b82f6; }
+.article-body .feeder-comment.fc-pink { --fc-bar: #db4f9b; }
+
 .article-body .feeder-comment > span { display: block; }
 .article-body .feeder-comment .fc-text::before { content: attr(data-c); }
-.article-body .feeder-comment .fc-when::before { content: attr(data-c); font-size: var(--fs-xs); color: var(--text-3); }
+.article-body .feeder-comment .fc-when::before { content: attr(data-c); font-size: var(--fs-xs); font-weight: 400; color: var(--text-2); }
 .article-body .feeder-comment .fc-when[data-c=''] { display: none; }
 /* Room beside the article: the comments sit in the right margin, level with their paragraph */
 .reader-scroll.has-margin .article-body :has(> .feeder-comments) { position: relative; }
@@ -15591,8 +15596,7 @@ html.offline-on #root {
   width: min(280px, calc((100cqw - var(--article-w, 720px)) / 2 - 2 * var(--sp-3)));
   margin: 0;
 }
-.reader-scroll.has-margin .article-body .feeder-comment { background: var(--surface); border-color: var(--border); }
-.reader-scroll.has-margin .article-body .feeder-comment.active { border-color: var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
+.reader-scroll.has-margin .article-body .feeder-comment.active { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
 /* A sketch and comments by the same paragraph: comments go under the sketch */
 .reader-scroll.has-margin .article-body :has(> .feeder-sketch) > .feeder-comments { top: auto; bottom: 0; transform: translateY(100%); }
 /* Comments hidden (top bar): a small bubble where each one is; a tap opens just that one */
@@ -15607,6 +15611,7 @@ html.offline-on #root {
   border-radius: 11px;
   border: 1px solid var(--border);
   background: var(--surface);
+  box-shadow: none;
 }
 .feeder-comments-off .article-body .feeder-comment:not(.open)::before {
   left: 6px;
@@ -15620,13 +15625,8 @@ html.offline-on #root {
 }
 .feeder-comments-off .article-body .feeder-comment:not(.open) > span { display: none; }
 .feeder-comments-off .article-body .feeder-comment.open { display: block; margin-top: 6px; }
-:root[data-theme='paper'] .article-body .feeder-comment { background: #fff; border-color: #000; box-shadow: none; }
-:root[data-theme='paper'] .article-body .feeder-comment.active { border-width: 2px; }
-:root[data-theme='paper'] .article-body .feeder-comment::before { border: 1px solid #000; box-sizing: border-box; }
-:root[data-theme='paper'] .article-body .feeder-comment.fc-yellow { --fc-dot: #fff; }
-:root[data-theme='paper'] .article-body .feeder-comment.fc-green { --fc-dot: #bbb; }
-:root[data-theme='paper'] .article-body .feeder-comment.fc-blue { --fc-dot: #777; }
-:root[data-theme='paper'] .article-body .feeder-comment.fc-pink { --fc-dot: #000; }
+:root[data-theme='paper'] .article-body .feeder-comment { --fc-bg: #fff; --fc-bar: #000; border-width: 2px; border-left-width: 5px; box-shadow: none; filter: none; }
+:root[data-theme='paper'] .article-body .feeder-comment.active { outline-color: #000; }
 :root[data-theme='paper'] .feeder-comments-off .article-body .feeder-comment:not(.open)::before { background: #000; }
 
 /* Highlight bar: the Comment button and the ⋯ menu */

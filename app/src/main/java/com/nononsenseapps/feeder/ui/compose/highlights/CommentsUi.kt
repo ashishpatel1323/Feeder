@@ -1,16 +1,12 @@
 package com.nononsenseapps.feeder.ui.compose.highlights
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
@@ -29,16 +25,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.highlights.Highlight
-import com.nononsenseapps.feeder.model.highlights.HighlightColor
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import java.text.DateFormat
 import java.util.Calendar
@@ -75,20 +74,6 @@ fun CommentsToggleButton(
     }
 }
 
-/** The dot colour of a comment: its highlight's colour (in Paper, greys that differ in lightness). */
-@Composable
-private fun HighlightColor.dot(): Color =
-    if (LocalPaperMode.current) {
-        when (this) {
-            HighlightColor.YELLOW -> Color.White
-            HighlightColor.GREEN -> Color(0xFFBBBBBB)
-            HighlightColor.BLUE -> Color(0xFF777777)
-            HighlightColor.PINK -> Color.Black
-        }
-    } else {
-        Color(ink)
-    }
-
 /**
  * The comments on one paragraph's highlights, under the paragraph. With comments hidden, each is a
  * small bubble at the paragraph's end; a tap opens just that one. A tap on a shown comment opens
@@ -124,23 +109,34 @@ fun CommentCard(
     modifier: Modifier = Modifier,
 ) {
     val paper = LocalPaperMode.current
+    // Tinted in its highlight colour with a bar of that colour, so it stands out from the article text
+    val bar = if (paper) Color.Black else Color(h.highlightColor.ink)
+    val surface = MaterialTheme.colorScheme.surface
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (paper) Color.White else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (paper) BorderStroke(1.dp, Color.Black) else null,
-        modifier = modifier.fillMaxWidth(),
+        color = if (paper) Color.White else bar.copy(alpha = 0.2f).compositeOver(surface),
+        border = BorderStroke(if (paper) 2.dp else 1.dp, bar),
+        shadowElevation = if (paper) 0.dp else 2.dp,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .drawBehind { drawRect(bar, size = Size(5.dp.toPx(), size.height)) },
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                Modifier
-                    .padding(top = 5.dp)
-                    .size(10.dp)
-                    .background(h.highlightColor.dot(), CircleShape)
-                    .then(if (paper) Modifier.border(1.dp, Color.Black, CircleShape) else Modifier),
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                Icons.AutoMirrored.Outlined.Comment,
+                contentDescription = null,
+                tint = bar,
+                modifier = Modifier.padding(top = 1.dp).size(18.dp),
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(h.note, style = MaterialTheme.typography.bodyMedium, color = if (paper) Color.Black else MaterialTheme.colorScheme.onSurface)
+                Text(
+                    h.note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (paper) Color.Black else MaterialTheme.colorScheme.onSurface,
+                )
                 val whenText = commentWhen(h.modifiedAt)
                 if (whenText.isNotEmpty()) {
                     Text(
