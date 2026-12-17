@@ -151,6 +151,7 @@ export function addCommentAt(root: Node, node: Node, m: CardMark, boxes: Map<Nod
 
 export function removeComments(root: ParentNode) {
   root.querySelectorAll('.feeder-comments').forEach((s) => s.remove())
+  root.querySelectorAll('.feeder-cm-layer').forEach((s) => s.remove())
   root.querySelectorAll<HTMLElement>('mark[data-n]').forEach((m) => delete m.dataset.n)
 }
 
@@ -215,11 +216,69 @@ export function placeNumberDots(doc: Document, items: { id: string; n: number; c
       dots[i].style.top = `${last.top - origin.top - 9}px`
     })
   }
+  // Cards first (moving them changes where the words are), then the dots
+  floatComments(doc)
   place()
   if (w?.ResizeObserver) {
-    const ro = new w.ResizeObserver(() => place())
+    const ro = new w.ResizeObserver(() => {
+      floatComments(doc)
+      place()
+    })
     ro.observe(doc.body)
     w.__feederCnRo = ro
+  }
+}
+
+/** A moved comment box remembers where it belongs, so it can go back (comments hidden, a narrow window). */
+type Floatable = HTMLElement & { __fcHome?: Element }
+
+/** Room (px) the page must leave to the right of a paragraph before its comments move there. */
+const FLOAT_MIN = 260
+
+/**
+ * On a page with room to the right of its text (a ZIM site in a wide window), comment boxes move
+ * into that margin, level with their paragraph, like comments in a shared document. Without the
+ * room, or with comments hidden, they stay under the paragraph. Pages whose text isn't elements
+ * we own (ZIM) only: articles do this with CSS (has-margin).
+ */
+export function floatComments(doc: Document) {
+  const body = doc.body
+  if (!body) return
+  const boxes = [...doc.querySelectorAll<Floatable>('.feeder-comments')]
+  // Back home first, so paragraphs are measured as the page lays them out
+  for (const b of boxes) {
+    const home = b.__fcHome
+    if (home && b.parentElement !== home && home.isConnected) {
+      home.append(b)
+      b.classList.remove('fc-floated')
+      b.style.removeProperty('left')
+      b.style.removeProperty('top')
+      b.style.removeProperty('width')
+    }
+  }
+  doc.getElementById('feeder-cm-layer')?.remove()
+  if (!boxes.length || body.classList.contains('feeder-comments-off')) return
+  const view = doc.documentElement.clientWidth
+  const placed = boxes
+    .map((b) => ({ b, home: b.parentElement!, r: b.parentElement!.getBoundingClientRect() }))
+    .filter((x) => x.home !== body)
+  if (!placed.length || placed.some((x) => view - x.r.right < FLOAT_MIN)) return
+  const layer = el(doc, 'feeder-cm-layer')
+  layer.id = 'feeder-cm-layer'
+  body.append(layer)
+  const origin = layer.getBoundingClientRect()
+  placed.sort((a, b) => a.r.top - b.r.top)
+  let below = -Infinity
+  for (const { b, home, r } of placed) {
+    b.__fcHome = home
+    const width = Math.min(300, view - r.right - 40)
+    b.classList.add('fc-floated')
+    b.style.left = `${r.right - origin.left + 20}px`
+    b.style.width = `${width}px`
+    layer.append(b)
+    const top = Math.max(r.top - origin.top, below + 8)
+    b.style.top = `${top}px`
+    below = top + b.offsetHeight
   }
 }
 
@@ -232,6 +291,12 @@ export function commentAt(target: EventTarget | null): HTMLElement | null {
 export function setCommentsShown(root: Element, shown: boolean) {
   root.classList.toggle('feeder-comments-off', !shown)
   if (shown) root.querySelectorAll('.feeder-comment.open').forEach((c) => c.classList.remove('open'))
+  // Comments moved beside their paragraph go back as bubbles, and out again when shown
+  const doc = root.ownerDocument
+  if (doc && root === doc.body && (root.querySelector('.feeder-cm-layer') || (shown && doc.getElementById('feeder-cn-layer')))) {
+    // The dots follow their words when the page reflows (ResizeObserver in placeNumberDots)
+    floatComments(doc)
+  }
 }
 
 /** With comments hidden, a tap on a bubble opens (or closes) just that comment. */
@@ -297,6 +362,9 @@ export function commentCss(dark: boolean, paper = false): string {
     .feeder-cn.fc-yellow { --fc-bar: ${paper ? '#000' : '#d9a800'}; } .feeder-cn.fc-green { --fc-bar: ${paper ? '#000' : '#2fa86a'}; }
     .feeder-cn.fc-blue { --fc-bar: ${paper ? '#000' : '#3b82f6'}; } .feeder-cn.fc-pink { --fc-bar: ${paper ? '#000' : '#db4f9b'}; }
     .feeder-cn.fc-ring { box-shadow: 0 0 0 2px ${accent} !important; }
+    .feeder-cm-layer { position: absolute !important; left: 0 !important; top: 0 !important; width: 0 !important; height: 0 !important; overflow: visible !important; z-index: 3 !important; }
+    .feeder-comments.fc-floated { position: absolute !important; margin: 0 !important; }
+    .feeder-comments.fc-floated .feeder-comment { max-width: none !important; }
   `
 }
 
