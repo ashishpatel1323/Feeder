@@ -2769,10 +2769,39 @@ mark.hl-yellow { background: var(--hl-yellow); }
 mark.hl-green { background: var(--hl-green); }
 mark.hl-blue { background: var(--hl-blue); }
 mark.hl-pink { background: var(--hl-pink); }
+/* A highlight with a comment: underlined in its colour, and its comment's number after the
+   words (the same number as on the card; lib/comments.ts placeComments) */
 mark.hl.has-note {
-  text-decoration: underline dotted var(--accent);
+  text-decoration: underline 2px var(--hl-ink, var(--accent));
   text-underline-offset: 3px;
 }
+mark.hl-yellow { --hl-ink: var(--hl-ink-yellow); }
+mark.hl-green { --hl-ink: var(--hl-ink-green); }
+mark.hl-blue { --hl-ink: var(--hl-ink-blue); }
+mark.hl-pink { --hl-ink: var(--hl-ink-pink); }
+mark.hl[data-n]::after {
+  content: attr(data-n);
+  display: inline-block;
+  min-width: 1.45em;
+  height: 1.45em;
+  margin-left: 2px;
+  padding: 0 0.25em;
+  box-sizing: border-box;
+  border-radius: 0.75em;
+  background: var(--hl-ink);
+  color: #fff;
+  font: 700 0.6em/1.45em var(--font-ui);
+  text-align: center;
+  vertical-align: 0.75em;
+  text-decoration: none;
+  text-indent: 0;
+}
+mark.hl.fc-ring {
+  outline: 2px solid var(--hl-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--hl-ink) 28%, transparent);
+}
+:root[data-theme='paper'] mark.hl { --hl-ink: #000; }
 mark.hl.flash {
   animation: hl-flash 1.2s ease;
 }
@@ -15589,6 +15618,30 @@ html.offline-on #root {
 .article-body .feeder-comment.fc-pink { --fc-bar: var(--hl-ink-pink); }
 
 .article-body .feeder-comment > span { display: block; }
+/* The comment's number (as after its words) in place of the bubble, and the words it is on */
+.article-body .feeder-comment[data-n]::before { display: none; }
+.article-body .feeder-comment > .fc-n {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--fc-bar);
+  color: #fff;
+  font: 700 12.5px/22px var(--font-ui);
+  text-align: center;
+}
+.article-body .feeder-comment .fc-n::before { content: attr(data-c); }
+.article-body .feeder-comment > .fc-quote {
+  margin-bottom: 2px;
+  color: var(--text-2);
+  font: italic 400 14px / 1.4 var(--font-read);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.article-body .feeder-comment .fc-quote::before { content: attr(data-c); }
 .article-body .feeder-comment .fc-text::before { content: attr(data-c); }
 .article-body .feeder-comment .fc-when::before { content: attr(data-c); font-size: var(--fs-xs); font-weight: 400; color: var(--text-2); }
 .article-body .feeder-comment .fc-when[data-c=''] { display: none; }
@@ -15602,6 +15655,16 @@ html.offline-on #root {
   margin: 0;
 }
 .reader-scroll.has-margin .article-body .feeder-comment.active { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+/* Room for a margin on one side only (a list open beside the reader): when the page has comments
+   or sketches, the article moves left so they fit on the right (Reader.tsx MARGIN_ONE_SIDE) */
+.reader-scroll.margin-right:not(.feeder-comments-off):has(.feeder-comments) .article,
+.reader-scroll.margin-right:has(.feeder-sketch) .article {
+  margin-left: max(0px, calc(100cqw - var(--article-w, 720px) - 300px));
+}
+.reader-scroll.margin-right .article-body .feeder-comments,
+.reader-scroll.margin-right .article-body .feeder-sketch {
+  width: 260px;
+}
 /* A sketch and comments by the same paragraph: comments go under the sketch */
 .reader-scroll.has-margin .article-body :has(> .feeder-sketch) > .feeder-comments { top: auto; bottom: 0; transform: translateY(100%); }
 /* Comments hidden (top bar): a small bubble where each one is; a tap opens just that one */
@@ -15629,6 +15692,16 @@ html.offline-on #root {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .feeder-comments-off .article-body .feeder-comment:not(.open) > span { display: none; }
+/* Hidden comments keep their number: bubble + number */
+.feeder-comments-off .article-body .feeder-comment[data-n]:not(.open) { width: auto; padding: 0 8px 0 23px; }
+.feeder-comments-off .article-body .feeder-comment[data-n]:not(.open)::before { display: block; }
+.feeder-comments-off .article-body .feeder-comment:not(.open) > .fc-n {
+  display: inline;
+  position: static;
+  background: none;
+  color: var(--accent);
+  font: 700 12px/20px var(--font-ui);
+}
 .feeder-comments-off .article-body .feeder-comment.open { display: block; margin-top: 6px; }
 :root[data-theme='paper'] .article-body .feeder-comment { --fc-bg: var(--surface); --fc-bar: var(--text); border-width: 2px; border-left-width: 5px; box-shadow: none; filter: none; }
 :root[data-theme='paper'] .article-body .feeder-comment.active { outline-color: #000; }

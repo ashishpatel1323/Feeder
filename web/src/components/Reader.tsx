@@ -8,7 +8,7 @@ import { confirmDeleteHighlight } from '../lib/confirmDelete'
 import { syncNow } from '../lib/sync2'
 import type { Toast } from '../lib/toast'
 import { HighlightPopup } from './HighlightPopup'
-import { commentAt, toggleOneComment } from '../lib/comments'
+import { commentAt, ringOnHover, toggleOneComment } from '../lib/comments'
 import { copyText, HighlightsRail } from './Highlights'
 import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
@@ -65,6 +65,9 @@ type Anchor = { start: number; text: string; prefix: string }
 type BarTarget = { kind: 'new'; anchor: Anchor } | { kind: 'edit'; id: string }
 
 const pendingHighlightsSupported = typeof CSS !== 'undefined' && 'highlights' in CSS
+
+/** Room (px) beside the article for comments and sketches when all of it is on the right. */
+const MARGIN_ONE_SIDE = 290
 
 export function Reader(p: Props) {
   const { item, feed } = p
@@ -352,10 +355,19 @@ export function Reader(p: Props) {
     if (playing) stopAuto()
   }, [playing, stopAuto])
 
+  // Pointing at a comment rings the words it is on
+  useEffect(() => {
+    const body = bodyRef.current
+    return body ? ringOnHover(body) : undefined
+  }, [item.id])
+
   // Wide screens show sketches in the right margin; a pen or mouse there starts one for the
   // paragraph beside it (fingers scroll as usual). The hint shows where it would go.
   const [marginHint, setMarginHint] = useState<{ top: number; left: number } | null>(null)
-  const [hasMargin, setHasMargin] = useState(false)
+  // 'center': room on both sides; 'right': not quite, so the article moves left to make one
+  // margin wide enough for comments and sketches (a list open beside the reader, for example)
+  const [margin, setMargin] = useState<'center' | 'right' | null>(null)
+  const hasMargin = margin !== null
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -363,7 +375,8 @@ export function Reader(p: Props) {
       const cs = getComputedStyle(el)
       const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
       const article = el.querySelector<HTMLElement>('.article')?.offsetWidth ?? 720
-      setHasMargin((inner - article) / 2 >= 170)
+      const free = inner - article
+      setMargin(free / 2 >= 170 ? 'center' : free >= MARGIN_ONE_SIDE ? 'right' : null)
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -373,7 +386,7 @@ export function Reader(p: Props) {
   const marginBlock = (e: React.PointerEvent): HTMLElement | null => {
     const scroller = scrollRef.current
     const body = bodyRef.current
-    if (!scroller || !body || e.pointerType === 'touch' || !hasMargin) return null
+    if (!scroller || !body || e.pointerType === 'touch' || margin !== 'center') return null
     if ((e.target as HTMLElement).closest('.feeder-sketch, a, button')) return null
     const r = (body.closest('.article') ?? body).getBoundingClientRect()
     if (e.clientX < r.right + 4 || e.clientX > scroller.getBoundingClientRect().right) return null
@@ -665,7 +678,7 @@ export function Reader(p: Props) {
         {webPage && item.link ? <WebPageFrame url={item.link} title={item.title} /> : null}
         <div
           style={webPage && item.link ? { display: 'none' } : undefined}
-          className={`reader-scroll${hasMargin ? ' has-margin' : ''}${showComments ? '' : ' feeder-comments-off'}`}
+          className={`reader-scroll${hasMargin ? ' has-margin' : ''}${margin === 'right' ? ' margin-right' : ''}${showComments ? '' : ' feeder-comments-off'}`}
           ref={scrollRef}
           data-scroll
           onScroll={updateProgress}

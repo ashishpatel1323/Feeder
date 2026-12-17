@@ -16,6 +16,7 @@ import { placeStrip } from './sketch'
 
 export interface CommentMark {
   id: string
+  /** The highlighted words, quoted at the top of the card. */
   text: string
   start: number
   prefix: string
@@ -47,15 +48,39 @@ function el(doc: Document, cls: string): HTMLElement {
   return e
 }
 
-/** One comment card: no text nodes, CSS shows data-comment and data-when. */
-export function commentCard(doc: Document, m: Pick<CommentMark, 'id' | 'color' | 'note' | 'createdAt' | 'modifiedAt'>): HTMLElement {
+/** The highlighted words as the card quotes them: one line, cut with "…" when long. */
+export function commentQuote(text: string | null | undefined, max = 70): string {
+  const t = (text ?? '').replace(/\s+/g, ' ').trim()
+  if (!t) return ''
+  return `\u201c${t.length > max ? `${t.slice(0, max - 1).trimEnd()}\u2026` : t}\u201d`
+}
+
+type CardMark = Pick<CommentMark, 'id' | 'color' | 'note' | 'createdAt' | 'modifiedAt'> & { text?: string }
+
+/**
+ * One comment card: no text nodes, CSS shows the data attributes. `n` is the comment's number on
+ * the page, the same number as the dot after its highlighted words, so the two can be matched.
+ */
+export function commentCard(doc: Document, m: CardMark, n?: number): HTMLElement {
   const card = el(doc, `feeder-comment fc-${COLORS.includes(m.color) ? m.color : 'yellow'}`)
   card.dataset.hl = m.id
   card.dataset.comment = (m.note ?? '').trim()
   card.dataset.when = commentWhen(m.modifiedAt ?? m.createdAt)
+  const quote = commentQuote(m.text)
   card.setAttribute('role', 'button')
   card.setAttribute('tabindex', '0')
-  card.setAttribute('aria-label', `Comment: ${card.dataset.comment}`)
+  card.setAttribute('aria-label', `Comment${n ? ` ${n}` : ''}${quote ? ` on ${quote}` : ''}: ${card.dataset.comment}`)
+  if (n) {
+    card.dataset.n = String(n)
+    const num = el(doc, 'fc-n')
+    num.dataset.c = String(n)
+    card.append(num)
+  }
+  if (quote) {
+    const q = el(doc, 'fc-quote')
+    q.dataset.c = quote
+    card.append(q)
+  }
   const words = el(doc, 'fc-text')
   words.dataset.c = card.dataset.comment
   const when = el(doc, 'fc-when')
@@ -66,17 +91,19 @@ export function commentCard(doc: Document, m: Pick<CommentMark, 'id' | 'color' |
 
 /**
  * Adds the comment boxes for `marks` (those with a comment) under `root`, whose text is `full`.
- * Removes boxes added before. Returns how many comments were placed.
+ * Removes boxes added before. Comments are numbered 1, 2, 3… in reading order; the highlight's
+ * last <mark> (articles) gets the same number, shown after the words. Returns, in that order,
+ * each placed comment with its number and where its words are in `full`.
  */
-export function placeComments(root: ParentNode & Node, full: string, marks: CommentMark[]): number {
+export function placeComments(root: ParentNode & Node, full: string, marks: CommentMark[]): { m: CommentMark; n: number; at: [number, number] }[] {
   removeComments(root)
   const doc = root.ownerDocument ?? (root as unknown as Document)
   const items = marks
     .filter((m) => m.note?.trim())
     .map((m) => ({ m, at: locateRange(full, m) }))
     .filter((x): x is { m: CommentMark; at: [number, number] } => x.at !== null)
-    .sort((a, b) => a.at[0] - b.at[0])
-  if (!items.length) return 0
+    .sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1])
+  if (!items.length) return []
   // Where each text node ends, to find the node a highlight starts in
   const ends: { node: Text; end: number }[] = []
   let total = 0
@@ -86,21 +113,27 @@ export function placeComments(root: ParentNode & Node, full: string, marks: Comm
     ends.push({ node: n as Text, end: total })
   }
   const boxes = new Map<Node, HTMLElement>()
+  const out: { m: CommentMark; n: number; at: [number, number] }[] = []
   for (const { m, at } of items) {
     const hit = ends.find((e) => e.end > at[0])
-    if (hit) addCommentAt(root, hit.node, m, boxes)
+    if (!hit) continue
+    const n = out.length + 1
+    addCommentAt(root, hit.node, m, boxes, n)
+    const owned = root.querySelectorAll<HTMLElement>(`mark[data-hl="${cssId(m.id)}"]`)
+    if (owned.length) owned[owned.length - 1].dataset.n = String(n)
+    out.push({ m, n, at })
   }
-  return items.length
+  return out
 }
 
-type CardMark = Pick<CommentMark, 'id' | 'color' | 'note' | 'createdAt' | 'modifiedAt'>
+const cssId = (id: string) => id.replace(/["\\]/g, '\\$&')
 
 /**
  * Adds one comment card at the end of the block that holds `node`, in that block's box ([boxes]
  * keeps the boxes made so far, one per block). The box goes in as the block's last child, so
  * nothing before it moves (ebook CFIs stay the same).
  */
-export function addCommentAt(root: Node, node: Node, m: CardMark, boxes: Map<Node, HTMLElement>) {
+export function addCommentAt(root: Node, node: Node, m: CardMark, boxes: Map<Node, HTMLElement>, n?: number) {
   const doc = root.ownerDocument ?? (root as unknown as Document)
   // One box per block: put a probe in, see which block it landed in
   const probe = el(doc, 'feeder-comments')
@@ -109,15 +142,85 @@ export function addCommentAt(root: Node, node: Node, m: CardMark, boxes: Map<Nod
   const existing = boxes.get(parent)
   if (existing) {
     probe.remove()
-    existing.append(commentCard(doc, m))
+    existing.append(commentCard(doc, m, n))
   } else {
-    probe.append(commentCard(doc, m))
+    probe.append(commentCard(doc, m, n))
     boxes.set(parent, probe)
   }
 }
 
 export function removeComments(root: ParentNode) {
   root.querySelectorAll('.feeder-comments').forEach((s) => s.remove())
+  root.querySelectorAll<HTMLElement>('mark[data-n]').forEach((m) => delete m.dataset.n)
+}
+
+/**
+ * While the pointer is on a comment card, its highlighted words (and their number) get a ring,
+ * so it's plain which words it is about. Returns a function that stops it.
+ */
+export function ringOnHover(root: Element | Document): () => void {
+  const ringed = new Set<Element>()
+  const clear = () => {
+    ringed.forEach((e) => e.classList.remove('fc-ring'))
+    ringed.clear()
+  }
+  const over = (e: Event) => {
+    const card = commentAt(e.target)
+    clear()
+    const id = card?.dataset.hl
+    if (!id) return
+    ;(root as ParentNode).querySelectorAll(`mark[data-hl="${cssId(id)}"], .feeder-cn[data-hl="${cssId(id)}"]`).forEach((x) => {
+      x.classList.add('fc-ring')
+      ringed.add(x)
+    })
+  }
+  root.addEventListener('pointerover', over)
+  root.addEventListener('focusin', over)
+  return () => {
+    root.removeEventListener('pointerover', over)
+    root.removeEventListener('focusin', over)
+    clear()
+  }
+}
+
+/**
+ * The comment numbers after highlighted words on pages whose highlights aren't elements (ZIM
+ * pages use CSS Custom Highlights): small dots in a layer over the page, so the page's text is
+ * untouched. Placed again when the page's size changes.
+ */
+export function placeNumberDots(doc: Document, items: { id: string; n: number; color: string; range: Range }[]) {
+  doc.getElementById('feeder-cn-layer')?.remove()
+  const w = doc.defaultView as (Window & { __feederCnRo?: ResizeObserver; ResizeObserver?: typeof ResizeObserver }) | null
+  w?.__feederCnRo?.disconnect()
+  if (!items.length || !doc.body) return
+  const layer = el(doc, 'feeder-cn-layer')
+  layer.id = 'feeder-cn-layer'
+  layer.setAttribute('aria-hidden', 'true')
+  const dots = items.map(({ id, n, color }) => {
+    const d = el(doc, `feeder-cn fc-${COLORS.includes(color) ? color : 'yellow'}`)
+    d.dataset.hl = id
+    d.dataset.n = String(n)
+    layer.append(d)
+    return d
+  })
+  doc.body.append(layer)
+  const place = () => {
+    const origin = layer.getBoundingClientRect()
+    items.forEach(({ range }, i) => {
+      const rects = [...range.getClientRects()].filter((r) => r.width || r.height)
+      const last = rects[rects.length - 1]
+      dots[i].style.display = last ? '' : 'none'
+      if (!last) return
+      dots[i].style.left = `${last.right - origin.left + 1}px`
+      dots[i].style.top = `${last.top - origin.top - 6}px`
+    })
+  }
+  place()
+  if (w?.ResizeObserver) {
+    const ro = new w.ResizeObserver(() => place())
+    ro.observe(doc.body)
+    w.__feederCnRo = ro
+  }
 }
 
 /** The comment card under a tap, if any. */
@@ -177,6 +280,23 @@ export function commentCss(dark: boolean, paper = false): string {
     .feeder-comments-off .feeder-comment:not(.open)::before { left: 6px !important; top: 4px !important; width: 15px !important; height: 15px !important; background: ${accent} !important; }
     .feeder-comments-off .feeder-comment:not(.open) > span { display: none !important; }
     .feeder-comments-off .feeder-comment.open { display: block !important; margin-top: 6px !important; }
+    .feeder-comment[data-n]::before { display: none !important; }
+    .feeder-comment .fc-n { position: absolute !important; left: 10px !important; top: 10px !important; width: 22px !important; height: 22px !important; border-radius: 11px !important;
+      background: var(--fc-bar) !important; color: ${paper ? '#fff' : dark ? '#111' : '#fff'} !important; text-align: center !important; font: 700 12.5px/22px system-ui, -apple-system, sans-serif !important; }
+    .feeder-comment .fc-n::before { content: attr(data-c); }
+    .feeder-comment .fc-quote { display: block !important; margin: 0 0 2px !important; color: ${ink2} !important; font: italic 400 14px/1.4 Georgia, 'Times New Roman', serif !important;
+      white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+    .feeder-comment .fc-quote::before { content: attr(data-c); }
+    .feeder-comments-off .feeder-comment[data-n]:not(.open) { width: auto !important; padding: 0 8px 0 25px !important; }
+    .feeder-comments-off .feeder-comment[data-n]:not(.open)::before { display: block !important; }
+    .feeder-comments-off .feeder-comment:not(.open) > .fc-n { display: inline !important; position: static !important; background: none !important; color: ${accent} !important; font: 700 12px/22px system-ui, sans-serif !important; width: auto !important; height: auto !important; }
+    .feeder-cn-layer { position: absolute !important; left: 0 !important; top: 0 !important; width: 0 !important; height: 0 !important; overflow: visible !important; pointer-events: none !important; z-index: 2 !important; }
+    .feeder-cn { position: absolute !important; display: block !important; min-width: 15px !important; height: 15px !important; padding: 0 3px !important; box-sizing: border-box !important; border-radius: 8px !important;
+      background: var(--fc-bar) !important; color: ${paper ? '#fff' : dark ? '#111' : '#fff'} !important; text-align: center !important; font: 700 10px/15px system-ui, -apple-system, sans-serif !important; }
+    .feeder-cn::before { content: attr(data-n); }
+    .feeder-cn.fc-yellow { --fc-bar: ${paper ? '#000' : '#d9a800'}; } .feeder-cn.fc-green { --fc-bar: ${paper ? '#000' : '#2fa86a'}; }
+    .feeder-cn.fc-blue { --fc-bar: ${paper ? '#000' : '#3b82f6'}; } .feeder-cn.fc-pink { --fc-bar: ${paper ? '#000' : '#db4f9b'}; }
+    .feeder-cn.fc-ring { box-shadow: 0 0 0 2px ${accent} !important; }
   `
 }
 

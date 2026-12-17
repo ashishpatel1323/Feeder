@@ -153,10 +153,18 @@ export function placeBookSketches(v: FoliateView | null | undefined, doc: Docume
   }
 }
 
+interface CommentOpts {
+  paper?: boolean
+  /** Whether the book still has a highlight at this CFI (default: one in the list given). */
+  has?: (cfi: string) => boolean
+}
+
 interface CommentedMark {
   id: string
   cfi?: string
   color: string
+  /** The highlighted words, quoted on the card. */
+  text?: string
   note?: string | null
   sketch?: string
   ink?: unknown
@@ -169,12 +177,11 @@ interface CommentedMark {
  * ends in, shown without a tap (lib/comments.ts). Added inside the paragraph as its last child, so
  * CFIs of everything else stay the same. Fixed-layout pages (PDF) can't make room: none there.
  */
-export function placeBookComments(v: FoliateView | null | undefined, doc: Document, index: number, highlights: CommentedMark[], opts: { paper?: boolean } = {}) {
+export function placeBookComments(v: FoliateView | null | undefined, doc: Document, index: number, highlights: CommentedMark[], opts: CommentOpts = {}) {
   if (!v || isFixed(v) || !doc.body) return
   removeComments(doc.body)
   const mine = highlights.filter((h) => h.cfi && h.note?.trim() && !h.sketch && !h.ink)
-  if (!mine.length) return
-  injectCommentStyles(doc, isDarkPage(doc), opts.paper)
+  if (mine.length) injectCommentStyles(doc, isDarkPage(doc), opts.paper)
   const boxes = new Map<Node, HTMLElement>()
   const placed: { h: CommentedMark; range: Range }[] = []
   for (const h of mine) {
@@ -187,13 +194,71 @@ export function placeBookComments(v: FoliateView | null | undefined, doc: Docume
       // a highlight from another edition of the file
     }
   }
-  // In reading order, so cards in one paragraph follow the text
+  // In reading order, so cards in one paragraph follow the text, numbered 1, 2, 3… per chapter
   placed.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range))
-  for (const { h, range } of placed) addCommentAt(doc.body, range.endContainer, h, boxes)
+  const before = new Map([...commentNumbers].filter(([, c]) => c.index === index))
+  const redraw: { cfi: string; color: string }[] = []
+  placed.forEach(({ h, range }, i) => {
+    addCommentAt(doc.body, range.endContainer, h, boxes, i + 1)
+    if (before.get(h.cfi!)?.n !== i + 1) redraw.push({ cfi: h.cfi!, color: h.color })
+    before.delete(h.cfi!)
+    commentNumbers.set(h.cfi!, { n: i + 1, index, color: h.color })
+  })
+  // Comments gone from this chapter: their highlights (if still there) are drawn without the number
+  const stillThere = opts.has ?? ((cfi: string) => highlights.some((h) => h.cfi === cfi))
+  for (const [cfi, c] of before) {
+    commentNumbers.delete(cfi)
+    if (stillThere(cfi)) redraw.push({ cfi, color: highlights.find((h) => h.cfi === cfi)?.color ?? c.color })
+  }
+  // Draw those highlights again, so the number after their words is the new one
+  for (const { cfi, color } of redraw) void v.addAnnotation?.({ value: cfi, color })?.catch?.(() => {})
+}
+
+/** Each commented highlight's number in its chapter (by CFI), shown on its card and after its words. */
+const commentNumbers = new Map<string, { n: number; index: number; color: string }>()
+
+const INK: Record<string, string> = { yellow: '#d9a800', green: '#2fa86a', blue: '#3b82f6', pink: '#db4f9b' }
+
+type DrawFn = (rects: DOMRect[], options?: { color?: string }) => SVGElement
+
+/**
+ * How a highlight is drawn in a reflowable book: the highlight colour, and for one with a comment
+ * an underline in its ink and its comment's number after the words (the same number as its card).
+ * The number is read when drawing, so redraws (page turns, resizes) keep it.
+ */
+export function bookHighlightDraw(highlight: DrawFn, cfi: string, color: string, swatch: string, opts: { paper?: boolean } = {}): [DrawFn, { color: string }] {
+  const draw: DrawFn = (rects, o) => {
+    const tint = highlight(rects, o)
+    const n = commentNumbers.get(cfi)?.n
+    const list = Array.from(rects).filter((r) => r.width && r.height)
+    if (!n || !list.length) return tint
+    const ns = 'http://www.w3.org/2000/svg'
+    // The tint is see-through; the underline and number are drawn solid beside it
+    const g = document.createElementNS(ns, 'g') as SVGElement
+    g.append(tint)
+    const ink = opts.paper ? '#000' : (INK[color] ?? INK.yellow)
+    const make = (tag: string, attrs: Record<string, string | number>) => {
+      const e = document.createElementNS(ns, tag)
+      for (const [k, val] of Object.entries(attrs)) e.setAttribute(k, String(val))
+      return e
+    }
+    for (const r of list) g.append(make('rect', { x: r.left, y: r.bottom - 2, width: r.width, height: 2, fill: ink, 'fill-opacity': 1 }))
+    const last = list[list.length - 1]
+    const label = String(n)
+    const w = Math.max(15, 6 + label.length * 7)
+    const x = last.right + 1
+    const y = last.top - 6
+    g.append(make('rect', { x, y, width: w, height: 15, rx: 7.5, fill: ink, 'fill-opacity': 1 }))
+    const t = make('text', { x: x + w / 2, y: y + 11, 'text-anchor': 'middle', fill: '#fff', 'fill-opacity': 1, 'font-family': 'system-ui, -apple-system, sans-serif', 'font-size': 10, 'font-weight': 700 })
+    t.textContent = label
+    g.append(t)
+    return g
+  }
+  return [draw, { color: swatch }]
 }
 
 /** Places the comments again in the chapters on screen (after a comment is added, edited or synced). */
-export function replaceBookComments(v: FoliateView | null | undefined, highlights: CommentedMark[], opts: { paper?: boolean } = {}) {
+export function replaceBookComments(v: FoliateView | null | undefined, highlights: CommentedMark[], opts: CommentOpts = {}) {
   if (!v || isFixed(v)) return
   for (const { doc, index } of v.renderer.getContents()) if (doc && index !== undefined) placeBookComments(v, doc, index, highlights, opts)
 }
