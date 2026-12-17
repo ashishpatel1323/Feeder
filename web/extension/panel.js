@@ -1980,7 +1980,7 @@
 	}
 	function highlightsHtml() {
 		const hls = [...data?.highlights ?? []].sort((a, b) => a.v.start - b.v.start);
-		if (!hls.length) return `<p class="muted" style="padding: 0 16px 8px">Select text on the page to highlight it or add a comment.</p>`;
+		if (!hls.length) return `<p class="muted pad">Select text on the page to highlight it or add a comment.</p>`;
 		let n = 0;
 		return `<div class="hls">${hls.map((h) => {
 			const num = h.v.note.trim() ? ++n : 0;

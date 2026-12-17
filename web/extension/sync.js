@@ -260,7 +260,14 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		return JSON.parse(text);
 	}
 	/** Applies a page of other devices' changes. Returns how many were for us. */
-	async function applyChanges(keys, changes) {
+	/** Thrown when the connection changed (disconnected, another sync) while an exchange ran: its answers are dropped. */
+	var ConnectionChanged = class extends Error {};
+	var sameConnection = (a, b) => a?.syncCode === b.syncCode && a.secretKey === b.secretKey && a.server === b.server;
+	/** Inside the lock: stops when the connection is no longer the one the exchange started with. */
+	async function assertConnection(conf) {
+		if (!sameConnection(await get("sync", null), conf)) throw new ConnectionChanged();
+	}
+	async function applyChanges(conf, keys, changes) {
 		const mine = [];
 		for (const c of changes) try {
 			const p = JSON.parse(await decryptString(c.data, keys.secret));
@@ -274,6 +281,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		} catch {}
 		if (!mine.length) return 0;
 		await locked(async () => {
+			await assertConnection(conf);
 			const hl = await get("hl", {});
 			const sums = await get("sum", {});
 			const pending = await get("pending", {});
@@ -366,12 +374,12 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				push: records.slice(i, i + BATCH)
 			});
 			for (;;) {
-				applied += await applyChanges(keys, res.changes);
+				applied += await applyChanges(conf, keys, res.changes);
 				cursor = res.cursor;
 				await locked(async () => {
-					const now = await get("sync", null);
-					if (now?.syncCode === conf.syncCode) await put("sync", {
-						...now,
+					await assertConnection(conf);
+					await put("sync", {
+						...await get("sync", conf),
 						cursor
 					});
 				});
@@ -386,6 +394,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			i += BATCH;
 		} while (i < records.length);
 		await locked(async () => {
+			await assertConnection(conf);
 			const now = await get("pending", {});
 			for (const p of pending) {
 				const k = knownKey(p.k, p.key);
@@ -404,7 +413,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				await runSync();
 				await setResult(null);
 			} catch (e) {
-				await setResult(e instanceof Error ? e.message : String(e));
+				if (!(e instanceof ConnectionChanged)) await setResult(e instanceof Error ? e.message : String(e));
 			}
 		})().finally(() => {
 			running = null;
@@ -449,6 +458,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			await put("pending", pending);
 			await put("sync", conf);
 		});
+		if (running) await running;
 		await syncNow();
 	}
 	async function disconnect() {

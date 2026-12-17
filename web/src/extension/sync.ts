@@ -151,7 +151,17 @@ async function post(server: string, body: unknown): Promise<ExchangeResponse> {
 }
 
 /** Applies a page of other devices' changes. Returns how many were for us. */
-async function applyChanges(keys: Sync2Keys, changes: ExchangeResponse['changes']): Promise<number> {
+/** Thrown when the connection changed (disconnected, another sync) while an exchange ran: its answers are dropped. */
+class ConnectionChanged extends Error {}
+
+const sameConnection = (a: SyncConf | null, b: SyncConf) => a?.syncCode === b.syncCode && a.secretKey === b.secretKey && a.server === b.server
+
+/** Inside the lock: stops when the connection is no longer the one the exchange started with. */
+async function assertConnection(conf: SyncConf) {
+  if (!sameConnection(await get<SyncConf | null>('sync', null), conf)) throw new ConnectionChanged()
+}
+
+async function applyChanges(conf: SyncConf, keys: Sync2Keys, changes: ExchangeResponse['changes']): Promise<number> {
   const mine: { k: string; key: string; v: unknown; ts: number }[] = []
   for (const c of changes) {
     try {
@@ -164,6 +174,7 @@ async function applyChanges(keys: Sync2Keys, changes: ExchangeResponse['changes'
   }
   if (!mine.length) return 0
   await locked(async () => {
+    await assertConnection(conf)
     const hl = await get<HlMap>('hl', {})
     const sums = await get<SumMap>('sum', {})
     const pending = await get<PendingMap>('pending', {})
@@ -235,11 +246,11 @@ async function runSync(): Promise<void> {
   do {
     let res = await post(conf.server, { account: keys.account, auth: keys.auth, since: cursor, push: records.slice(i, i + BATCH) })
     for (;;) {
-      applied += await applyChanges(keys, res.changes)
+      applied += await applyChanges(conf, keys, res.changes)
       cursor = res.cursor
       await locked(async () => {
-        const now = await get<SyncConf | null>('sync', null)
-        if (now?.syncCode === conf.syncCode) await put('sync', { ...now, cursor })
+        await assertConnection(conf)
+        await put('sync', { ...(await get<SyncConf>('sync', conf)), cursor })
       })
       if (!res.more) break
       res = await post(conf.server, { account: keys.account, auth: keys.auth, since: cursor, push: [] })
@@ -248,6 +259,7 @@ async function runSync(): Promise<void> {
   } while (i < records.length)
   // Sent: no longer waiting, unless changed again meanwhile
   await locked(async () => {
+    await assertConnection(conf)
     const now = await get<PendingMap>('pending', {})
     for (const p of pending) {
       const k = knownKey(p.k, p.key)
@@ -267,7 +279,7 @@ function syncNow(): Promise<void> {
       await runSync()
       await setResult(null)
     } catch (e) {
-      await setResult(e instanceof Error ? e.message : String(e))
+      if (!(e instanceof ConnectionChanged)) await setResult(e instanceof Error ? e.message : String(e))
     }
   })().finally(() => {
     running = null
@@ -305,6 +317,8 @@ async function connect(syncCode: string, secretKey: string, server: string) {
     await put('pending', pending)
     await put('sync', conf)
   })
+  // An exchange for the old connection may still be finishing (its answers are dropped)
+  if (running) await running
   await syncNow()
 }
 
