@@ -132,35 +132,38 @@ const BUBBLE =
  * styles.css has the same rules with its tokens. `paper` = black on white, no tints.
  */
 export function commentCss(dark: boolean, paper = false): string {
-  const surface = paper ? '#fff' : dark ? '#1d231f' : '#f2f5f3'
-  const ink = paper ? '#000' : dark ? '#e8ece9' : '#18201b'
-  const ink2 = paper ? '#000' : dark ? '#a9b4ad' : '#55625b'
+  const ink = paper ? '#000' : dark ? '#f0f3f1' : '#111813'
+  const ink2 = paper ? '#000' : dark ? '#b9c3bd' : '#4a564f'
   const edge = paper ? '#000' : dark ? '#3a443e' : '#dde3df'
   const accent = paper ? '#000' : dark ? '#5bd08f' : '#1f7a4d'
+  // Each card is tinted in its highlight colour, with a bar of that colour, so it stands out from the page text
+  const tint = (bar: string, light: string, night: string) => `--fc-bar: ${paper ? '#000' : bar} !important; --fc-bg: ${paper ? '#fff' : dark ? night : light} !important;`
+  // The page's own styles (ZIM sites) can't override the card, so most rules are !important
   return `
-    .feeder-comments { display: block; margin: 0.5em 0 0.2em; text-indent: 0; font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-    .feeder-comment { display: block; position: relative; box-sizing: border-box; margin: 0 0 6px; padding: 8px 12px 8px 30px;
-      border-radius: 12px; background: ${surface}; border: 1px solid ${paper ? '#000' : 'transparent'}; color: ${ink}; cursor: pointer;
-      text-align: left; white-space: pre-wrap; max-width: 40em; }
-    .feeder-comment:focus-visible { outline: 2px solid ${accent}; }
-    .feeder-comment::before { content: ''; position: absolute; left: 12px; top: 13px; width: 10px; height: 10px; border-radius: 5px;
-      background: var(--fc-dot, #f2c200); ${paper ? 'border: 1px solid #000; box-sizing: border-box;' : ''} }
-    .feeder-comment .fc-text, .feeder-comment .fc-when { display: block; }
+    .feeder-comments { display: block !important; margin: 0.6em 0 0.4em !important; text-indent: 0 !important; font: 500 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important; letter-spacing: normal !important; text-transform: none !important; }
+    .feeder-comment { display: block !important; position: relative !important; box-sizing: border-box !important; margin: 0 0 8px !important; padding: 10px 14px 10px 38px !important;
+      border-radius: 12px !important; background: var(--fc-bg) !important; border: ${paper ? '2px' : '1px'} solid var(--fc-bar) !important; border-left-width: 5px !important;
+      color: ${ink} !important; cursor: pointer; text-align: left !important; white-space: pre-wrap !important; font-style: normal !important; max-width: 40em;
+      box-shadow: ${paper ? 'none' : dark ? '0 2px 8px rgba(0,0,0,.45)' : '0 2px 8px rgba(0,0,0,.12)'} !important; float: none !important; }
+    .feeder-comment:focus-visible { outline: 2px solid ${accent} !important; }
+    .feeder-comment::before { content: '' !important; position: absolute !important; left: 12px !important; top: 12px !important; width: 18px !important; height: 18px !important;
+      background: var(--fc-bar) !important; -webkit-mask: ${BUBBLE} center / contain no-repeat; mask: ${BUBBLE} center / contain no-repeat; }
+    .feeder-comment .fc-text, .feeder-comment .fc-when { display: block !important; color: inherit !important; font: inherit !important; font-style: normal !important;
+      background: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; text-decoration: none !important; }
     .feeder-comment .fc-text::before { content: attr(data-c); }
-    .feeder-comment .fc-when::before { content: attr(data-c); font-size: 12px; color: ${ink2}; }
-    .feeder-comment .fc-when:empty[data-c=''] { display: none; }
-    .feeder-comment.fc-yellow { --fc-dot: ${paper ? '#fff' : '#f2c200'}; }
-    .feeder-comment.fc-green { --fc-dot: ${paper ? '#bbb' : '#2fa86a'}; }
-    .feeder-comment.fc-blue { --fc-dot: ${paper ? '#777' : '#3b82f6'}; }
-    .feeder-comment.fc-pink { --fc-dot: ${paper ? '#000' : '#db4f9b'}; }
-    .feeder-comment.active { border-color: ${accent}; }
-    .feeder-comments-off .feeder-comments { display: inline; margin: 0 0 0 4px; }
-    .feeder-comments-off .feeder-comment:not(.open) { display: inline-block; vertical-align: middle; width: 26px; height: 22px; padding: 0; margin: 0 2px;
-      border-radius: 11px; border: 1px solid ${edge}; background: ${paper ? '#fff' : dark ? '#151a17' : '#fff'}; }
-    .feeder-comments-off .feeder-comment:not(.open)::before { left: 6px; top: 4px; width: 13px; height: 13px; border-radius: 0; border: 0;
-      background: ${accent}; -webkit-mask: ${BUBBLE} center / contain no-repeat; mask: ${BUBBLE} center / contain no-repeat; }
-    .feeder-comments-off .feeder-comment:not(.open) > span { display: none; }
-    .feeder-comments-off .feeder-comment.open { display: block; margin-top: 6px; }
+    .feeder-comment .fc-when::before { content: attr(data-c); font-size: 12px !important; font-weight: 400 !important; color: ${ink2} !important; }
+    .feeder-comment .fc-when:empty[data-c=''] { display: none !important; }
+    .feeder-comment.fc-yellow { ${tint('#d9a800', '#fff4c2', '#3d3412')} }
+    .feeder-comment.fc-green { ${tint('#2fa86a', '#dcf3e6', '#163323')} }
+    .feeder-comment.fc-blue { ${tint('#3b82f6', '#dfeafe', '#172a48')} }
+    .feeder-comment.fc-pink { ${tint('#db4f9b', '#fbe0ef', '#3d1a2e')} }
+    .feeder-comment.active { outline: 2px solid ${accent} !important; outline-offset: 1px; }
+    .feeder-comments-off .feeder-comments { display: inline !important; margin: 0 0 0 4px !important; }
+    .feeder-comments-off .feeder-comment:not(.open) { display: inline-block !important; vertical-align: middle; width: 28px !important; height: 24px !important; padding: 0 !important; margin: 0 2px !important;
+      border-radius: 12px !important; border: 1px solid ${edge} !important; background: ${paper ? '#fff' : dark ? '#151a17' : '#fff'} !important; box-shadow: none !important; }
+    .feeder-comments-off .feeder-comment:not(.open)::before { left: 6px !important; top: 4px !important; width: 15px !important; height: 15px !important; background: ${accent} !important; }
+    .feeder-comments-off .feeder-comment:not(.open) > span { display: none !important; }
+    .feeder-comments-off .feeder-comment.open { display: block !important; margin-top: 6px !important; }
   `
 }
 
