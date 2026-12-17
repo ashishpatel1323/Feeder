@@ -90,3 +90,13 @@ fun rememberSharedShelf(
         ).withDetails(details["$kind:${b.id}"])
     }
 }
+
+/** Title and author (first, second) that other devices read from the files themselves ([CatalogRules.readElsewhere]), by book id. */
+@Composable
+fun rememberReadElsewhere(kind: String): Map<String, Pair<String, String>> {
+    val context = LocalContext.current
+    val catalog: LibraryCatalog by LocalDI.current.instance()
+    val device = remember { ThisDevice.get(context) }
+    val rows by catalog.rows.collectAsState()
+    return remember(rows, kind) { CatalogRules.readElsewhere(rows.values, kind, device.id) }
+}

@@ -38,7 +38,7 @@ import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE
 import { Icon, IconButton } from './Icon'
 import { Player } from './Player'
 import { otherDeviceText } from '../lib/device'
-import { useSharedShelf } from './elsewhere'
+import { useReadElsewhere, useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
 import { LibraryListing, ListingUnavailable, tidyTitle, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails } from '../lib/bookMeta'
@@ -196,7 +196,11 @@ export function useEbooksListing({ onOpen, onMenu, toast }: { onOpen: (id: strin
     }
   }
 
-  const items: ShelfItem[] = sorted.map((b) => {
+  // A book only in Dropbox has just its file name here; devices that have the file read its title and author
+  const readByOthers = useReadElsewhere('ebook')
+  const items: ShelfItem[] = sorted.map((file) => {
+    const known = file.described ? undefined : readByOthers.get(file.id)
+    const b = known ? { ...file, title: known.title, author: known.author || file.author } : file
     const pos = progressOf.get(b.id)
     const f = pos?.f
     const where = otherDeviceText(pos)

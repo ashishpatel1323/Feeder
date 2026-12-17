@@ -19,7 +19,9 @@ import {
   downloadFromDropbox,
   downloadUrl,
   listDropboxZims,
+  sameStem,
   sameZim,
+  zimDetailsKey,
   uploadToDropbox,
   importFile,
   lastPath,
@@ -36,7 +38,7 @@ import {
   type ZimBook,
 } from '../lib/zim/library'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
-import { useSharedShelf } from './elsewhere'
+import { useReadElsewhere, useSharedShelf } from './elsewhere'
 import { dropboxProblem, zimCatalogId, type CatalogBook } from '../lib/libraryCatalog'
 import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails, zimSource } from '../lib/bookMeta'
@@ -133,6 +135,7 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
   const opens = useLiveQuery(() => db.recent.filter((e) => e.t === 'zim' && !e.del).toArray(), []) ?? []
   const statusOf = useMemo(() => new Map(picked.map((x) => [x.key, x])), [picked])
   const detailsOf = useDetailsOf('zim')
+  const readByOthers = useReadElsewhere('zim')
   const openedAt = useMemo(() => {
     const m = new Map<string, number>()
     for (const e of opens) {
@@ -350,15 +353,21 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
         actions,
         source: zimSource(b.file),
         addedAt: Date.parse(b.date) || undefined,
-        details: { kind: 'zim', key: mk, fileTitle: b.title },
+        // Details set while it was only in Dropbox may be under a copy's name ("site-1"): keep finding them once downloaded
+        details: { kind: 'zim', key: detailsOf.has(mk) ? mk : zimDetailsKey(b.file, detailsOf.keys()), fileTitle: b.title },
       }
     }).map((i) => withDetails(i, detailsOf.get(i.details!.key))),
-    ...onlyInDropbox.map(
-      (f): ShelfItem => ({
+    ...onlyInDropbox.map((f): ShelfItem => {
+      // Details (category, title…) set on another device apply here too, before it's downloaded
+      const mk = zimDetailsKey(f.name, detailsOf.keys())
+      // The site's own title and description, as a device that has the file read them
+      const known = zimReadByOthers(readByOthers, f)
+      return withDetails<ShelfItem>({
         key: `dbx:${f.id}`,
         status: 'new',
         source: zimSource(f.name),
-        title: f.name.replace(/\.zim$/i, '').replace(/_/g, ' '),
+        title: known?.title ?? f.name.replace(/\.zim$/i, '').replace(/_/g, ' '),
+        subtitle: known?.author && !/^[\s\-–—.]*$/.test(known.author) ? known.author : undefined,
         detail: formatBytes(f.size),
         cover: icons[f.name] || null,
         coverFit: 'icon',
@@ -374,8 +383,9 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
           ...(jobFor(f.name) ? [] : [{ id: 'download' as const, label: 'Download to this device', run: () => fromDropbox(f) }]),
           { label: 'Delete from Dropbox', run: () => void removeFromDropbox(f, false) },
         ],
-      }),
-    ),
+        details: { kind: 'zim', key: mk, fileTitle: f.name.replace(/\.zim$/i, '').replace(/_/g, ' ') },
+      }, detailsOf.get(mk))
+    }),
   ]
 
   const shelfBooks = useMemo(
@@ -389,7 +399,11 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [books, remote],
   )
-  const away = useSharedShelf('zim', shelfBooks, listedAt != null || !dbx.signedIn, { listedAt, coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote })
+  // Books only on other devices: their details too, found by the file name in their catalog id ("name:size")
+  const away = useSharedShelf('zim', shelfBooks, listedAt != null || !dbx.signedIn, { listedAt, coverIcon: 'public', coverFit: 'icon', signedIn: dbx.signedIn, problem, toast, onRefresh: refreshRemote }).map((i) => {
+    const id = i.key.slice('elsewhere:'.length)
+    return withDetails(i, detailsOf.get(zimDetailsKey(id.slice(0, id.lastIndexOf(':')), detailsOf.keys())))
+  })
 
   return {
     bookTab: 'zim',
@@ -1241,4 +1255,13 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
       {listening ? <Player state={ra} settings={settings} currentTitle={pageTitle || title} hasPrev={false} hasNext={false} nextTitle={null} onPrev={() => undefined} onNext={() => undefined} /> : null}
     </section>
   )
+}
+
+/** What other devices read from a ZIM that is only in Dropbox here: same name (or but for a copy number) and size. */
+function zimReadByOthers(read: Map<string, { title: string; author: string }>, f: { name: string; size: number }) {
+  const exact = read.get(zimCatalogId(f.name, f.size))
+  if (exact) return exact
+  const tail = `:${f.size}`
+  for (const [id, v] of read) if (id.endsWith(tail) && sameStem(id.slice(0, -tail.length), f.name)) return v
+  return undefined
 }

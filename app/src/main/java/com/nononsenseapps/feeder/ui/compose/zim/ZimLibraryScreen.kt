@@ -5,6 +5,7 @@ import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.model.shelf.CatalogBook
 import com.nononsenseapps.feeder.model.shelf.CatalogRules
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberReadElsewhere
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
 import com.nononsenseapps.feeder.ui.compose.shelf.text
 import android.graphics.BitmapFactory
@@ -184,12 +185,21 @@ fun ZimLibraryScreen(
         }
     }
 
+    // The site's own title and description for a book only in Dropbox, as a device that has the file read them
+    val readByOthers = rememberReadElsewhere(ShelfStatusRules.ZIM)
+
+    fun knownElsewhere(f: DropboxFile): Pair<String, String>? =
+        readByOthers[CatalogRules.zimId(f.name, f.size)]
+            ?: readByOthers.entries.firstOrNull { (id, _) -> id.endsWith(":${f.size}") && library.sameStem(id.substringBeforeLast(':'), f.name) }?.value
+
     fun pct(j: ZimJob?) = j?.let { if (it.total > 0) (it.done * 100 / it.total).toInt() else 0 }
     val shelfItems =
         list.orEmpty().map { book ->
             val copy = remote?.firstOrNull { library.sameZim(book, it) }
             val up = jobs.firstOrNull { it.key == "up:${book.file.name}" }
             val markKey = ShelfStatusRules.key(ShelfStatusRules.ZIM, book.id)
+            // Details set while it was only in Dropbox may be under a copy's name ("site-1"): keep finding them once downloaded
+            val detailsKey = if (markKey in bookDetails) markKey else library.detailsKey(book.file.name, bookDetails.keys)
             val opened = lastOpened[book.id] ?: 0
             // A site has no end, so it never becomes Completed by itself
             val auto = ShelfStatusRules.auto(null, opened = opened > 0 || library.lastPath(book.id) != null, canFinish = false)
@@ -200,7 +210,7 @@ fun ZimLibraryScreen(
                 onStatus = { marks.setStatus(markKey, it) },
                 source = BookMeta.zimSource(book.file.name),
                 addedAt = book.file.lastModified(),
-                details = ShelfDetails(ShelfStatusRules.ZIM, markKey, book.title),
+                details = ShelfDetails(ShelfStatusRules.ZIM, detailsKey, book.title),
                 key = "local:${book.id}",
                 title = book.title,
                 subtitle = com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.description(book.description),
@@ -235,15 +245,20 @@ fun ZimLibraryScreen(
                             },
                         )
                     },
-            ).withDetails(bookDetails[markKey])
+            ).withDetails(bookDetails[detailsKey])
         } +
             onlyInDropbox.map { f ->
                 val down = jobs.firstOrNull { it.label == f.name }
+                // Details (category, title…) set on another device apply before it's downloaded too
+                val detailsKey = library.detailsKey(f.name, bookDetails.keys)
+                val known = knownElsewhere(f)
                 ShelfItem(
                     status = BookStatus.NEW,
                     source = BookMeta.zimSource(f.name),
                     key = "dbx:${f.id}",
-                    title = f.name.removeSuffix(".zim").replace('_', ' '),
+                    details = ShelfDetails(ShelfStatusRules.ZIM, detailsKey, f.name.removeSuffix(".zim").replace('_', ' ')),
+                    title = known?.first ?: f.name.removeSuffix(".zim").replace('_', ' '),
+                    subtitle = known?.second?.let { com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.description(it) },
                     detail = Formatter.formatShortFileSize(context, f.size),
                     coverUrl = icons[f.name],
                     coverFit = CoverFit.ICON,
@@ -263,7 +278,7 @@ fun ZimLibraryScreen(
                             if (down == null) add(ShelfAction(downloadLabel, ShelfAction.Kind.DOWNLOAD) { library.downloadFromDropbox(f) })
                             add(ShelfAction(deleteDropboxLabel) { deletingRemote = f to false })
                         },
-                )
+                ).withDetails(bookDetails[detailsKey])
             }
     val used = list.orEmpty().sumOf { it.size }
     val shelfBooks =
@@ -286,7 +301,11 @@ fun ZimLibraryScreen(
             fallback = Icons.Outlined.Public,
             coverFit = CoverFit.ICON,
             onRefresh = { library.refreshRemote() },
-        )
+        ).map { item ->
+            // Books only on other devices: their details too, by the file name in the catalog id ("name:size")
+            val id = item.key.removePrefix("elsewhere:")
+            item.withDetails(bookDetails[library.detailsKey(id.substringBeforeLast(':'), bookDetails.keys)])
+        }
 
     LibraryListingScreen(
         title = stringResource(R.string.zim_library),

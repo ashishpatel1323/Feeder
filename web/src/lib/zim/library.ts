@@ -218,6 +218,19 @@ const stem = (name: string) => safeName(name).toLowerCase()
 /** Without one copy number at the end ("_1", "-2"). Can eat a date's month, so it's only tried one side at a time. */
 const withoutCopy = (s: string) => s.replace(/[_-]\d{1,2}$/, '')
 
+/**
+ * The details key ("zim:<book id>", see lib/bookMeta.ts) for a ZIM file known by name, such as one
+ * that is only in Dropbox or on another device. Each device names its copy its own way (a "-1" for
+ * a second copy, "_" for spaces), so the details you set on one device are found by the name
+ * without case and copy numbers. Unknown: the id the file gets when it's downloaded here.
+ */
+export function zimDetailsKey(fileName: string, known: Iterable<string>): string {
+  const own = `zim:${safeName(fileName)}`
+  const keys = [...known]
+  if (keys.includes(own)) return own
+  return keys.find((k) => k.startsWith('zim:') && sameStem(k.slice('zim:'.length), fileName)) ?? own
+}
+
 /** Same name but for a copy number on one side (the sizes are already the same). */
 export function sameStem(a: string, b: string): boolean {
   const x = stem(a)

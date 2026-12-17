@@ -1,6 +1,7 @@
 package com.nononsenseapps.feeder.ui.compose.ebooks
 
 import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberReadElsewhere
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
 import com.nononsenseapps.feeder.ui.compose.shelf.text
 import android.text.format.Formatter
@@ -150,8 +151,12 @@ fun EbooksScreen(
     val booksWhat = stringResource(R.string.ebooks_what)
     val openLabel = stringResource(R.string.shelf_open)
     val downloadOpenLabel = stringResource(R.string.shelf_download_open)
+    // A book only in Dropbox has just its file name here; devices that have the file read its title and author
+    val readByOthers = rememberReadElsewhere(ShelfStatusRules.EBOOK)
     val items =
-        sorted.map { b ->
+        sorted.map { file ->
+            val known = if (file.described) null else readByOthers[file.id]
+            val b = if (known != null) file.copy(title = known.first, author = known.second.ifBlank { file.author }) else file
             val p = pos[b.id]
             val f = p?.f
             val byOther = p?.let { otherDeviceText(it.by, it.ts, thisDeviceId) }

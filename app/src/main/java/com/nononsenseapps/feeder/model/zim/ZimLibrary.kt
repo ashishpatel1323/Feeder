@@ -217,6 +217,21 @@ class ZimLibrary private constructor(
         return x == y || withoutCopy(x) == y || x == withoutCopy(y)
     }
 
+    /**
+     * The details key ("zim:<book id>", see BookMeta) for a ZIM known only by file name, such as one
+     * only in Dropbox or on another device. Each device names its copy its own way, so the details
+     * set on one device are found by name without case and copy numbers (as [sameStem]). Unknown:
+     * the id the file gets when it's downloaded here. Same as the web app's zimDetailsKey.
+     */
+    fun detailsKey(
+        fileName: String,
+        known: Collection<String>,
+    ): String {
+        val own = "zim:${safeName(fileName)}"
+        if (own in known) return own
+        return known.firstOrNull { it.startsWith("zim:") && sameStem(it.removePrefix("zim:"), fileName) } ?: own
+    }
+
     /** Deletes a book from Dropbox (the copy every device shares); copies on devices stay. */
     fun deleteFromDropbox(f: DropboxFile) {
         scope.launch {

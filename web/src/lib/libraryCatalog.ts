@@ -175,6 +175,21 @@ export function elsewhere(rows: CatalogRow[], kind: CatalogKind, here: ReadonlyS
   return [...out.values()].filter((b) => b.inDropbox || b.holders.length).map((b) => ({ ...b, holders: b.holders.sort((x, y) => x.localeCompare(y)) }))
 }
 
+/**
+ * Title and author of [kind] books as the other devices that have the file read them (from the file
+ * itself), by id. A book this device only knows from Dropbox has just its file name until it's
+ * downloaded here; the devices that have it know better.
+ */
+export function readElsewhere(rows: CatalogRow[], kind: CatalogKind, me = deviceId(), now = Date.now()): Map<string, { title: string; author: string }> {
+  const best = new Map<string, CatalogRow>()
+  for (const r of rows) {
+    if (r.kind !== kind || r.del || r.dv === me || !r.l || !r.t || now - r.ts > STALE_AFTER) continue
+    const old = best.get(r.id)
+    if (!old || r.ts > old.ts) best.set(r.id, r)
+  }
+  return new Map([...best].map(([id, r]) => [id, { title: r.t, author: r.a ?? '' }]))
+}
+
 /** What a failed Dropbox read means, for the banner over a shelf; null when it's not about reaching Dropbox. */
 export function dropboxProblem(e: unknown): string | null {
   const status = (e as { status?: unknown })?.status
