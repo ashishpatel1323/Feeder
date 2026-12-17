@@ -4,7 +4,7 @@ import { handleSync2, MemoryStore, type SyncRecord } from '../../../server/sync2
 import { db } from '../db'
 import { decryptString, encryptString } from '../crypto'
 import { deviceId } from '../device'
-import { elsewhere, publishShelf, zimCatalogId, dropboxProblem } from '../libraryCatalog'
+import { elsewhere, publishShelf, readElsewhere, zimCatalogId, dropboxProblem } from '../libraryCatalog'
 import { DropboxError } from '../dropbox'
 import { deriveKeys, joinSync, recordId, syncNow, type Payload } from '../sync2'
 
@@ -123,5 +123,15 @@ describe('shared library (kind "shelf")', () => {
     expect(dropboxProblem(new DropboxError(0, 'could not reach'))).toMatch(/Can't reach Dropbox/)
     expect(dropboxProblem(new DropboxError(401, 'expired'))).toMatch(/sign-in expired/)
     expect(dropboxProblem(new DropboxError(409, 'path/not_found'))).toBeNull()
+  })
+})
+
+describe('readElsewhere', () => {
+  const row = (dv: string, l: 0 | 1, t: string, ts: number, a?: string) => ({ key: `ebook:h@${dv}`, kind: 'ebook' as const, id: 'h', dv, dn: dv, t, ...(a ? { a } : {}), n: 1, d: 1 as const, l, ts })
+  it('takes the title and author from the newest other device that has the file', () => {
+    const now = 1_000_000
+    const rows = [row('me', 1, 'mine', now), row('mac', 1, 'Dune', now - 10, 'Frank Herbert'), row('phone', 0, 'dune', now - 1), row('old', 1, 'Old', now - 20)]
+    expect(readElsewhere(rows, 'ebook', 'me', now).get('h')).toEqual({ title: 'Dune', author: 'Frank Herbert' })
+    expect(readElsewhere(rows, 'zim', 'me', now).size).toBe(0)
   })
 })

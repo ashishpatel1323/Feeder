@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { elsewhere, publishShelf, type CatalogBook, type CatalogKind } from '../lib/libraryCatalog'
+import { elsewhere, publishShelf, readElsewhere, type CatalogBook, type CatalogKind } from '../lib/libraryCatalog'
 import type { BookStatus } from '../lib/shelfMarks'
 import type { IconName } from './Icon'
 import type { CoverFit, ShelfItem } from './Shelf'
@@ -65,4 +65,10 @@ export function useSharedShelf(
       actions: [],
     }
   })
+}
+
+/** Title and author that other devices read from the files themselves (lib/libraryCatalog.ts readElsewhere), by book id. */
+export function useReadElsewhere(kind: CatalogKind): Map<string, { title: string; author: string }> {
+  const rows = useLiveQuery(() => db.catalog.where('kind').equals(kind).toArray(), [kind])
+  return useMemo(() => readElsewhere(rows ?? [], kind), [rows, kind])
 }

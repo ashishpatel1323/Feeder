@@ -135,6 +135,7 @@ import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import kotlinx.coroutines.delay
 import org.kodein.di.compose.LocalDI
 import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberReadElsewhere
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
 import com.nononsenseapps.feeder.ui.compose.shelf.text
 import org.kodein.di.instance
@@ -287,8 +288,12 @@ fun AudiobooksScreen(
     val resumeUploadText = stringResource(R.string.resume_upload_to_dropbox)
     val deleteDropboxText = stringResource(R.string.delete_from_dropbox)
     val audiobooksWhat = stringResource(R.string.audiobooks_what)
+    // A book only in Dropbox has just its file name here; devices that have the file read its title and author
+    val readByOthers = rememberReadElsewhere(ShelfStatusRules.AUDIOBOOK)
     val items =
-        sorted.map { b ->
+        sorted.map { file ->
+            val known = if (file.described) null else readByOthers[file.id]
+            val b = if (known != null) file.copy(title = known.first, author = known.second.ifBlank { file.author }) else file
             val p = pos[b.id]
             val len = AudiobookRules.bookLengthMs(b)
             val job = jobs[b.id]

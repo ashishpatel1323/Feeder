@@ -12,7 +12,7 @@ import { confirmDelete } from '../lib/confirmDelete'
 import { HistoryList } from './History'
 import { Icon, IconButton } from './Icon'
 import { formatSpeed } from './Player'
-import { useSharedShelf } from './elsewhere'
+import { useReadElsewhere, useSharedShelf } from './elsewhere'
 import { dropboxProblem, type CatalogBook } from '../lib/libraryCatalog'
 import { GeneratedCover, LibraryListing, useDetailsOf, useShelfPrefs, type ListingProps, type ShelfItem } from './Shelf'
 import { withDetails } from '../lib/bookMeta'
@@ -169,7 +169,11 @@ export function useAudiobooksListing({ onOpen, onMenu, toast }: { onOpen: (id: s
     }
   }
 
-  const items: ShelfItem[] = sorted.map((b) => {
+  // A book only in Dropbox has just its file name here; devices that have the file read its title and author
+  const readByOthers = useReadElsewhere('audiobook')
+  const items: ShelfItem[] = sorted.map((file) => {
+    const known = file.described ? undefined : readByOthers.get(file.id)
+    const b = known ? { ...file, title: known.title, author: known.author || file.author } : file
     const pos = posOf.get(b.id)
     const len = bookLengthMs(b)
     const here = onDevice(b)

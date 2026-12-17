@@ -83,4 +83,17 @@ class LibraryCatalogTest {
         assertEquals(DropboxProblem.UNREACHABLE, DropboxProblem.of(IOException("no route")))
         assertNull(DropboxProblem.of(IllegalStateException("x")))
     }
+
+    @Test
+    fun readsTitlesFromOtherDevicesThatHaveTheFile() {
+        val rows =
+            listOf(
+                CatalogRow("ebook", "h", "me", "Here", "mine", "", 1, true, true, now),
+                CatalogRow("ebook", "h", "mac", "Mac app", "Dune", "Frank Herbert", 1, true, true, now - 10),
+                CatalogRow("ebook", "h", "phone", "Pixel 8", "dune", "", 1, true, false, now - 1),
+                CatalogRow("ebook", "h", "old", "Old", "Old", "", 1, true, true, now - 20),
+            )
+        assertEquals("Dune" to "Frank Herbert", CatalogRules.readElsewhere(rows, "ebook", "me", now)["h"])
+        assertEquals(0, CatalogRules.readElsewhere(rows, "zim", "me", now).size)
+    }
 }

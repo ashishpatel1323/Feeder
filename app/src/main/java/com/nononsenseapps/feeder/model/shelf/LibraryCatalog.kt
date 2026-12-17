@@ -117,6 +117,22 @@ object CatalogRules {
         return out.values.filter { it.inDropbox || it.holders.isNotEmpty() }.map { it.copy(holders = it.holders.sorted()) }
     }
 
+    /**
+     * Title and author of [kind] books as the other devices that have the file read them (from the
+     * file itself), by id. A book this phone only knows from Dropbox has just its file name until
+     * it's downloaded; the devices that have it know better. Same as the web app's readElsewhere.
+     */
+    fun readElsewhere(
+        rows: Collection<CatalogRow>,
+        kind: String,
+        me: String,
+        now: Long = System.currentTimeMillis(),
+    ): Map<String, Pair<String, String>> =
+        rows
+            .filter { it.kind == kind && !it.del && it.dv != me && it.l && it.t.isNotEmpty() && now - it.ts <= STALE_AFTER }
+            .groupBy { it.id }
+            .mapValues { (_, rs) -> rs.maxBy { it.ts }.let { it.t to it.a } }
+
     /** The sync value of one of this device's rows. */
     fun value(r: CatalogRow): Map<String, Any?> =
         if (r.del) {
