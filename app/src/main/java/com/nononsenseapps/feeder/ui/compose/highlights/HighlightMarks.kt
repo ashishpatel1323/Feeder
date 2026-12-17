@@ -72,6 +72,57 @@ internal fun highlightMarks(
     return out
 }
 
+/**
+ * The comments' numbers on the page: 1, 2, 3… in reading order (by where each highlight starts),
+ * the same as on the web (lib/comments.ts). The card and the dot after the words show it.
+ */
+internal fun commentNumbers(
+    locator: HighlightLocator,
+    commented: List<Highlight>,
+): Map<String, Int> =
+    commented
+        .mapNotNull { h ->
+            val ranges = locator.ranges(h.text, h.prefix, h.start)
+            val first = ranges.keys.minOrNull() ?: return@mapNotNull null
+            Triple(h.id, first, ranges.getValue(first).first)
+        }.sortedWith(compareBy({ it.second }, { it.third }))
+        .mapIndexed { i, t -> t.first to i + 1 }
+        .toMap()
+
+/** Where a numbered comment's dot goes: after the last character of its highlight's last paragraph. */
+data class CommentDot(
+    val end: Int,
+    val number: Int,
+    val color: HighlightColor,
+)
+
+/** Each text element's comment dots (by identity, as [highlightMarks]). */
+internal fun commentDots(
+    article: LinearArticle,
+    locator: HighlightLocator,
+    commented: List<Highlight>,
+    numbers: Map<String, Int>,
+): Map<LinearText, List<CommentDot>> {
+    if (numbers.isEmpty()) return emptyMap()
+    val texts = article.highlightTexts()
+    val out = IdentityHashMap<LinearText, MutableList<CommentDot>>()
+    for (h in commented) {
+        val n = numbers[h.id] ?: continue
+        val ranges = locator.ranges(h.text, h.prefix, h.start)
+        val last = ranges.keys.maxOrNull() ?: continue
+        val element = texts.getOrNull(last) ?: continue
+        out.getOrPut(element) { mutableListOf() } += CommentDot(ranges.getValue(last).last, n, h.highlightColor)
+    }
+    return out
+}
+
+@Suppress("ktlint:compose:compositionlocal-allowlist")
+internal val LocalCommentDots = compositionLocalOf<Map<LinearText, List<CommentDot>>> { emptyMap() }
+
+/** Highlights with a comment, by id: their marks are underlined in their colour. */
+@Suppress("ktlint:compose:compositionlocal-allowlist")
+internal val LocalCommentNumbers = compositionLocalOf<Map<String, Int>> { emptyMap() }
+
 @Suppress("ktlint:compose:compositionlocal-allowlist")
 internal val LocalSketchStrips = compositionLocalOf<Map<Int, List<Highlight>>> { emptyMap() }
 

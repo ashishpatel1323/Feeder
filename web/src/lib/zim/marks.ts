@@ -11,7 +11,7 @@
  */
 import { anchorOf, locateRange, textOf } from '../textanchor'
 import { injectSketchStyles, isDarkPage, parseSketch, placeStrip, removeStrips, sketchStrip, type SketchColor } from '../sketch'
-import { injectCommentStyles, placeComments } from '../comments'
+import { injectCommentStyles, placeComments, placeNumberDots } from '../comments'
 
 export const ZIM_ITEM_PREFIX = 'zim:\n'
 
@@ -53,6 +53,10 @@ export function injectMarkStyles(doc: Document) {
     ::highlight(feeder-hl-green) { background-color: rgba(92, 197, 131, 0.45); }
     ::highlight(feeder-hl-blue) { background-color: rgba(90, 165, 240, 0.45); }
     ::highlight(feeder-hl-pink) { background-color: rgba(224, 123, 180, 0.45); }
+    ::highlight(feeder-hlc-yellow) { text-decoration: underline 2px #d9a800; text-underline-offset: 3px; }
+    ::highlight(feeder-hlc-green) { text-decoration: underline 2px #2fa86a; text-underline-offset: 3px; }
+    ::highlight(feeder-hlc-blue) { text-decoration: underline 2px #3b82f6; text-underline-offset: 3px; }
+    ::highlight(feeder-hlc-pink) { text-decoration: underline 2px #db4f9b; text-underline-offset: 3px; }
     ::highlight(ra-sentence) { background-color: rgba(31, 111, 74, 0.18); }
     ::highlight(ra-word) { background-color: rgba(31, 111, 74, 0.45); }
   `
@@ -105,13 +109,26 @@ export function paintHighlights(doc: Document, marks: PageMark[], opts: { paper?
   // Comments hold no text, so the ranges above stay where they are
   const withComments = marks.filter((m) => !m.sketch && m.note?.trim() && out.has(m.id))
   if (withComments.length) injectCommentStyles(doc, isDarkPage(doc), opts.paper)
-  placeComments(root, full, withComments)
+  // Numbered in reading order; the same number shows after the highlighted words
+  const numbered = placeComments(root, full, withComments)
+  placeNumberDots(
+    doc,
+    numbered.map(({ m, n }) => ({ id: m.id, n, color: m.color, range: out.get(m.id)! })),
+  )
+  const underlined = new Map<string, Range[]>()
+  for (const { m } of numbered) {
+    const color = COLORS.includes(m.color) ? m.color : 'yellow'
+    underlined.set(color, [...(underlined.get(color) ?? []), out.get(m.id)!])
+  }
   const registry = w?.CSS && 'highlights' in w.CSS ? w.CSS.highlights : null
   if (registry && w?.Highlight) {
     for (const c of COLORS) {
       const ranges = byColor.get(c)
       if (ranges?.length) registry.set(`feeder-hl-${c}`, new w.Highlight(...ranges))
       else registry.delete(`feeder-hl-${c}`)
+      const lined = underlined.get(c)
+      if (lined?.length) registry.set(`feeder-hlc-${c}`, new w.Highlight(...lined))
+      else registry.delete(`feeder-hlc-${c}`)
     }
   }
   return out

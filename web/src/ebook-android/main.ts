@@ -20,7 +20,7 @@ import { indexText, rangeFor, type TextIndex } from './textindex'
 import { attachImageLongPress, bookImageAt, bookImageBlob, bookImageLabel, IMAGE_EDGE } from '../lib/ebooks/images'
 import { withInkSketches } from '../lib/sketch'
 import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
-import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, bookHighlightDraw, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 
 interface Bridge {
   onOpened(json: string): void
@@ -59,7 +59,7 @@ type CommentMark = { id: string; cfi: string; color: string; note: string; creat
 let comments: CommentMark[] = []
 let commentLook = { shown: true, paper: false }
 
-type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string; note?: string | null; createdAt?: number; modifiedAt?: number | null }
+type HighlightJson = { id?: string; cfi: string; color: string; sketch?: string; ink?: string; note?: string | null; text?: string; createdAt?: number; modifiedAt?: number | null }
 /** Splits the app's list: plain highlights by CFI and sketches (old page handwriting shows as a sketch). */
 function readHighlights(json: string) {
   const all = JSON.parse(json) as HighlightJson[]
@@ -68,7 +68,7 @@ function readHighlights(json: string) {
   sketches = marks.filter((h) => h.sketch).map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, sketch: h.sketch! }))
   comments = all
     .filter((h) => !h.sketch && !h.ink && h.note?.trim())
-    .map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, note: h.note!.trim(), createdAt: h.createdAt, modifiedAt: h.modifiedAt }))
+    .map((h) => ({ id: h.id ?? h.cfi, cfi: h.cfi, color: h.color, note: h.note!.trim(), text: h.text, createdAt: h.createdAt, modifiedAt: h.modifiedAt }))
   return new Map(marks.filter((h) => !h.ink && (!h.sketch || fixed)).map((h) => [h.cfi, h.color]))
 }
 
@@ -87,7 +87,7 @@ function applyPrefs() {
   const bg = { light: '#ffffff', sepia: '#f4ecd8', dark: '#111412' }[prefs.theme === 'auto' ? (appDark ? 'dark' : 'light') : prefs.theme]
   document.documentElement.style.setProperty('--bg', bg)
   // The cards' colours follow the page's
-  replaceBookComments(view, comments, { paper: commentLook.paper })
+  replaceBookComments(view, comments, { paper: commentLook.paper, has: (cfi) => highlights.has(cfi) })
 }
 
 function showCommentsEverywhere() {
@@ -185,8 +185,10 @@ function listen(v: FoliateView) {
     for (const [cfi, color] of highlights) void v.addAnnotation({ value: cfi, color })
   })
   v.addEventListener('draw-annotation', (e) => {
-    const { draw, annotation } = (e as CustomEvent<{ draw: (f: unknown, o: unknown) => void; annotation: { color?: string } }>).detail
-    draw(Overlayer.highlight, { color: COLORS[annotation.color ?? 'yellow'] ?? COLORS.yellow })
+    const { draw, annotation } = (e as CustomEvent<{ draw: (f: unknown, o: unknown) => void; annotation: { value: string; color?: string } }>).detail
+    const color = annotation.color ?? 'yellow'
+    // A highlight with a comment also shows its comment's number after the words
+    draw(...bookHighlightDraw(Overlayer.highlight, annotation.value, color, COLORS[color] ?? COLORS.yellow, { paper: commentLook.paper }))
   })
   v.addEventListener('show-annotation', (e) => bridge.onHighlightTap((e as CustomEvent<{ value: string }>).detail.value))
   v.addEventListener('load', (e) => {
@@ -194,7 +196,7 @@ function listen(v: FoliateView) {
     markFixedPage(v, doc)
     drawFixedHighlights(v, doc, index, [...highlights].map(([cfi, color]) => ({ cfi, color })))
     placeBookSketches(v, doc, index, sketches)
-    placeBookComments(v, doc, index, comments, { paper: commentLook.paper })
+    placeBookComments(v, doc, index, comments, { paper: commentLook.paper, has: (cfi) => highlights.has(cfi) })
     setCommentsShown(doc.documentElement, commentLook.shown)
     if (!v.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
     let selTimer = 0
@@ -381,7 +383,7 @@ function ttsClear() {
     const next = readHighlights(json)
     if (JSON.stringify(sketches) !== before) replaceBookSketches(view, sketches)
     if (JSON.stringify(comments) !== commentsBefore) {
-      replaceBookComments(view, comments, { paper: commentLook.paper })
+      replaceBookComments(view, comments, { paper: commentLook.paper, has: (cfi) => next.has(cfi) })
       showCommentsEverywhere()
     }
     if (view) {
@@ -395,7 +397,7 @@ function ttsClear() {
   setCommentLook(shown: boolean, paper: boolean) {
     const paperChanged = paper !== commentLook.paper
     commentLook = { shown, paper }
-    if (paperChanged) replaceBookComments(view, comments, { paper })
+    if (paperChanged) replaceBookComments(view, comments, { paper, has: (cfi) => highlights.has(cfi) })
     showCommentsEverywhere()
   },
   goTo: (target: string) => void view?.goTo(target),

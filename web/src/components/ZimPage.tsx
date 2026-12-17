@@ -44,7 +44,7 @@ import { LibraryListing, ListingUnavailable, useDetailsOf, useShelfPrefs, type L
 import { withDetails, zimSource } from '../lib/bookMeta'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { HighlightPopup } from './HighlightPopup'
-import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
+import { commentAt, ringOnHover, setCommentsShown, toggleOneComment } from '../lib/comments'
 import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { HistoryList } from './History'
@@ -888,6 +888,8 @@ function ZimReader({ id, jump, settings, onBack, toast }: { id: string; jump: Zi
       }
       const d = w.document
       injectMarkStyles(d)
+      // Pointing at a comment rings the number after its words
+      ringOnHover(d)
       // Links out of the book open in a new tab
       d.addEventListener('click', (e) => {
         const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null

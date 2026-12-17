@@ -1,12 +1,16 @@
 package com.nononsenseapps.feeder.ui.compose.highlights
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
@@ -34,8 +38,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.highlights.Highlight
 import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
@@ -86,6 +94,8 @@ fun ParagraphComments(
     shown: Boolean,
     onOpen: (Highlight) -> Unit,
     modifier: Modifier = Modifier,
+    // Each comment's number on the page, also shown in a dot after its highlighted words
+    numbers: Map<String, Int> = emptyMap(),
 ) {
     if (comments.isEmpty()) return
     var opened by remember(shown) { mutableStateOf(emptySet<String>()) }
@@ -93,12 +103,16 @@ fun ParagraphComments(
         if (!shown) {
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (h in comments) {
-                    CommentBubble(open = h.id in opened, onClick = { opened = if (h.id in opened) opened - h.id else opened + h.id })
+                    CommentBubble(
+                        open = h.id in opened,
+                        number = numbers[h.id],
+                        onClick = { opened = if (h.id in opened) opened - h.id else opened + h.id },
+                    )
                 }
             }
         }
         for (h in comments) {
-            if (shown || h.id in opened) CommentCard(h, onClick = { onOpen(h) })
+            if (shown || h.id in opened) CommentCard(h, number = numbers[h.id], onClick = { onOpen(h) })
         }
     }
 }
@@ -108,6 +122,7 @@ fun CommentCard(
     h: Highlight,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    number: Int? = null,
 ) {
     val paper = LocalPaperMode.current
     // Tinted in its highlight colour with a bar of that colour, so it stands out from the article text
@@ -128,13 +143,30 @@ fun CommentCard(
                 .padding(horizontal = FeederTokens.Space.md, vertical = FeederTokens.Space.sm),
             horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm),
         ) {
-            Icon(
-                Icons.AutoMirrored.Outlined.Comment,
-                contentDescription = null,
-                tint = bar,
-                modifier = Modifier.padding(top = 1.dp).size(18.dp),
-            )
+            if (number != null) {
+                NumberDot(number, if (paper) Color.Black else Color(h.highlightColor.mark), Modifier.padding(top = 1.dp))
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Outlined.Comment,
+                    contentDescription = null,
+                    tint = bar,
+                    modifier = Modifier.padding(top = 1.dp).size(18.dp),
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // The highlighted words, so it's plain which ones the comment is about
+                val quote = commentQuote(h.text)
+                if (quote.isNotEmpty()) {
+                    Text(
+                        quote,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        fontFamily = FontFamily.Serif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (paper) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     h.note,
                     style = MaterialTheme.typography.bodyMedium,
@@ -154,10 +186,36 @@ fun CommentCard(
     }
 }
 
+/** A comment's number in a dot of its highlight's ink, as after its words in the text. */
+@Composable
+private fun NumberDot(
+    number: Int,
+    ink: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).background(ink, CircleShape).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(number.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 12.sp)
+    }
+}
+
+/** The highlighted words as a card quotes them: one line, in quotes, cut with "…" when long (as on the web). */
+fun commentQuote(
+    text: String,
+    max: Int = 70,
+): String {
+    val t = text.replace(Regex("\\s+"), " ").trim()
+    if (t.isEmpty()) return ""
+    return "\u201c" + (if (t.length > max) t.take(max - 1).trimEnd() + "\u2026" else t) + "\u201d"
+}
+
 @Composable
 private fun CommentBubble(
     open: Boolean,
     onClick: () -> Unit,
+    number: Int? = null,
 ) {
     val paper = LocalPaperMode.current
     val label = stringResource(R.string.comment_open)
@@ -166,14 +224,18 @@ private fun CommentBubble(
         shape = RoundedCornerShape(11.dp),
         color = if (open && !paper) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (paper) Color.Black else MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.semantics { contentDescription = label; role = Role.Button },
+        modifier = Modifier.semantics { contentDescription = if (number != null) "$label $number" else label; role = Role.Button },
     ) {
-        Icon(
-            Icons.AutoMirrored.Outlined.Comment,
-            contentDescription = null,
-            tint = if (paper) Color.Black else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp).size(16.dp),
-        )
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val tint = if (paper) Color.Black else MaterialTheme.colorScheme.primary
+            Icon(Icons.AutoMirrored.Outlined.Comment, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            // Hidden comments keep their number, matching the dot after the words
+            if (number != null) Text(number.toString(), color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

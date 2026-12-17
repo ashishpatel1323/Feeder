@@ -16,7 +16,7 @@ import {
   savePosition,
 } from '../lib/ebooks/library'
 import { loadFoliate } from '../lib/ebooks/foliate'
-import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, bookHighlightDraw, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 import { bookCss, injectCsp, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/ebooks/reader'
 import { deleteHighlight, HIGHLIGHT_COLORS, quoteText, saveHighlight, updateHighlight } from '../lib/highlights'
 import { bookChip, trackOpen, type Where } from '../lib/history'
@@ -430,9 +430,12 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         for (const h of highlightsRef.current) if (h.cfi && !h.ink && (!h.sketch || view.isFixedLayout)) void view.addAnnotation({ value: h.cfi, color: h.color })
       })
       view.addEventListener('draw-annotation', async (e) => {
-        const { draw, annotation } = (e as CustomEvent<{ draw: (f: unknown, o: unknown) => void; annotation: { color?: HighlightColor } }>).detail
+        const { draw, annotation } = (e as CustomEvent<{ draw: (f: unknown, o: unknown) => void; annotation: { value: string; color?: HighlightColor } }>).detail
         const { Overlayer } = await import('../vendor/foliate-js/overlayer.js')
-        draw(Overlayer.highlight, { color: HIGHLIGHT_COLORS.find((c) => c.id === annotation.color)?.swatch ?? '#ffe066' })
+        const swatch = HIGHLIGHT_COLORS.find((c) => c.id === annotation.color)?.swatch ?? '#ffe066'
+        // A highlight with a comment also shows its comment's number after the words
+        if (view.isFixedLayout) draw(Overlayer.highlight, { color: swatch })
+        else draw(...bookHighlightDraw(Overlayer.highlight, annotation.value, annotation.color ?? 'yellow', swatch, { paper: paperTheme() }))
       })
       view.addEventListener('show-annotation', (e) => {
         const { value } = (e as CustomEvent<{ value: string }>).detail

@@ -319,7 +319,13 @@ fun EbookReaderScreen(
                         // Comments show as cards under their paragraph (web lib/comments.ts)
                         (
                             it.note.takeIf { n -> n.isNotBlank() }?.let { n ->
-                                mapOf("note" to JsonPrimitive(n), "createdAt" to JsonPrimitive(it.createdAt), "modifiedAt" to JsonPrimitive(it.modifiedAt))
+                                mapOf(
+                                    "note" to JsonPrimitive(n),
+                                    // The highlighted words, quoted on the card
+                                    "text" to JsonPrimitive(it.text),
+                                    "createdAt" to JsonPrimitive(it.createdAt),
+                                    "modifiedAt" to JsonPrimitive(it.modifiedAt),
+                                )
                             } ?: emptyMap()
                         ) +
                         (it.sketch?.let { sk -> mapOf("sketch" to JsonPrimitive(sk)) } ?: emptyMap()) +
