@@ -122,10 +122,18 @@ async function activeTab(): Promise<Tab | null> {
 
 const isWebPage = (url?: string) => !!url && /^https?:\/\//.test(url)
 
+let refreshes = 0
+
+/** Shows the active tab and its page's data together; a refresh overtaken by a newer one is dropped. */
 async function refresh() {
-  tab = await activeTab()
-  info = await send<SyncInfo>({ type: 'sync-info' }).catch(() => null)
-  data = tab && isWebPage(tab.url) ? await send<PageData>({ type: 'page-data', url: tab.url! }).catch(() => null) : null
+  const n = ++refreshes
+  const t = await activeTab()
+  const i = await send<SyncInfo>({ type: 'sync-info' }).catch(() => null)
+  const d = t && isWebPage(t.url) ? await send<PageData>({ type: 'page-data', url: t.url! }).catch(() => null) : null
+  if (n !== refreshes) return
+  tab = t
+  info = i
+  data = d
   render()
   await maybeAutoSummarise()
 }
@@ -135,7 +143,8 @@ async function maybeAutoSummarise() {
   const { autoSummarise } = await chrome.storage.local.get('autoSummarise')
   if (!autoSummarise || !tab || autoSummarise.tabId !== tab.id || Date.now() - autoSummarise.at > 60_000) return
   await chrome.storage.local.remove('autoSummarise')
-  if (data?.summary?.v.s !== 'working') void summarise()
+  // Only the page it was asked on (the tab may have gone on to another)
+  if (data?.summary?.v.s !== 'working') void summarise(autoSummarise.url || undefined)
 }
 
 /**
@@ -166,20 +175,23 @@ async function pageText(): Promise<{ url: string; title: string; text: string } 
   return { url: page.url, title: page.title, text: (page.html && articleText(page.html, page.url)) || page.text }
 }
 
-async function summarise() {
+/** `expected`: the page it was asked for; nothing is sent when the tab shows another by now. */
+async function summarise(expected?: string) {
   const page = await pageText()
   if (!page) {
     alert('Reload the page first: Feeder’s helper isn’t running on it yet.')
     return
   }
+  if (expected && pageKeyOf(expected) !== pageKeyOf(page.url)) return
   const key = webSummaryKey(pageKeyOf(page.url))
   const asked = Date.now()
   const base: SummaryValue = { s: 'working', asked, t: page.title, c: 'cloud', by: 'Chrome', u: page.url }
-  const putSummary = (v: SummaryValue) => send({ type: 'put-summary', key, v })
+  const { sync } = await chrome.storage.local.get('sync')
+  // The answer is kept only if the same Feeder is still connected when it comes
+  const putSummary = (v: SummaryValue) => send({ type: 'put-summary', key, v, conn: sync?.syncCode ?? '' })
   await putSummary(base)
   try {
     if (!page.text.trim()) throw new Error('This page has no text to summarise')
-    const { sync } = await chrome.storage.local.get('sync')
     if (!sync) throw new Error('Connect to Feeder first (below): summaries use Claude cloud through your Feeder sync')
     const keys = await deriveKeys(sync.syncCode, sync.secretKey)
     const res = await fetch(`${(sync.server || DEFAULT_SERVER).replace(/\/+$/, '')}/api/v2/summarise`, {

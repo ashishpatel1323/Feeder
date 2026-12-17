@@ -1867,13 +1867,20 @@
 		return t ?? null;
 	}
 	var isWebPage = (url) => !!url && /^https?:\/\//.test(url);
+	var refreshes = 0;
+	/** Shows the active tab and its page's data together; a refresh overtaken by a newer one is dropped. */
 	async function refresh() {
-		tab = await activeTab();
-		info = await send({ type: "sync-info" }).catch(() => null);
-		data = tab && isWebPage(tab.url) ? await send({
+		const n = ++refreshes;
+		const t = await activeTab();
+		const i = await send({ type: "sync-info" }).catch(() => null);
+		const d = t && isWebPage(t.url) ? await send({
 			type: "page-data",
-			url: tab.url
+			url: t.url
 		}).catch(() => null) : null;
+		if (n !== refreshes) return;
+		tab = t;
+		info = i;
+		data = d;
 		render();
 		await maybeAutoSummarise();
 	}
@@ -1882,7 +1889,7 @@
 		const { autoSummarise } = await chrome.storage.local.get("autoSummarise");
 		if (!autoSummarise || !tab || autoSummarise.tabId !== tab.id || Date.now() - autoSummarise.at > 6e4) return;
 		await chrome.storage.local.remove("autoSummarise");
-		if (data?.summary?.v.s !== "working") summarise();
+		if (data?.summary?.v.s !== "working") summarise(autoSummarise.url || void 0);
 	}
 	/**
 	* The page's article text, without its menus and sidebars (Readability, as Feeder's full text);
@@ -1914,12 +1921,14 @@
 			text: page.html && articleText(page.html, page.url) || page.text
 		};
 	}
-	async function summarise() {
+	/** `expected`: the page it was asked for; nothing is sent when the tab shows another by now. */
+	async function summarise(expected) {
 		const page = await pageText();
 		if (!page) {
 			alert("Reload the page first: Feeder’s helper isn’t running on it yet.");
 			return;
 		}
+		if (expected && pageKeyOf(expected) !== pageKeyOf(page.url)) return;
 		const key = webSummaryKey(pageKeyOf(page.url));
 		const base = {
 			s: "working",
@@ -1929,15 +1938,16 @@
 			by: "Chrome",
 			u: page.url
 		};
+		const { sync } = await chrome.storage.local.get("sync");
 		const putSummary = (v) => send({
 			type: "put-summary",
 			key,
-			v
+			v,
+			conn: sync?.syncCode ?? ""
 		});
 		await putSummary(base);
 		try {
 			if (!page.text.trim()) throw new Error("This page has no text to summarise");
-			const { sync } = await chrome.storage.local.get("sync");
 			if (!sync) throw new Error("Connect to Feeder first (below): summaries use Claude cloud through your Feeder sync");
 			const keys = await deriveKeys(sync.syncCode, sync.secretKey);
 			const res = await fetch(`${(sync.server || "https://feeder-web-snowy.vercel.app").replace(/\/+$/, "")}/api/v2/summarise`, {

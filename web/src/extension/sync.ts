@@ -85,10 +85,20 @@ async function queue(p: Pending) {
   await put('pending', pending)
 }
 
+/** The server takes records up to 64 KB (server/sync2.ts); encrypted, a value grows by about a third. */
+const MAX_VALUE_CHARS = 40_000
+
+/** A change's time: now, but always after the version it replaces (another device's clock may be ahead). */
+async function nextTs(k: string, key: string, was: { ts: number } | undefined): Promise<number> {
+  const pending = (await get<PendingMap>('pending', {}))[knownKey(k, key)]
+  return Math.max(Date.now(), (was?.ts ?? 0) + 1, (pending?.ts ?? 0) + 1)
+}
+
 async function saveHighlight(id: string, v: HighlightValue) {
-  const ts = Date.now()
+  if (JSON.stringify(v).length > MAX_VALUE_CHARS) throw new Error('This highlight or comment is too long to save')
   await locked(async () => {
     const hl = await get<HlMap>('hl', {})
+    const ts = await nextTs('highlight', id, hl[id])
     hl[id] = { v, ts }
     await put('hl', hl)
     await queue({ k: 'highlight', key: id, v, ts })
@@ -98,9 +108,9 @@ async function saveHighlight(id: string, v: HighlightValue) {
 }
 
 async function deleteHighlight(id: string) {
-  const ts = Date.now()
   await locked(async () => {
     const hl = await get<HlMap>('hl', {})
+    const ts = await nextTs('highlight', id, hl[id])
     hl[id] = { v: { deleted: true }, ts }
     await put('hl', hl)
     await queue({ k: 'highlight', key: id, v: { deleted: true }, ts })
@@ -109,10 +119,13 @@ async function deleteHighlight(id: string) {
   soon()
 }
 
-async function putSummary(key: string, v: SummaryValue) {
-  const ts = Date.now()
+/** `conn`: the sync code the summary was asked under; an answer for an earlier connection is dropped. */
+async function putSummary(key: string, v: SummaryValue, conn?: string) {
+  if (JSON.stringify(v).length > MAX_VALUE_CHARS) v = { ...v, text: `${(v.text ?? '').slice(0, MAX_VALUE_CHARS - 2000)}…` }
   await locked(async () => {
+    if (conn !== undefined && (await get<SyncConf | null>('sync', null))?.syncCode !== conn) return
     const sums = await get<SumMap>('sum', {})
+    const ts = await nextTs('ytsum', key, sums[key])
     sums[key] = { v, ts }
     await put('sum', sums)
     // "working" stays on this device: others only need the answer (or the failure)
@@ -226,19 +239,23 @@ function summaryOf(v: unknown): SummaryValue | null {
 }
 
 let running: Promise<void> | null = null
+/** The connection the running exchange is for. */
+let runningFor = ''
+const connKey = (c: SyncConf | null) => (c ? `${c.syncCode}\n${c.secretKey}\n${c.server}` : '')
 
-async function runSync(): Promise<void> {
-  const conf = await get<SyncConf | null>('sync', null)
-  if (!conf) return
+async function runSync(conf: SyncConf): Promise<void> {
   const keys = await deriveKeys(conf.syncCode, conf.secretKey)
   const pending = Object.values(await get<PendingMap>('pending', {}))
-  const records = await Promise.all(
+  const sealed = await Promise.all(
     pending.map(async (p) => ({
       id: await recordId(keys, p.k, p.key),
       ts: p.ts,
       data: await encryptString(JSON.stringify({ k: p.k, key: p.key, v: p.v }), keys.secret),
     })),
   )
+  // One the server would refuse would stop every other change: it stays here, the rest go
+  const records = sealed.filter((r) => r.data.length <= 64 * 1024)
+  const tooBig = new Set(sealed.filter((r) => r.data.length > 64 * 1024).map((r) => r.ts + r.id))
   let cursor = conf.cursor
   let applied = 0
   const BATCH = 400
@@ -261,9 +278,9 @@ async function runSync(): Promise<void> {
   await locked(async () => {
     await assertConnection(conf)
     const now = await get<PendingMap>('pending', {})
-    for (const p of pending) {
+    for (const [n, p] of pending.entries()) {
       const k = knownKey(p.k, p.key)
-      if (now[k]?.ts === p.ts) delete now[k]
+      if (now[k]?.ts === p.ts && !tooBig.has(sealed[n].ts + sealed[n].id)) delete now[k]
     }
     await put('pending', now)
   })
@@ -271,28 +288,41 @@ async function runSync(): Promise<void> {
 }
 
 /** One exchange; calls while one runs share it. */
-function syncNow(): Promise<void> {
-  if (running) return running
+/** One exchange; calls while one runs for the same connection share it. */
+async function syncNow(): Promise<void> {
+  const conf = await get<SyncConf | null>('sync', null)
+  if (!conf) return
+  const key = connKey(conf)
+  if (running && runningFor === key) return running
+  // An exchange for an earlier connection: let it end (its answers are dropped), then start this one's
+  if (running) await running
+  if (running && runningFor === key) return running
   syncing = true
-  running = (async () => {
+  runningFor = key
+  const run: Promise<void> = (async () => {
     try {
-      await runSync()
-      await setResult(null)
+      await runSync(conf)
+      await setResult(conf, null)
     } catch (e) {
-      if (!(e instanceof ConnectionChanged)) await setResult(e instanceof Error ? e.message : String(e))
+      if (!(e instanceof ConnectionChanged)) await setResult(conf, e instanceof Error ? e.message : String(e))
     }
   })().finally(() => {
-    running = null
-    syncing = false
+    if (running === run) {
+      running = null
+      runningFor = ''
+      syncing = false
+    }
     chrome.runtime.sendMessage({ type: CHANGED }).catch(() => undefined)
   })
-  return running
+  running = run
+  return run
 }
 
-async function setResult(error: string | null) {
+/** Only for the connection the exchange was for. */
+async function setResult(conf: SyncConf, error: string | null) {
   await locked(async () => {
-    const conf = await get<SyncConf | null>('sync', null)
-    if (conf) await put('sync', { ...conf, lastError: error, ...(error ? {} : { lastSyncAt: Date.now() }) })
+    const now = await get<SyncConf | null>('sync', null)
+    if (now && sameConnection(now, conf)) await put('sync', { ...now, lastError: error, ...(error ? {} : { lastSyncAt: Date.now() }) })
   })
 }
 
@@ -317,14 +347,14 @@ async function connect(syncCode: string, secretKey: string, server: string) {
     await put('pending', pending)
     await put('sync', conf)
   })
-  // An exchange for the old connection may still be finishing (its answers are dropped)
-  if (running) await running
   await syncNow()
 }
 
 async function disconnect() {
   await locked(async () => {
     await store.remove(['sync', 'hl', 'sum', 'pending'])
+    // A Feeder tab won't connect it again by itself: only Connect does
+    await store.set({ noAutoConnect: true })
   })
   void announce()
 }
@@ -336,7 +366,7 @@ const FEEDER_ORIGINS = [/^http:\/\/localhost(:\d+)?\//, /^http:\/\/127\.0\.0\.1(
 
 interface Sender {
   url?: string
-  tab?: { id?: number; windowId?: number }
+  tab?: { id?: number; windowId?: number; url?: string }
 }
 
 async function handle(msg: Message, sender: Sender): Promise<unknown> {
@@ -353,7 +383,7 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
     case 'delete-highlight':
       return deleteHighlight(msg.id)
     case 'put-summary':
-      return putSummary(msg.key, msg.v)
+      return putSummary(msg.key, msg.v, msg.conn)
     case 'sync-now':
       await syncNow()
       return syncInfo()
@@ -362,11 +392,12 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
     case 'connect': {
       const parsed = parseJoinLink(msg.link)
       if (!parsed) throw new Error('That isn’t an add-device link. Copy it from Feeder › Settings › Sync › Add a device.')
+      await store.remove('noAutoConnect')
       await connect(parsed.syncCode, parsed.key, msg.server || DEFAULT_SERVER)
       return syncInfo()
     }
     case 'connect-from-feeder': {
-      if (!FEEDER_ORIGINS.some((re) => re.test(senderUrl)) || (await syncInfo()).connected) return null
+      if (!FEEDER_ORIGINS.some((re) => re.test(senderUrl)) || (await syncInfo()).connected || (await get('noAutoConnect', false))) return null
       await connect(msg.syncCode, msg.secretKey, msg.server)
       return syncInfo()
     }
@@ -376,7 +407,7 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
       if (tabId == null || !chrome.sidePanel?.open) throw new Error('No side panel')
       // open() first: it only works straight from the click
       const opening = chrome.sidePanel.open({ tabId })
-      if (msg.summarise) await store.set({ autoSummarise: { tabId, at: Date.now() } })
+      if (msg.summarise) await store.set({ autoSummarise: { tabId, url: sender.tab?.url ?? sender.url ?? '', at: Date.now() } })
       await opening
       return null
     }
@@ -408,9 +439,9 @@ chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() =>
 chrome.runtime.onInstalled?.addListener(() => {
   chrome.contextMenus?.create({ id: 'feeder-summarise', title: 'Summarise this page with Feeder', contexts: ['page', 'selection'] })
 })
-chrome.contextMenus?.onClicked.addListener((info: { menuItemId: string }, tab?: { id?: number }) => {
+chrome.contextMenus?.onClicked.addListener((info: { menuItemId: string; pageUrl?: string }, tab?: { id?: number; url?: string }) => {
   if (info.menuItemId !== 'feeder-summarise' || tab?.id == null) return
   // open() must come straight from the click
   chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined)
-  void store.set({ autoSummarise: { tabId: tab.id, at: Date.now() } })
+  void store.set({ autoSummarise: { tabId: tab.id, url: info.pageUrl ?? tab.url ?? '', at: Date.now() } })
 })

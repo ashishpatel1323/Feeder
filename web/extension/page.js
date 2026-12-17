@@ -1056,9 +1056,12 @@
 				return null;
 			}
 		};
-		/** A new highlight goes with the page; on a page Feeder has as an article, with that article. */
-		const itemFields = () => {
-			const article = data?.highlights.find((h) => !h.v.item.startsWith(WEB_ITEM_PREFIX))?.v;
+		/**
+		* A new highlight goes with the page it was made on (`key`); on a page Feeder has as an article,
+		* with that article (only while what's loaded is that page's).
+		*/
+		const itemFields = (key) => {
+			const article = key === current ? data?.highlights.find((h) => !h.v.item.startsWith(WEB_ITEM_PREFIX))?.v : void 0;
 			if (article) return {
 				item: article.item,
 				title: article.title,
@@ -1067,9 +1070,9 @@
 				image: article.image
 			};
 			return {
-				item: webItemId(current),
+				item: webItemId(key),
 				title: document.title.trim() || location.hostname,
-				link: current,
+				link: key,
 				feed: siteName(),
 				image: pageImage()
 			};
@@ -1079,9 +1082,13 @@
 			chrome.runtime.sendMessage({ type: CHANGED }).catch(() => void 0);
 		};
 		const saveNew = async (anchor, color, note) => {
+			if (anchor.page !== pageKeyOf(location.href)) {
+				toast("The page changed: select the text again");
+				return;
+			}
 			const id = crypto.randomUUID();
 			const v = {
-				...itemFields(),
+				...itemFields(anchor.page),
 				text: anchor.text,
 				start: anchor.start,
 				prefix: anchor.prefix,
@@ -1350,7 +1357,10 @@
 				const anchor = selectionAnchor(document);
 				if (!anchor) return;
 				openToolbar({
-					anchor,
+					anchor: {
+						...anchor,
+						page: pageKeyOf(location.href)
+					},
 					range: range.cloneRange()
 				});
 			}, 10);
@@ -1414,7 +1424,7 @@
 			if (msg?.type === "page-text") {
 				const main = readableRoot(document) ?? document.body;
 				reply({
-					url: current,
+					url: pageKeyOf(location.href),
 					title: document.title.trim() || location.hostname,
 					text: main.innerText || main.textContent || "",
 					html: document.documentElement.outerHTML

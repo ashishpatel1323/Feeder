@@ -67,7 +67,7 @@ export type Message =
   | { type: 'page-data'; url: string }
   | { type: 'save-highlight'; id: string; v: HighlightValue }
   | { type: 'delete-highlight'; id: string }
-  | { type: 'put-summary'; key: string; v: SummaryValue }
+  | { type: 'put-summary'; key: string; v: SummaryValue; conn?: string }
   | { type: 'sync-now' }
   | { type: 'sync-info' }
   | { type: 'connect'; link: string; server?: string }

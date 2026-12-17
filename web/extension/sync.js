@@ -186,10 +186,18 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		pending[knownKey(p.k, p.key)] = p;
 		await put("pending", pending);
 	}
+	/** The server takes records up to 64 KB (server/sync2.ts); encrypted, a value grows by about a third. */
+	var MAX_VALUE_CHARS = 4e4;
+	/** A change's time: now, but always after the version it replaces (another device's clock may be ahead). */
+	async function nextTs(k, key, was) {
+		const pending = (await get("pending", {}))[knownKey(k, key)];
+		return Math.max(Date.now(), (was?.ts ?? 0) + 1, (pending?.ts ?? 0) + 1);
+	}
 	async function saveHighlight(id, v) {
-		const ts = Date.now();
+		if (JSON.stringify(v).length > MAX_VALUE_CHARS) throw new Error("This highlight or comment is too long to save");
 		await locked(async () => {
 			const hl = await get("hl", {});
+			const ts = await nextTs("highlight", id, hl[id]);
 			hl[id] = {
 				v,
 				ts
@@ -206,9 +214,9 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		soon();
 	}
 	async function deleteHighlight(id) {
-		const ts = Date.now();
 		await locked(async () => {
 			const hl = await get("hl", {});
+			const ts = await nextTs("highlight", id, hl[id]);
 			hl[id] = {
 				v: { deleted: true },
 				ts
@@ -224,10 +232,16 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		announce();
 		soon();
 	}
-	async function putSummary(key, v) {
-		const ts = Date.now();
+	/** `conn`: the sync code the summary was asked under; an answer for an earlier connection is dropped. */
+	async function putSummary(key, v, conn) {
+		if (JSON.stringify(v).length > MAX_VALUE_CHARS) v = {
+			...v,
+			text: `${(v.text ?? "").slice(0, 38e3)}…`
+		};
 		await locked(async () => {
+			if (conn !== void 0 && (await get("sync", null))?.syncCode !== conn) return;
 			const sums = await get("sum", {});
+			const ts = await nextTs("ytsum", key, sums[key]);
 			sums[key] = {
 				v,
 				ts
@@ -348,12 +362,13 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		].includes(r.s) ? r : null;
 	}
 	var running = null;
-	async function runSync() {
-		const conf = await get("sync", null);
-		if (!conf) return;
+	/** The connection the running exchange is for. */
+	var runningFor = "";
+	var connKey = (c) => c ? `${c.syncCode}\n${c.secretKey}\n${c.server}` : "";
+	async function runSync(conf) {
 		const keys = await deriveKeys(conf.syncCode, conf.secretKey);
 		const pending = Object.values(await get("pending", {}));
-		const records = await Promise.all(pending.map(async (p) => ({
+		const sealed = await Promise.all(pending.map(async (p) => ({
 			id: await recordId(keys, p.k, p.key),
 			ts: p.ts,
 			data: await encryptString(JSON.stringify({
@@ -362,6 +377,8 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				v: p.v
 			}), keys.secret)
 		})));
+		const records = sealed.filter((r) => r.data.length <= 65536);
+		const tooBig = new Set(sealed.filter((r) => r.data.length > 65536).map((r) => r.ts + r.id));
 		let cursor = conf.cursor;
 		let applied = 0;
 		const BATCH = 400;
@@ -396,37 +413,49 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		await locked(async () => {
 			await assertConnection(conf);
 			const now = await get("pending", {});
-			for (const p of pending) {
+			for (const [n, p] of pending.entries()) {
 				const k = knownKey(p.k, p.key);
-				if (now[k]?.ts === p.ts) delete now[k];
+				if (now[k]?.ts === p.ts && !tooBig.has(sealed[n].ts + sealed[n].id)) delete now[k];
 			}
 			await put("pending", now);
 		});
 		if (applied || pending.length) announce();
 	}
 	/** One exchange; calls while one runs share it. */
-	function syncNow() {
-		if (running) return running;
+	/** One exchange; calls while one runs for the same connection share it. */
+	async function syncNow() {
+		const conf = await get("sync", null);
+		if (!conf) return;
+		const key = connKey(conf);
+		if (running && runningFor === key) return running;
+		if (running) await running;
+		if (running && runningFor === key) return running;
 		syncing = true;
-		running = (async () => {
+		runningFor = key;
+		const run = (async () => {
 			try {
-				await runSync();
-				await setResult(null);
+				await runSync(conf);
+				await setResult(conf, null);
 			} catch (e) {
-				if (!(e instanceof ConnectionChanged)) await setResult(e instanceof Error ? e.message : String(e));
+				if (!(e instanceof ConnectionChanged)) await setResult(conf, e instanceof Error ? e.message : String(e));
 			}
 		})().finally(() => {
-			running = null;
-			syncing = false;
+			if (running === run) {
+				running = null;
+				runningFor = "";
+				syncing = false;
+			}
 			chrome.runtime.sendMessage({ type: CHANGED }).catch(() => void 0);
 		});
-		return running;
+		running = run;
+		return run;
 	}
-	async function setResult(error) {
+	/** Only for the connection the exchange was for. */
+	async function setResult(conf, error) {
 		await locked(async () => {
-			const conf = await get("sync", null);
-			if (conf) await put("sync", {
-				...conf,
+			const now = await get("sync", null);
+			if (now && sameConnection(now, conf)) await put("sync", {
+				...now,
 				lastError: error,
 				...error ? {} : { lastSyncAt: Date.now() }
 			});
@@ -458,7 +487,6 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			await put("pending", pending);
 			await put("sync", conf);
 		});
-		if (running) await running;
 		await syncNow();
 	}
 	async function disconnect() {
@@ -469,6 +497,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				"sum",
 				"pending"
 			]);
+			await store.set({ noAutoConnect: true });
 		});
 		announce();
 	}
@@ -488,7 +517,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			}
 			case "save-highlight": return saveHighlight(msg.id, msg.v);
 			case "delete-highlight": return deleteHighlight(msg.id);
-			case "put-summary": return putSummary(msg.key, msg.v);
+			case "put-summary": return putSummary(msg.key, msg.v, msg.conn);
 			case "sync-now":
 				await syncNow();
 				return syncInfo();
@@ -496,11 +525,12 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			case "connect": {
 				const parsed = parseJoinLink(msg.link);
 				if (!parsed) throw new Error("That isn’t an add-device link. Copy it from Feeder › Settings › Sync › Add a device.");
+				await store.remove("noAutoConnect");
 				await connect(parsed.syncCode, parsed.key, msg.server || "https://feeder-web-snowy.vercel.app");
 				return syncInfo();
 			}
 			case "connect-from-feeder":
-				if (!FEEDER_ORIGINS.some((re) => re.test(senderUrl)) || (await syncInfo()).connected) return null;
+				if (!FEEDER_ORIGINS.some((re) => re.test(senderUrl)) || (await syncInfo()).connected || await get("noAutoConnect", false)) return null;
 				await connect(msg.syncCode, msg.secretKey, msg.server);
 				return syncInfo();
 			case "open-panel": {
@@ -509,6 +539,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				const opening = chrome.sidePanel.open({ tabId });
 				if (msg.summarise) await store.set({ autoSummarise: {
 					tabId,
+					url: sender.tab?.url ?? sender.url ?? "",
 					at: Date.now()
 				} });
 				await opening;
@@ -547,6 +578,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		chrome.sidePanel.open({ tabId: tab.id }).catch(() => void 0);
 		store.set({ autoSummarise: {
 			tabId: tab.id,
+			url: info.pageUrl ?? tab.url ?? "",
 			at: Date.now()
 		} });
 	});

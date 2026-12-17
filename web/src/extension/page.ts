@@ -207,11 +207,14 @@ function start() {
     }
   }
 
-  /** A new highlight goes with the page; on a page Feeder has as an article, with that article. */
-  const itemFields = (): Pick<HighlightValue, 'item' | 'title' | 'link' | 'feed' | 'image'> => {
-    const article = data?.highlights.find((h) => !h.v.item.startsWith(WEB_ITEM_PREFIX))?.v
+  /**
+   * A new highlight goes with the page it was made on (`key`); on a page Feeder has as an article,
+   * with that article (only while what's loaded is that page's).
+   */
+  const itemFields = (key: string): Pick<HighlightValue, 'item' | 'title' | 'link' | 'feed' | 'image'> => {
+    const article = key === current ? data?.highlights.find((h) => !h.v.item.startsWith(WEB_ITEM_PREFIX))?.v : undefined
     if (article) return { item: article.item, title: article.title, link: article.link, feed: article.feed, image: article.image }
-    return { item: webItemId(current), title: document.title.trim() || location.hostname, link: current, feed: siteName(), image: pageImage() }
+    return { item: webItemId(key), title: document.title.trim() || location.hostname, link: key, feed: siteName(), image: pageImage() }
   }
 
   const changed = () => {
@@ -220,9 +223,14 @@ function start() {
     chrome.runtime.sendMessage({ type: CHANGED }).catch(() => undefined)
   }
 
-  const saveNew = async (anchor: { start: number; text: string; prefix: string }, color: HighlightColor, note: string) => {
+  const saveNew = async (anchor: { start: number; text: string; prefix: string; page: string }, color: HighlightColor, note: string) => {
+    // A single-page site moved on since the text was selected: the selection was of another page
+    if (anchor.page !== pageKeyOf(location.href)) {
+      toast('The page changed: select the text again')
+      return
+    }
     const id = crypto.randomUUID()
-    const v: HighlightValue = { ...itemFields(), text: anchor.text, start: anchor.start, prefix: anchor.prefix, color, note: note.trim(), createdAt: Date.now() }
+    const v: HighlightValue = { ...itemFields(anchor.page), text: anchor.text, start: anchor.start, prefix: anchor.prefix, color, note: note.trim(), createdAt: Date.now() }
     data?.highlights.push({ id, v, ts: Date.now() })
     document.getSelection()?.removeAllRanges()
     changed()
@@ -268,7 +276,7 @@ function start() {
    * Opens the toolbar: for selected text (`range`, follows the text) or a saved highlight (at the
    * pointer). Same parts as Feeder's: colours highlight at once, Comment opens a comment box.
    */
-  function openToolbar(o: { anchor?: { start: number; text: string; prefix: string }; range?: Range; id?: string; at?: { x: number; y: number }; commenting?: boolean }) {
+  function openToolbar(o: { anchor?: { start: number; text: string; prefix: string; page: string }; range?: Range; id?: string; at?: { x: number; y: number }; commenting?: boolean }) {
     closeToolbar()
     const existing = o.id ? data?.highlights.find((h) => h.id === o.id) : undefined
     if (o.id && !existing) return
@@ -476,7 +484,7 @@ function start() {
       if (editable(range.commonAncestorContainer) || !document.body.contains(range.commonAncestorContainer)) return
       const anchor = selectionAnchor(document)
       if (!anchor) return
-      openToolbar({ anchor, range: range.cloneRange() })
+      openToolbar({ anchor: { ...anchor, page: pageKeyOf(location.href) }, range: range.cloneRange() })
     }, 10)
   }
   document.addEventListener('mouseup', (e) => {
@@ -540,7 +548,7 @@ function start() {
     if (msg?.type === 'page-text') {
       const main = readableRoot(document) ?? document.body
       // The side panel finds the article in the page's HTML (Readability); the text is the fallback
-      reply({ url: current, title: document.title.trim() || location.hostname, text: main.innerText || main.textContent || '', html: document.documentElement.outerHTML })
+      reply({ url: pageKeyOf(location.href), title: document.title.trim() || location.hostname, text: main.innerText || main.textContent || '', html: document.documentElement.outerHTML })
       return false
     }
     return false
