@@ -104,6 +104,7 @@ import com.nononsenseapps.feeder.ui.compose.components.ReaderTextSizeControl
 import com.nononsenseapps.feeder.ui.compose.components.askHighlight
 import com.nononsenseapps.feeder.ui.compose.components.rememberDeleteConfirmer
 import com.nononsenseapps.feeder.ui.compose.components.rememberReaderTextSp
+import com.nononsenseapps.feeder.ui.compose.highlights.CommentsToggleButton
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightActions
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPlace
 import com.nononsenseapps.feeder.ui.compose.highlights.HighlightPopup
@@ -116,6 +117,7 @@ import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
 import com.nononsenseapps.feeder.ui.compose.history.rememberOpenTracker
 import com.nononsenseapps.feeder.ui.compose.navigation.HideMainBar
 import com.nononsenseapps.feeder.ui.compose.readaloud.HideableCompactTTSPlayer
+import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.ui.compose.transcript.SummariseChip
 import com.nononsenseapps.feeder.ui.compose.transcript.VideoSummaryCard
 import com.nononsenseapps.feeder.ui.compose.utils.ImmutableHolder
@@ -314,6 +316,12 @@ fun EbookReaderScreen(
             highlights.map {
                 JsonObject(
                     mapOf("id" to JsonPrimitive(it.id), "cfi" to JsonPrimitive(it.cfi), "color" to JsonPrimitive(it.color)) +
+                        // Comments show as cards under their paragraph (web lib/comments.ts)
+                        (
+                            it.note.takeIf { n -> n.isNotBlank() }?.let { n ->
+                                mapOf("note" to JsonPrimitive(n), "createdAt" to JsonPrimitive(it.createdAt), "modifiedAt" to JsonPrimitive(it.modifiedAt))
+                            } ?: emptyMap()
+                        ) +
                         (it.sketch?.let { sk -> mapOf("sketch" to JsonPrimitive(sk)) } ?: emptyMap()) +
                         // Old page handwriting: the page shows it as a margin sketch
                         (it.ink?.let { ink -> mapOf("ink" to JsonPrimitive(ink)) } ?: emptyMap()),
@@ -611,6 +619,11 @@ fun EbookReaderScreen(
     }
 
     LaunchedEffect(highlights, opened) { if (opened) js("feeder.setHighlights(${q(highlightsJson())})") }
+    // Comments shown under their paragraphs, or hidden to bubbles (same setting as articles and ZIM)
+    val showComments by repository.showComments.collectAsState()
+    val paper = LocalPaperMode.current
+    val commentCount = highlights.count { it.note.isNotBlank() && it.sketch == null && it.ink == null }
+    LaunchedEffect(showComments, paper, opened) { if (opened) js("feeder.setCommentLook($showComments, $paper)") }
     // The reading text size goes along with the reader settings
     LaunchedEffect(prefs, dark, opened, textSizePx) {
         savePrefs(context, prefs)
@@ -712,6 +725,9 @@ fun EbookReaderScreen(
                     }
                     IconButton(onClick = { sheet = "highlights" }, enabled = opened) {
                         Icon(Icons.Outlined.Highlight, contentDescription = stringResource(R.string.ebook_highlights))
+                    }
+                    if (commentCount > 0) {
+                        CommentsToggleButton(count = commentCount, shown = showComments, onToggle = { repository.setShowComments(!showComments) })
                     }
                     IconButton(onClick = { sheet = "look" }) {
                         Icon(Icons.Outlined.FormatSize, contentDescription = stringResource(R.string.ebook_look))

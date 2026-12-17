@@ -7,8 +7,9 @@
  * `.feeder-comment` per comment. They hold no text nodes (the words are drawn from data
  * attributes by CSS), so read aloud, tap-to-read and highlight offsets see the same text.
  *
- * Used by the article reader (applyHighlights) and on ZIM pages (lib/zim/marks.ts), which the
- * Android app also runs, so both platforms show comments the same way.
+ * Used by the article reader (applyHighlights), on ZIM pages (lib/zim/marks.ts) and in ebooks
+ * (lib/ebooks/nav.ts placeBookComments), which the Android app also runs, so both platforms show
+ * comments the same way.
  */
 import { locateRange } from './textanchor'
 import { placeStrip } from './sketch'
@@ -47,7 +48,7 @@ function el(doc: Document, cls: string): HTMLElement {
 }
 
 /** One comment card: no text nodes, CSS shows data-comment and data-when. */
-export function commentCard(doc: Document, m: CommentMark): HTMLElement {
+export function commentCard(doc: Document, m: Pick<CommentMark, 'id' | 'color' | 'note' | 'createdAt' | 'modifiedAt'>): HTMLElement {
   const card = el(doc, `feeder-comment fc-${COLORS.includes(m.color) ? m.color : 'yellow'}`)
   card.dataset.hl = m.id
   card.dataset.comment = (m.note ?? '').trim()
@@ -87,21 +88,32 @@ export function placeComments(root: ParentNode & Node, full: string, marks: Comm
   const boxes = new Map<Node, HTMLElement>()
   for (const { m, at } of items) {
     const hit = ends.find((e) => e.end > at[0])
-    if (!hit) continue
-    // One box per block: put a probe in, see which block it landed in
-    const probe = el(doc, 'feeder-comments')
-    placeStrip(root, hit.node, probe)
-    const parent = probe.parentNode!
-    const existing = boxes.get(parent)
-    if (existing) {
-      probe.remove()
-      existing.append(commentCard(doc, m))
-    } else {
-      probe.append(commentCard(doc, m))
-      boxes.set(parent, probe)
-    }
+    if (hit) addCommentAt(root, hit.node, m, boxes)
   }
   return items.length
+}
+
+type CardMark = Pick<CommentMark, 'id' | 'color' | 'note' | 'createdAt' | 'modifiedAt'>
+
+/**
+ * Adds one comment card at the end of the block that holds `node`, in that block's box ([boxes]
+ * keeps the boxes made so far, one per block). The box goes in as the block's last child, so
+ * nothing before it moves (ebook CFIs stay the same).
+ */
+export function addCommentAt(root: Node, node: Node, m: CardMark, boxes: Map<Node, HTMLElement>) {
+  const doc = root.ownerDocument ?? (root as unknown as Document)
+  // One box per block: put a probe in, see which block it landed in
+  const probe = el(doc, 'feeder-comments')
+  placeStrip(root, node, probe)
+  const parent = probe.parentNode!
+  const existing = boxes.get(parent)
+  if (existing) {
+    probe.remove()
+    existing.append(commentCard(doc, m))
+  } else {
+    probe.append(commentCard(doc, m))
+    boxes.set(parent, probe)
+  }
 }
 
 export function removeComments(root: ParentNode) {
@@ -144,7 +156,8 @@ export function commentCss(dark: boolean, paper = false): string {
     .feeder-comment { display: block !important; position: relative !important; box-sizing: border-box !important; margin: 0 0 8px !important; padding: 10px 14px 10px 38px !important;
       border-radius: 12px !important; background: var(--fc-bg) !important; border: ${paper ? '2px' : '1px'} solid var(--fc-bar) !important; border-left-width: 5px !important;
       color: ${ink} !important; cursor: pointer; text-align: left !important; white-space: pre-wrap !important; font-style: normal !important; max-width: 40em;
-      box-shadow: ${paper ? 'none' : dark ? '0 2px 8px rgba(0,0,0,.45)' : '0 2px 8px rgba(0,0,0,.12)'} !important; float: none !important; }
+      box-shadow: ${paper ? 'none' : dark ? '0 2px 8px rgba(0,0,0,.45)' : '0 2px 8px rgba(0,0,0,.12)'} !important; float: none !important;
+      break-inside: avoid !important; -webkit-column-break-inside: avoid !important; }
     .feeder-comment:focus-visible { outline: 2px solid ${accent} !important; }
     .feeder-comment::before { content: '' !important; position: absolute !important; left: 12px !important; top: 12px !important; width: 18px !important; height: 18px !important;
       background: var(--fc-bar) !important; -webkit-mask: ${BUBBLE} center / contain no-repeat; mask: ${BUBBLE} center / contain no-repeat; }

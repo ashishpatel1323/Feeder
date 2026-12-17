@@ -16,7 +16,7 @@ import {
   savePosition,
 } from '../lib/ebooks/library'
 import { loadFoliate } from '../lib/ebooks/foliate'
-import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
+import { atEnd, atStart, drawFixedHighlights, highlightCfiAt, markFixedPage, placeBookComments, placeBookSketches, readableContent, redrawFixedHighlights, replaceBookComments, replaceBookSketches, nextSection, pageNumbers, prevSection, reveal, setStyles } from '../lib/ebooks/nav'
 import { bookCss, injectCsp, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/ebooks/reader'
 import { deleteHighlight, HIGHLIGHT_COLORS, quoteText, saveHighlight, updateHighlight } from '../lib/highlights'
 import { bookChip, trackOpen, type Where } from '../lib/history'
@@ -24,11 +24,12 @@ import { formatBytes } from '../lib/offline'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
 import { bookAudio } from '../lib/bookAudio'
 import { BookAudioStatus } from './BookAudioPanel'
-import { readerTextSize, type Settings } from '../lib/settings'
+import { readerTextSize, updateSettings, type Settings } from '../lib/settings'
 import { TextSizeControl } from './TextSize'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightPopup } from './HighlightPopup'
+import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
 import { newPress, watchRightClick, type HighlightPlace } from '../lib/rightClick'
 import { SketchEditor } from './SketchEditor'
 import { withInkSketches } from '../lib/sketch'
@@ -324,6 +325,11 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   const highlights = useLiveQuery(() => db.highlights.where('itemId').equals(bookItemId(id)).toArray().then(withInkSketches), [id]) ?? []
   const highlightsRef = useRef<Highlight[]>([])
   highlightsRef.current = highlights
+  // Comments on highlights show under their paragraph (lib/comments.ts); the top bar hides them
+  const showComments = settings.showComments !== false
+  const showCommentsRef = useRef(showComments)
+  showCommentsRef.current = showComments
+  const commentCount = highlights.filter((h) => h.cfi && !h.sketch && !h.ink && h.note?.trim()).length
   const [status, setStatus] = useState<{ loading: boolean; done: number; total: number; error: string | null }>({ loading: true, done: 0, total: 0, error: null })
   const [loc, setLoc] = useState<Location | null>(null)
   const [toc, setToc] = useState<TocItem[]>([])
@@ -441,6 +447,8 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         markFixedPage(view, doc)
         drawFixedHighlights(view, doc, index, highlightsRef.current)
         placeBookSketches(view, doc, index, highlightsRef.current)
+        placeBookComments(view, doc, index, highlightsRef.current, { paper: paperTheme() })
+        setCommentsShown(doc.documentElement, showCommentsRef.current)
         const takeSelection = (at?: { x: number; y: number }) => {
           const sel = doc.getSelection()
           if (!sel || sel.isCollapsed || !sel.rangeCount) return false
@@ -474,6 +482,20 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         if (!view.isFixedLayout) attachImageLongPress(doc, (el) => void openImage(el))
         // Taps near the edges turn pages (swipes are handled by foliate-js)
         doc.addEventListener('click', (c) => {
+          // A tap on a comment opens its highlight; with comments hidden, a bubble opens just that one
+          const card = commentAt(c.target)
+          if (card) {
+            if (!showCommentsRef.current && !card.classList.contains('open')) {
+              toggleOneComment(card)
+              return
+            }
+            const h = highlightsRef.current.find((x) => x.id === card.dataset.hl)
+            if (h) {
+              setPending(null)
+              openHighlightRef.current(h)
+            }
+            return
+          }
           // A tap on a sketch opens it to edit
           const strip = (c.target as Element | null)?.closest?.('.feeder-sketch') as HTMLElement | null
           const sk = strip?.dataset.sketch ? highlightsRef.current.find((x) => x.id === strip.dataset.sketch) : undefined
@@ -547,6 +569,16 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     if (status.loading) return
     replaceBookSketches(viewRef.current, highlightsRef.current)
   }, [sketchKey, status.loading])
+
+  // Comments added, edited or synced while reading, or the book's colours changed: place the cards again
+  const commentKey = highlights.filter((h) => h.note?.trim()).map((h) => `${h.id}:${h.color}:${h.note}:${h.modifiedAt ?? 0}`).join('|')
+  useEffect(() => {
+    if (status.loading) return
+    replaceBookComments(viewRef.current, highlightsRef.current, { paper: paperTheme() })
+  }, [commentKey, status.loading, prefs.theme])
+  useEffect(() => {
+    for (const { doc } of viewRef.current?.renderer.getContents() ?? []) if (doc) setCommentsShown(doc.documentElement, showComments)
+  }, [showComments, status.loading])
 
   useEffect(() => {
     if (viewRef.current) styleBook(viewRef.current, prefs)
@@ -672,6 +704,17 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
         <span className="book-bar-actions">
           <IconButton icon="toc" label="Contents" onClick={() => setPanel(panel === 'toc' ? null : 'toc')} />
           <IconButton icon="highlight" label={`Highlights (${highlights.length})`} onClick={() => setPanel(panel === 'highlights' ? null : 'highlights')} />
+          {commentCount ? (
+            <button
+              type="button"
+              className={`hl-chip${showComments ? ' on' : ''}`}
+              onClick={() => void updateSettings({ showComments: !showComments })}
+              title={showComments ? 'Hide comments' : 'Show comments'}
+              aria-pressed={showComments}
+            >
+              <Icon name="comment" size={18} /> <span><span className="narrow-label">Comments </span>{commentCount}</span>
+            </button>
+          ) : null}
           <IconButton icon="textSize" label="Text size and theme" onClick={() => setPanel(panel === 'look' ? null : 'look')} />
           <IconButton icon="history" label="History" onClick={() => setPanel(panel === 'history' ? null : 'history')} />
           <IconButton
@@ -964,4 +1007,9 @@ function LookPanel({ prefs, settings, onChange }: { prefs: ReaderPrefs; settings
       </label>
     </div>
   )
+}
+
+/** Whether the app is in the Paper (e-ink) theme: comment cards go black on white. */
+function paperTheme(): boolean {
+  return document.documentElement.dataset.theme === 'paper'
 }

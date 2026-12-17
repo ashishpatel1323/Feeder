@@ -3,7 +3,8 @@
  * styles, chapters and scrolling to a range; fixed-layout ones (PDF, comics) only turn pages.
  */
 import type { FoliateView, Location } from '../../vendor/foliate-js/view.js'
-import { injectSketchStyles, parseSketch, placeStrip, removeStrips, sketchStrip, type SketchColor } from '../sketch'
+import { injectSketchStyles, isDarkPage, parseSketch, placeStrip, removeStrips, sketchStrip, type SketchColor } from '../sketch'
+import { addCommentAt, injectCommentStyles, removeComments } from '../comments'
 
 export const isFixed = (v: FoliateView | null | undefined) => !!v?.isFixedLayout
 
@@ -150,6 +151,51 @@ export function placeBookSketches(v: FoliateView | null | undefined, doc: Docume
       // a sketch from another edition of the file
     }
   }
+}
+
+interface CommentedMark {
+  id: string
+  cfi?: string
+  color: string
+  note?: string | null
+  sketch?: string
+  ink?: unknown
+  createdAt?: number
+  modifiedAt?: number | null
+}
+
+/**
+ * Comments on highlights in a reflowable book: a card at the end of the paragraph the highlight
+ * ends in, shown without a tap (lib/comments.ts). Added inside the paragraph as its last child, so
+ * CFIs of everything else stay the same. Fixed-layout pages (PDF) can't make room: none there.
+ */
+export function placeBookComments(v: FoliateView | null | undefined, doc: Document, index: number, highlights: CommentedMark[], opts: { paper?: boolean } = {}) {
+  if (!v || isFixed(v) || !doc.body) return
+  removeComments(doc.body)
+  const mine = highlights.filter((h) => h.cfi && h.note?.trim() && !h.sketch && !h.ink)
+  if (!mine.length) return
+  injectCommentStyles(doc, isDarkPage(doc), opts.paper)
+  const boxes = new Map<Node, HTMLElement>()
+  const placed: { h: CommentedMark; range: Range }[] = []
+  for (const h of mine) {
+    try {
+      const r = v.resolveNavigation(h.cfi!)
+      if (r?.index !== index || !r.anchor) continue
+      const range = r.anchor(doc)
+      if (range && 'endContainer' in range) placed.push({ h, range: range as Range })
+    } catch {
+      // a highlight from another edition of the file
+    }
+  }
+  // In reading order, so cards in one paragraph follow the text
+  placed.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range))
+  for (const { h, range } of placed) addCommentAt(doc.body, range.endContainer, h, boxes)
+}
+
+/** Places the comments again in the chapters on screen (after a comment is added, edited or synced). */
+export function replaceBookComments(v: FoliateView | null | undefined, highlights: CommentedMark[], opts: { paper?: boolean } = {}) {
+  if (!v || isFixed(v)) return
+  for (const { doc, index } of v.renderer.getContents()) if (doc && index !== undefined) placeBookComments(v, doc, index, highlights, opts)
 }
 
 /** Places the sketches again in the chapters on screen (after a sketch is added, edited or synced). */
