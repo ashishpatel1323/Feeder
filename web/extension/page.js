@@ -855,6 +855,21 @@
 			return href.split("#")[0];
 		}
 	}
+	/**
+	* A note on the whole page (the side panel's note button): a highlight with no place in the text
+	* (start -1) whose text is the page's title, so every device's Highlights list still shows it.
+	*/
+	var isPageNote = (v) => v.start < 0;
+	/** chrome.storage.local key: sites (host names) where highlights and comments are hidden. */
+	var HIDDEN_SITES = "hiddenSites";
+	/** A page's site as the side panel groups it: host name without "www.". */
+	function siteOf(url) {
+		try {
+			return new URL(url).hostname.replace(/^www\./, "");
+		} catch {
+			return "";
+		}
+	}
 	/** Sent to tabs and the side panel when something they show changed. */
 	var CHANGED = "feeder-changed";
 	// src/extension/page.ts
@@ -965,7 +980,21 @@
 			"keyup",
 			"keypress"
 		]) host.addEventListener(t, (e) => e.stopPropagation());
-		const marksOf = (d) => d.highlights.map(({ id, v, ts }) => ({
+		let hidden = false;
+		const readHidden = (list) => Array.isArray(list) && list.includes(siteOf(location.href));
+		chrome.storage.local.get(HIDDEN_SITES).then((r) => {
+			hidden = readHidden(r[HIDDEN_SITES]);
+			paint();
+		});
+		chrome.storage.onChanged.addListener((changes, area) => {
+			if (area !== "local" || !("hiddenSites" in changes)) return;
+			const was = hidden;
+			hidden = readHidden(changes[HIDDEN_SITES].newValue);
+			if (hidden === was) return;
+			if (hidden) closeToolbar();
+			paint();
+		});
+		const marksOf = (d) => (hidden ? [] : d.highlights.filter((h) => !isPageNote(h.v))).map(({ id, v, ts }) => ({
 			id,
 			text: v.text,
 			start: v.start,
@@ -1350,7 +1379,7 @@
 			window.clearTimeout(selTimer);
 			selTimer = window.setTimeout(() => {
 				const sel = document.getSelection();
-				if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+				if (hidden || !sel || sel.isCollapsed || !sel.rangeCount) return;
 				if (pop && (pop.querySelector("textarea") || pop.getAttribute("aria-label") === "Highlight")) return;
 				const range = sel.getRangeAt(0);
 				if (editable(range.commonAncestorContainer) || !document.body.contains(range.commonAncestorContainer)) return;
@@ -1378,7 +1407,7 @@
 			if (pop && !e.composedPath().includes(host) && (pop.getAttribute("aria-label") === "Highlight" || pop.querySelector("textarea"))) closeToolbar();
 		}, true);
 		document.addEventListener("click", (e) => {
-			if (e.composedPath().includes(host)) return;
+			if (hidden || e.composedPath().includes(host)) return;
 			if (document.getSelection()?.isCollapsed === false) return;
 			const target = e.target;
 			if (target?.closest?.("a[href]")) return;
