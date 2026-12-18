@@ -37,6 +37,38 @@ export function pageKeyOf(href: string): string {
   }
 }
 
+/**
+ * A note on the whole page (the side panel's note button): a highlight with no place in the text
+ * (start -1) whose text is the page's title, so every device's Highlights list still shows it.
+ */
+export const isPageNote = (v: Pick<HighlightValue, 'start'>) => v.start < 0
+
+/** chrome.storage.local key: sites (host names) where highlights and comments are hidden. */
+export const HIDDEN_SITES = 'hiddenSites'
+
+/** A page's site as the side panel groups it: host name without "www.". */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/** The address a highlight belongs to: its web page, or the Feeder article's own link. */
+export function highlightUrl(v: Pick<HighlightValue, 'item' | 'link'>): string | null {
+  if (v.item.startsWith(WEB_ITEM_PREFIX)) return v.item.slice(WEB_ITEM_PREFIX.length)
+  return v.link && /^https?:\/\//.test(v.link) ? pageKeyOf(v.link) : null
+}
+
+/** A highlight on any web page, for the side panel's This site and All sites. */
+export interface ListedHighlight {
+  id: string
+  v: HighlightValue
+  ts: number
+  url: string
+}
+
 /** A stored highlight: its synced value and when it last changed. */
 export interface StoredHighlight {
   v: HighlightValue
@@ -65,6 +97,7 @@ export interface PageData {
 
 export type Message =
   | { type: 'page-data'; url: string }
+  | { type: 'list-highlights' }
   | { type: 'save-highlight'; id: string; v: HighlightValue }
   | { type: 'delete-highlight'; id: string }
   | { type: 'put-summary'; key: string; v: SummaryValue; conn?: string }

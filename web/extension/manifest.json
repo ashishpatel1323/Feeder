@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Feeder page helper",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Highlight, comment on and summarise any web page, saved to your Feeder. Also lets Feeder show an article's own web page in its reader pane.",
   "icons": {
     "16": "icon-16.png",

@@ -122,6 +122,11 @@
 			return href.split("#")[0];
 		}
 	}
+	/** The address a highlight belongs to: its web page, or the Feeder article's own link. */
+	function highlightUrl(v) {
+		if (v.item.startsWith("web:\n")) return v.item.slice(5);
+		return v.link && /^https?:\/\//.test(v.link) ? pageKeyOf(v.link) : null;
+	}
 	/** Sent to tabs and the side panel when something they show changed. */
 	var CHANGED = "feeder-changed";
 	// src/extension/sync.ts
@@ -164,6 +169,36 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 			sync: await syncInfo()
 		};
 	}
+	/** Every highlight with a web address (pages and Feeder articles), newest first. */
+	async function listHighlights() {
+		const hl = await get("hl", {});
+		const out = [];
+		for (const [id, h] of Object.entries(hl)) {
+			if (isTomb(h)) continue;
+			const url = highlightUrl(h.v);
+			if (url) out.push({
+				id,
+				v: h.v,
+				ts: h.ts,
+				url
+			});
+		}
+		return out.sort((a, b) => b.v.createdAt - a.v.createdAt);
+	}
+	/** The toolbar button shows how many highlights and comments the tab's page has. */
+	async function badge(tabId, url) {
+		if (!chrome.action?.setBadgeText) return;
+		const n = url && /^https?:\/\//.test(url) ? (await pageData(url)).highlights.length : 0;
+		await chrome.action.setBadgeText({
+			tabId,
+			text: n ? String(n) : ""
+		}).catch(() => void 0);
+	}
+	chrome.action?.setBadgeBackgroundColor?.({ color: "#1f7a4d" }).catch?.(() => void 0);
+	chrome.action?.setBadgeTextColor?.({ color: "#ffffff" }).catch?.(() => void 0);
+	chrome.tabs.onUpdated.addListener((id, change, t) => {
+		if (change.url || change.status === "complete") badge(id, t.url);
+	});
 	var syncing = false;
 	async function syncInfo() {
 		const conf = await get("sync", null);
@@ -179,7 +214,11 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 	async function announce() {
 		chrome.runtime.sendMessage({ type: CHANGED }).catch(() => void 0);
 		const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }).catch(() => []);
-		for (const t of tabs) if (t.id != null) chrome.tabs.sendMessage(t.id, { type: CHANGED }).catch(() => void 0);
+		for (const t of tabs) {
+			if (t.id == null) continue;
+			chrome.tabs.sendMessage(t.id, { type: CHANGED }).catch(() => void 0);
+			badge(t.id, t.url);
+		}
 	}
 	async function queue(p) {
 		const pending = await get("pending", {});
@@ -515,6 +554,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 				if (info.connected && !running && Date.now() - (info.lastSyncAt ?? 0) > 6e4) syncNow();
 				return pageData(msg.url);
 			}
+			case "list-highlights": return listHighlights();
 			case "save-highlight": return saveHighlight(msg.id, msg.v);
 			case "delete-highlight": return deleteHighlight(msg.id);
 			case "put-summary": return putSummary(msg.key, msg.v, msg.conn);

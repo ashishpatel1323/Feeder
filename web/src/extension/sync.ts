@@ -7,7 +7,7 @@
  */
 import { decodeKey, decryptString, encryptString, parseJoinLink } from '../lib/crypto'
 import { deriveKeys, knownKey, recordId, type Sync2Keys } from '../lib/sync2keys'
-import { CHANGED, DEFAULT_SERVER, pageKeyOf, WEB_ITEM_PREFIX, type HighlightValue, type Message, type PageData, type StoredHighlight, type StoredPageSummary, type SummaryValue, type SyncInfo } from './shared'
+import { CHANGED, DEFAULT_SERVER, highlightUrl, pageKeyOf, WEB_ITEM_PREFIX, type ListedHighlight, type HighlightValue, type Message, type PageData, type StoredHighlight, type StoredPageSummary, type SummaryValue, type SyncInfo } from './shared'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const chrome: any
@@ -65,6 +65,30 @@ async function pageData(url: string): Promise<PageData> {
   return { highlights, summary: sums[`w:${key}`] ?? null, sync: await syncInfo() }
 }
 
+/** Every highlight with a web address (pages and Feeder articles), newest first. */
+async function listHighlights(): Promise<ListedHighlight[]> {
+  const hl = await get<HlMap>('hl', {})
+  const out: ListedHighlight[] = []
+  for (const [id, h] of Object.entries(hl)) {
+    if (isTomb(h)) continue
+    const url = highlightUrl(h.v)
+    if (url) out.push({ id, v: h.v, ts: h.ts, url })
+  }
+  return out.sort((a, b) => b.v.createdAt - a.v.createdAt)
+}
+
+/** The toolbar button shows how many highlights and comments the tab's page has. */
+async function badge(tabId: number, url: string | undefined) {
+  if (!chrome.action?.setBadgeText) return
+  const n = url && /^https?:\/\//.test(url) ? (await pageData(url)).highlights.length : 0
+  await chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => undefined)
+}
+chrome.action?.setBadgeBackgroundColor?.({ color: '#1f7a4d' }).catch?.(() => undefined)
+chrome.action?.setBadgeTextColor?.({ color: '#ffffff' }).catch?.(() => undefined)
+chrome.tabs.onUpdated.addListener((id: number, change: { url?: string; status?: string }, t: { url?: string }) => {
+  if (change.url || change.status === 'complete') void badge(id, t.url)
+})
+
 let syncing = false
 
 async function syncInfo(): Promise<SyncInfo> {
@@ -76,7 +100,11 @@ async function syncInfo(): Promise<SyncInfo> {
 async function announce() {
   chrome.runtime.sendMessage({ type: CHANGED }).catch(() => undefined)
   const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }).catch(() => [])
-  for (const t of tabs) if (t.id != null) chrome.tabs.sendMessage(t.id, { type: CHANGED }).catch(() => undefined)
+  for (const t of tabs) {
+    if (t.id == null) continue
+    chrome.tabs.sendMessage(t.id, { type: CHANGED }).catch(() => undefined)
+    void badge(t.id, t.url)
+  }
 }
 
 async function queue(p: Pending) {
@@ -378,6 +406,8 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
       if (info.connected && !running && Date.now() - (info.lastSyncAt ?? 0) > 60_000) void syncNow()
       return pageData(msg.url)
     }
+    case 'list-highlights':
+      return listHighlights()
     case 'save-highlight':
       return saveHighlight(msg.id, msg.v)
     case 'delete-highlight':

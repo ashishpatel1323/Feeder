@@ -12,7 +12,7 @@ import { besidePlace, popupPlace } from '../lib/rightClick'
 import { rangeBox } from '../lib/selectionBox'
 import { isDarkPage } from '../lib/sketch'
 import { highlightAt, injectMarkStyles, paintHighlights, readableRoot, scrollToRange, selectionAnchor, sketchAt, type PageMark } from '../lib/zim/marks'
-import { CHANGED, pageKeyOf, webItemId, WEB_ITEM_PREFIX, type HighlightColor, type HighlightValue, type Message, type PageData, type PageMessage } from './shared'
+import { CHANGED, HIDDEN_SITES, isPageNote, pageKeyOf, siteOf, webItemId, WEB_ITEM_PREFIX, type HighlightColor, type HighlightValue, type Message, type PageData, type PageMessage } from './shared'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const chrome: any
@@ -113,8 +113,25 @@ function start() {
 
   // ---- Painting
 
+  // Hidden on this site (the side panel's eye button): nothing painted, no toolbar
+  let hidden = false
+  const readHidden = (list: unknown) => Array.isArray(list) && list.includes(siteOf(location.href))
+  chrome.storage.local.get(HIDDEN_SITES).then((r: Record<string, unknown>) => {
+    hidden = readHidden(r[HIDDEN_SITES])
+    paint()
+  })
+  chrome.storage.onChanged.addListener((changes: Record<string, { newValue?: unknown }>, area: string) => {
+    if (area !== 'local' || !(HIDDEN_SITES in changes)) return
+    const was = hidden
+    hidden = readHidden(changes[HIDDEN_SITES].newValue)
+    if (hidden === was) return
+    if (hidden) closeToolbar()
+    paint()
+  })
+
+  // A note on the whole page has no place in the text
   const marksOf = (d: PageData): PageMark[] =>
-    d.highlights.map(({ id, v, ts }) => ({ id, text: v.text, start: v.start, prefix: v.prefix, color: v.color, note: v.note, createdAt: v.createdAt, modifiedAt: ts, ...(v.sketch ? { sketch: v.sketch } : {}) }))
+    (hidden ? [] : d.highlights.filter((h) => !isPageNote(h.v))).map(({ id, v, ts }) => ({ id, text: v.text, start: v.start, prefix: v.prefix, color: v.color, note: v.note, createdAt: v.createdAt, modifiedAt: ts, ...(v.sketch ? { sketch: v.sketch } : {}) }))
 
   let observer: MutationObserver | null = null
   const paint = () => {
@@ -478,7 +495,7 @@ function start() {
     window.clearTimeout(selTimer)
     selTimer = window.setTimeout(() => {
       const sel = document.getSelection()
-      if (!sel || sel.isCollapsed || !sel.rangeCount) return
+      if (hidden || !sel || sel.isCollapsed || !sel.rangeCount) return
       if (pop && (pop.querySelector('textarea') || pop.getAttribute('aria-label') === 'Highlight')) return
       const range = sel.getRangeAt(0)
       if (editable(range.commonAncestorContainer) || !document.body.contains(range.commonAncestorContainer)) return
@@ -509,7 +526,7 @@ function start() {
   document.addEventListener(
     'click',
     (e) => {
-      if (e.composedPath().includes(host)) return
+      if (hidden || e.composedPath().includes(host)) return
       if (document.getSelection()?.isCollapsed === false) return
       const target = e.target as Element | null
       if (target?.closest?.('a[href]')) return

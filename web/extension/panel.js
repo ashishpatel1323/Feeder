@@ -1742,6 +1742,8 @@
 		return `<title>${title.trim() || "Article"}</title>\n\n<article>\n${body}\n</article>`;
 	}
 	// src/extension/shared.ts
+	var WEB_ITEM_PREFIX = "web:\n";
+	var webItemId = (url) => `${WEB_ITEM_PREFIX}${url}`;
 	var webSummaryKey = (url) => `w:${url}`;
 	/**
 	* A page's address as highlights are kept under: no #fragment, no tracking parameters, so the
@@ -1757,6 +1759,21 @@
 			return href.split("#")[0];
 		}
 	}
+	/**
+	* A note on the whole page (the side panel's note button): a highlight with no place in the text
+	* (start -1) whose text is the page's title, so every device's Highlights list still shows it.
+	*/
+	var isPageNote = (v) => v.start < 0;
+	/** chrome.storage.local key: sites (host names) where highlights and comments are hidden. */
+	var HIDDEN_SITES = "hiddenSites";
+	/** A page's site as the side panel groups it: host name without "www.". */
+	function siteOf(url) {
+		try {
+			return new URL(url).hostname.replace(/^www\./, "");
+		} catch {
+			return "";
+		}
+	}
 	// src/extension/panel.ts
 	/**
 	* The page helper's side panel (the toolbar button): the open page's summary and its highlights,
@@ -1770,6 +1787,11 @@
 		summarize: "M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7l2.5-1.4m12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14l-2.5 1.4M22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5L22 2m-7.63 5.29a.996.996 0 0 0-1.41 0L1.29 18.96a.996.996 0 0 0 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 0 0 0-1.41l-2.33-2.35m-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44Z",
 		refresh: "M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 0 0-8 8 8 8 0 0 0 8 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18a6 6 0 0 1-6-6 6 6 0 0 1 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z",
 		copy: "M19 21H8V7h11m0-2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m-3-4H4a2 2 0 0 0-2 2v14h2V3h12V1Z",
+		note: "M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m-3 9h-4v4h-2v-4H7V9h4V5h2v4h4v2Z",
+		eye: "M12 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0 8a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5m0-12.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5Z",
+		eyeOff: "M11.83 9 15 12.16V12a3 3 0 0 0-3-3h-.17m-4.3.8 1.55 1.55c-.05.21-.08.42-.08.65a3 3 0 0 0 3 3c.22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53a5 5 0 0 1-5-5c0-.79.2-1.53.53-2.2M2 4.27l2.28 2.28.45.45C3.08 8.3 1.78 10 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.43.42L19.73 22 21 20.73 3.27 3M12 7a5 5 0 0 1 5 5c0 .64-.13 1.26-.36 1.82l2.93 2.93c1.5-1.25 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-4 .7l2.17 2.15C10.74 7.13 11.35 7 12 7Z",
+		download: "M5 20h14v-2H5m14-9h-4V3H9v6H5l7 7 7-7Z",
+		search: "M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z",
 		sync: "M12 18a6 6 0 0 1-6-6c0-1 .25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12a8 8 0 0 0 8 8v3l4-4-4-4m0-11V1L8 5l4 4V6a6 6 0 0 1 6 6c0 1-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12a8 8 0 0 0-8-8Z"
 	};
 	var icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS[name]}"/></svg>`;
@@ -1856,6 +1878,14 @@
 	var info = null;
 	var connectError = "";
 	var busy = false;
+	var scope = "page";
+	var query = "";
+	var everything = [];
+	var hiddenSites = [];
+	/** The page note being written: '' new, an id when editing one, null when the box is closed. */
+	var noteEditing = null;
+	var exportOpen = false;
+	var flash = "";
 	/** panel.html?tab=<id> follows that tab (opened outside the side panel, as in tests). */
 	var pinnedTab = Number(new URLSearchParams(location.search).get("tab")) || null;
 	async function activeTab() {
@@ -1877,10 +1907,16 @@
 			type: "page-data",
 			url: t.url
 		}).catch(() => null) : null;
+		const all = await send({ type: "list-highlights" }).catch(() => []);
+		const st = await chrome.storage.local.get([HIDDEN_SITES, "panelScope"]);
 		if (n !== refreshes) return;
 		tab = t;
 		info = i;
 		data = d;
+		everything = all;
+		hiddenSites = Array.isArray(st["hiddenSites"]) ? st[HIDDEN_SITES] : [];
+		if (st.panelScope === "page" || st.panelScope === "site" || st.panelScope === "all") scope = st.panelScope;
+		if (document.activeElement?.id === "note") return;
 		render();
 		await maybeAutoSummarise();
 	}
@@ -1988,14 +2024,96 @@
 		if (s.s === "failed") return `<div class="vsum is-failed" role="alert"><div class="vsum-head">${icon("summarize")}<span class="vsum-title">Couldn't summarise</span></div><p class="vsum-note">${esc(s.err || "Something went wrong.")}</p><div class="vsum-actions"><button type="button" class="mf-btn" data-act="summarise">${icon("refresh")} Try again</button></div></div>`;
 		return `<div class="vsum"><div class="vsum-head">${icon("summarize")}<span class="vsum-title">Summary</span><span class="vsum-meta">${s.via === "mac" ? "Claude Code on your Mac" : "Claude cloud"}${s.at ? ` · ${ago(s.at)}` : ""}</span></div>${markdown(s.text ?? "")}<div class="vsum-actions"><button type="button" class="mf-ib" title="Copy the summary" aria-label="Copy the summary" data-act="copy-summary">${icon("copy")}</button><button type="button" class="mf-ib" title="Summarise again" aria-label="Summarise again" data-act="summarise">${icon("refresh")}</button></div></div>`;
 	}
+	var matches = (h) => {
+		const q = query.trim().toLowerCase();
+		return !q || `${h.v.text}\n${h.v.note}\n${h.v.title}\n${h.url}`.toLowerCase().includes(q);
+	};
+	/** What the switch shows: this page's, this site's or every site's highlights, searched. */
+	function scoped() {
+		const url = tab?.url ? pageKeyOf(tab.url) : "";
+		const site = siteOf(url);
+		if (scope === "page") return (data?.highlights ?? []).map((h) => ({
+			...h,
+			url
+		})).filter(matches);
+		return everything.filter((h) => (scope === "all" || siteOf(h.url) === site) && matches(h));
+	}
+	function hlRow(h, num, url) {
+		return `<button type="button" class="hl" data-hl="${esc(h.id)}" data-url="${esc(url)}">${num ? `<span class="hl-n n-${h.v.color}">${num}</span>` : `<span class="hl-swatch hl-${h.v.color}"></span>`}<span class="hl-text">${esc(h.v.text)}${h.v.note ? `<span class="hl-note">${esc(h.v.note)}</span>` : ""}</span></button>`;
+	}
+	function noteCard(h) {
+		return `<button type="button" class="pnote" data-note="${esc(h.id)}" title="Edit the note"><span class="pnote-label">Note on this page</span><span class="pnote-text">${esc(h.v.note)}</span></button>`;
+	}
+	function noteBox() {
+		if (noteEditing === null) return "";
+		const editing = noteEditing ? data?.highlights.find((h) => h.id === noteEditing) : void 0;
+		return `<div class="pnote-box"><label class="pnote-label" for="note">Note on this page</label><textarea id="note" rows="3" placeholder="What do you think of this page?">${esc(editing?.v.note ?? "")}</textarea>
+    <div class="row">${editing ? `<button type="button" class="mf-btn ghost danger" data-act="note-delete">Delete</button><span class="grow"></span>` : ""}<button type="button" class="mf-btn ghost" data-act="note-cancel">Cancel</button><button type="button" class="mf-btn primary" data-act="note-save">${editing ? "Save" : "Comment"}</button></div></div>`;
+	}
 	function highlightsHtml() {
-		const hls = [...data?.highlights ?? []].sort((a, b) => a.v.start - b.v.start);
-		if (!hls.length) return `<p class="muted pad">Select text on the page to highlight it or add a comment.</p>`;
-		let n = 0;
-		return `<div class="hls">${hls.map((h) => {
-			const num = h.v.note.trim() ? ++n : 0;
-			return `<button type="button" class="hl" data-hl="${esc(h.id)}">${num ? `<span class="hl-n n-${h.v.color}">${num}</span>` : `<span class="hl-swatch hl-${h.v.color}"></span>`}<span class="hl-text">${esc(h.v.text)}${h.v.note ? `<span class="hl-note">${esc(h.v.note)}</span>` : ""}</span></button>`;
+		const list = scoped();
+		if (scope === "page") {
+			const notes = list.filter((h) => isPageNote(h.v));
+			const hls = list.filter((h) => !isPageNote(h.v)).sort((a, b) => a.v.start - b.v.start);
+			if (!notes.length && !hls.length && noteEditing === null) return `<p class="muted pad">${query ? "Nothing matches." : "Select text on the page to highlight it or add a comment, or add a note on the whole page."}</p>`;
+			let n = 0;
+			return `<div class="hls">${noteBox()}${notes.map(noteCard).join("")}${hls.map((h) => hlRow(h, h.v.note.trim() ? ++n : 0, h.url)).join("")}</div>`;
+		}
+		if (!list.length) return `<p class="muted pad">${query ? "Nothing matches." : scope === "site" ? "No highlights on this site yet." : "No highlights on web pages yet."}</p>`;
+		const pages = /* @__PURE__ */ new Map();
+		for (const h of list) pages.set(h.url, [...pages.get(h.url) ?? [], h]);
+		const here = tab?.url ? pageKeyOf(tab.url) : "";
+		return `<div class="hls">${[...pages.entries()].map(([url, hs]) => {
+			let path = url;
+			try {
+				const u = new URL(url);
+				path = scope === "all" ? `${siteOf(url)}${u.pathname === "/" ? "" : u.pathname}` : `${u.pathname}${u.search}`;
+			} catch {}
+			const title = hs[0].v.title || path;
+			const sorted = [...hs].sort((a, b) => isPageNote(a.v) ? -1 : isPageNote(b.v) ? 1 : a.v.start - b.v.start);
+			return `<div class="pg"><button type="button" class="pg-head" data-open="${esc(url)}"><span class="pg-title">${esc(title)}${url === here ? " <span class=\"pg-here\">this page</span>" : ""}</span><span class="pg-path">${esc(path)} · ${hs.length}</span></button>${sorted.map((h) => isPageNote(h.v) ? `<div class="pnote small"><span class="pnote-label">Note</span><span class="pnote-text">${esc(h.v.note)}</span></div>` : hlRow(h, 0, url)).join("")}</div>`;
 		}).join("")}</div>`;
+	}
+	/** Highlights as Markdown, page by page, for Obsidian and notes. */
+	function markdownOf(list) {
+		const pages = /* @__PURE__ */ new Map();
+		for (const h of list) pages.set(h.url, [...pages.get(h.url) ?? [], h]);
+		const out = [];
+		for (const [url, hs] of pages) {
+			out.push(`## [${(hs[0].v.title || url).replace(/[[\]]/g, "")}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`, "");
+			const sorted = [...hs].sort((a, b) => isPageNote(a.v) ? -1 : isPageNote(b.v) ? 1 : a.v.start - b.v.start);
+			for (const h of sorted) if (isPageNote(h.v)) out.push(`**Note:** ${h.v.note.trim()}`, "");
+			else {
+				out.push(`> ${h.v.text.trim().replace(/\n+/g, "\n> ")}`, "");
+				if (h.v.note.trim()) out.push(h.v.note.trim(), "");
+			}
+		}
+		return out.join("\n").trim() + "\n";
+	}
+	function scopeName() {
+		const site = tab?.url ? siteOf(tab.url) : "";
+		return scope === "page" ? tab?.title || site : scope === "site" ? site : "All sites";
+	}
+	function toolsHtml() {
+		const site = siteOf(tab?.url ? pageKeyOf(tab.url) : "");
+		const counts = {
+			page: data?.highlights.length ?? 0,
+			site: everything.filter((h) => siteOf(h.url) === site).length,
+			all: everything.length
+		};
+		const seg = (s, label) => `<button type="button" role="tab" class="seg${scope === s ? " on" : ""}" aria-selected="${scope === s}" data-scope="${s}">${label}${counts[s] ? ` <span class="seg-n">${counts[s]}</span>` : ""}</button>`;
+		const hidden = hiddenSites.includes(site);
+		return `<div class="tools">
+    <div class="segs" role="tablist" aria-label="Show highlights from">${seg("page", "This page")}${seg("site", "This site")}${seg("all", "All sites")}</div>
+    <div class="tool-row">
+      <label class="search">${icon("search", 16)}<input id="q" type="search" placeholder="Search highlights and notes" aria-label="Search highlights and notes" value="${esc(query)}" /></label>
+      <button type="button" class="mf-ib" title="Note on this page" aria-label="Note on this page" data-act="note-new">${icon("note")}</button>
+      <button type="button" class="mf-ib${hidden ? " on" : ""}" title="${hidden ? `Show comments on ${esc(site)}` : `Hide comments on ${esc(site)}`}" aria-label="${hidden ? "Show" : "Hide"} comments on this site" aria-pressed="${hidden}" data-act="hide">${icon(hidden ? "eyeOff" : "eye")}</button>
+      <span class="menu-wrap"><button type="button" class="mf-ib${exportOpen ? " on" : ""}" title="Copy or download as Markdown" aria-label="Copy or download as Markdown" aria-expanded="${exportOpen}" data-act="export">${icon("download")}</button>${exportOpen ? `<div class="menu" role="menu"><button type="button" role="menuitem" data-act="md-copy">Copy ${scope === "page" ? "this page" : scope === "site" ? "this site" : "all sites"} as Markdown</button><button type="button" role="menuitem" data-act="md-download">Download as .md file</button></div>` : ""}</span>
+    </div>
+    ${hidden ? `<p class="hidden-note">Comments are hidden on ${esc(site)}. <button type="button" class="linkish" data-act="hide">Show them</button></p>` : ""}
+    ${flash ? `<p class="flash" role="status">${esc(flash)}</p>` : ""}
+  </div>`;
 	}
 	function footHtml() {
 		if (!info?.connected) return `<div class="connect">
@@ -2015,6 +2133,7 @@
 	function render() {
 		const keepLink = document.getElementById("link")?.value ?? "";
 		const keepServer = document.getElementById("server")?.value;
+		const keepFocus = document.activeElement?.id;
 		const head = `<header class="head"><img class="logo" src="icon-48.png" alt="" /><h1>Feeder</h1></header>`;
 		if (!tab || !isWebPage(tab.url)) app.innerHTML = `${head}<p class="muted nopage">Open a web page to highlight it, comment on it or get a summary.</p><footer class="foot">${footHtml()}</footer>`;
 		else {
@@ -2022,31 +2141,181 @@
 			try {
 				site = new URL(tab.url).hostname.replace(/^www\./, "");
 			} catch {}
-			const count = data?.highlights.length ?? 0;
 			app.innerHTML = `${head}
       <div class="page"><p class="page-title">${esc(tab.title || site)}</p><div class="page-site">${esc(site)}</div></div>
-      <div class="section-head"><h2>This page</h2></div>
-      ${summaryHtml()}
-      <div class="section-head"><h2>Highlights <span class="count">${count || ""}</span></h2></div>
+      ${scope === "page" && !query ? `<div class="section-head"><h2>Summary</h2></div>${summaryHtml()}` : ""}
+      <div class="section-head"><h2>Highlights</h2></div>
+      ${toolsHtml()}
       ${highlightsHtml()}
       <footer class="foot">${footHtml()}</footer>`;
 		}
+		const q = document.getElementById("q");
+		if (q && keepFocus === "q") {
+			q.focus();
+			q.setSelectionRange(q.value.length, q.value.length);
+		}
+		const note = document.getElementById("note");
+		if (note && keepFocus !== "q") note.focus();
 		const link = document.getElementById("link");
 		if (link) link.value = keepLink;
 		const server = document.getElementById("server");
 		if (server && keepServer !== void 0) server.value = keepServer;
 	}
+	function showFlash(text) {
+		flash = text;
+		render();
+		window.setTimeout(() => {
+			if (flash !== text) return;
+			flash = "";
+			render();
+		}, 2500);
+	}
+	/** Opens a highlight's page in a new tab, scrolled to its words (Chrome's text fragments). */
+	function openPage(url, text) {
+		const words = text?.trim().split(/\s+/).slice(0, 8).join(" ");
+		chrome.tabs.create({ url: words ? `${url}#:~:text=${encodeURIComponent(words)}` : url });
+	}
+	async function saveNote() {
+		const text = document.getElementById("note")?.value.trim() ?? "";
+		if (!tab?.url || noteEditing === null) return;
+		const existing = noteEditing ? data?.highlights.find((h) => h.id === noteEditing) : void 0;
+		if (!text) {
+			noteEditing = null;
+			render();
+			return;
+		}
+		const url = pageKeyOf(tab.url);
+		const v = existing ? {
+			...existing.v,
+			note: text
+		} : {
+			item: webItemId(url),
+			title: tab.title?.trim() || siteOf(url),
+			link: url,
+			feed: siteOf(url),
+			image: null,
+			text: tab.title?.trim() || url,
+			start: -1,
+			prefix: "",
+			color: "green",
+			note: text,
+			createdAt: Date.now()
+		};
+		noteEditing = null;
+		await send({
+			type: "save-highlight",
+			id: existing?.id ?? crypto.randomUUID(),
+			v
+		}).catch((e) => showFlash(`Couldn’t save: ${e instanceof Error ? e.message : e}`));
+		await refresh();
+	}
+	app.addEventListener("input", (e) => {
+		const t = e.target;
+		if (t.id !== "q") return;
+		query = t.value;
+		render();
+	});
+	app.addEventListener("keydown", (e) => {
+		const t = e.target;
+		if (t.id === "note" && e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveNote();
+		if (t.id === "note" && e.key === "Escape") {
+			noteEditing = null;
+			render();
+		}
+	});
 	app.addEventListener("click", async (e) => {
-		const el = e.target.closest("[data-act], [data-hl]");
-		if (!el) return;
+		const el = e.target.closest("[data-act], [data-hl], [data-scope], [data-open], [data-note]");
+		if (!el) {
+			if (exportOpen) {
+				exportOpen = false;
+				render();
+			}
+			return;
+		}
+		if (el.dataset.scope) {
+			scope = el.dataset.scope;
+			exportOpen = false;
+			await chrome.storage.local.set({ panelScope: scope });
+			render();
+			return;
+		}
+		if (el.dataset.note) {
+			noteEditing = el.dataset.note;
+			render();
+			return;
+		}
+		if (el.dataset.open) {
+			openPage(el.dataset.open);
+			return;
+		}
 		if (el.dataset.hl && tab) {
-			await chrome.tabs.sendMessage(tab.id, {
+			const url = el.dataset.url ?? "";
+			const here = tab.url ? pageKeyOf(tab.url) : "";
+			if (!url || url === here) await chrome.tabs.sendMessage(tab.id, {
 				type: "scroll-to",
 				id: el.dataset.hl
 			}).catch(() => void 0);
+			else openPage(url, everything.find((x) => x.id === el.dataset.hl)?.v.text);
 			return;
 		}
 		switch (el.dataset.act) {
+			case "note-new":
+				scope = "page";
+				query = "";
+				noteEditing = "";
+				render();
+				return;
+			case "note-cancel":
+				noteEditing = null;
+				render();
+				return;
+			case "note-save":
+				await saveNote();
+				return;
+			case "note-delete":
+				if (noteEditing && confirm("Delete this note?")) {
+					await send({
+						type: "delete-highlight",
+						id: noteEditing
+					}).catch(() => void 0);
+					noteEditing = null;
+					await refresh();
+				}
+				return;
+			case "hide": {
+				const site = tab?.url ? siteOf(tab.url) : "";
+				if (!site) return;
+				const next = hiddenSites.includes(site) ? hiddenSites.filter((x) => x !== site) : [...hiddenSites, site];
+				hiddenSites = next;
+				await chrome.storage.local.set({ [HIDDEN_SITES]: next });
+				render();
+				return;
+			}
+			case "export":
+				exportOpen = !exportOpen;
+				render();
+				return;
+			case "md-copy":
+			case "md-download": {
+				exportOpen = false;
+				const list = scoped();
+				if (!list.length) {
+					showFlash("Nothing to copy here");
+					return;
+				}
+				const title = `Feeder highlights · ${scopeName()}`;
+				const md = `# ${title}\n\n${markdownOf(list)}`;
+				if (el.dataset.act === "md-copy") await navigator.clipboard.writeText(md).then(() => showFlash(`Copied ${list.length} as Markdown`), () => showFlash("Couldn’t copy"));
+				else {
+					const a = document.createElement("a");
+					a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+					a.download = `${title.replace(/[^\w .·-]+/g, " ").replace(/\s+/g, " ").trim()}.md`;
+					a.click();
+					window.setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+					showFlash(`Downloaded ${list.length} as Markdown`);
+				}
+				return;
+			}
 			case "summarise":
 				summarise();
 				return;
@@ -2100,7 +2369,7 @@
 	});
 	chrome.windows?.onFocusChanged.addListener(() => void refresh());
 	window.setInterval(() => {
-		if (!document.querySelector("input:focus")) render();
+		if (!document.querySelector("input:focus, textarea:focus")) render();
 	}, 6e4);
 	refresh();
 })();

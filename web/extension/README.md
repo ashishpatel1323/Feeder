@@ -11,6 +11,15 @@ Two jobs:
    Feeder's Highlights page on every device (opening one opens the page), and come back when you
    visit the page again. A page you already have as a Feeder article shares that article's
    highlights. Right-click a page for **Summarise this page with Feeder**.
+
+   The toolbar button shows how many highlights the page has. In the side panel, the list switches
+   between **This page**, **This site** and **All sites** (grouped by page, newest first; clicking
+   another page's highlight opens it scrolled to the words), with search across quotes, notes,
+   titles and addresses. Beside the search: **Note on this page** (a comment on the whole page, kept
+   as a highlight with `start: -1` whose text is the page title), **Hide comments on this site**
+   (nothing is painted there and selecting text opens no toolbar, until shown again), and **Copy or
+   download as Markdown** for whichever of the three lists is showing. No keyboard shortcuts, so
+   nothing clashes with other extensions or the page's own keys.
 2. **Feeder's Web page pane.** Most sites send `X-Frame-Options` or CSP `frame-ancestors`, which
    stop browsers from showing them inside another site. The helper removes those two headers, but
    only for frames inside Feeder (localhost, 127.0.0.1 and feeder-web-snowy.vercel.app). The Mac
