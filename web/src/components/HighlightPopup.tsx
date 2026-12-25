@@ -48,6 +48,10 @@ export function HighlightPopup(p: {
   const live = !!beside && !p.existing && !noteOpen
   const closeRef = useRef(p.onClose)
   closeRef.current = p.onClose
+  // A click outside, a scroll or Esc never throws a typed comment away: it's saved. Only Cancel
+  // discards it.
+  const unsaved = noteOpen && (p.existing ? note.trim() !== (p.existing.note ?? '') : !!note.trim())
+  const dismiss = () => (unsaved ? void save(color) : p.onClose())
 
   useLayoutEffect(() => {
     const put = () => {
@@ -89,9 +93,18 @@ export function HighlightPopup(p: {
     if (placed && !live) (noteOpen ? field.current : box.current)?.focus()
   }, [placed, live, noteOpen])
 
+  const saving = useRef(false)
   const save = async (c: HighlightColor) => {
+    // Once only: a scroll sends many wheel events
+    if (saving.current) return
+    saving.current = true
     rememberHighlightColor(c)
-    await p.onSave(c, note)
+    try {
+      await p.onSave(c, note)
+    } catch (e) {
+      saving.current = false
+      throw e
+    }
     p.onClose()
   }
   const action = (icon: IconName, label: string, onClick: () => void, extra = '') => (
@@ -113,7 +126,7 @@ export function HighlightPopup(p: {
       onKeyDown={(e) => {
         // Reader shortcuts (J/K, arrows…) don't act on the page behind it
         e.stopPropagation()
-        if (e.key === 'Escape') p.onClose()
+        if (e.key === 'Escape') dismiss()
       }}
     >
       <div className="hl-pop-row">
@@ -225,12 +238,12 @@ export function HighlightPopup(p: {
   ) : (
     <div
       className="ctx-backdrop"
-      onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}
+      onPointerDown={(e) => e.target === e.currentTarget && dismiss()}
       onContextMenu={(e) => {
         e.preventDefault()
-        if (e.target === e.currentTarget) p.onClose()
+        if (e.target === e.currentTarget) dismiss()
       }}
-      onWheel={p.onClose}
+      onWheel={dismiss}
     >
       {toolbar}
     </div>

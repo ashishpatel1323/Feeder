@@ -211,6 +211,13 @@ function start() {
     window.clearInterval(follow)
     pop?.remove()
     pop = null
+    keepComment = null
+  }
+  /** Saves a comment typed into the open toolbar, if any; set by openToolbar. */
+  let keepComment: (() => boolean) | null = null
+  /** A click elsewhere, Esc or hiding: a typed comment is saved, never thrown away (Cancel discards). */
+  function dismissToolbar() {
+    if (!keepComment?.()) closeToolbar()
   }
 
   const siteName = () =>
@@ -311,10 +318,17 @@ function start() {
       if (!existing && !noteOpen && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
     })
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeToolbar()
+      if (e.key === 'Escape') dismissToolbar()
     })
     root.append(el)
     pop = el
+    keepComment = () => {
+      const field = el.querySelector('textarea')
+      const text = field?.value.trim() ?? ''
+      if (!field || (existing ? text === (existing.v.note ?? '') : !text)) return false
+      void pick(existing ? existing.v.color : color, text)
+      return true
+    }
 
     const pick = async (c: HighlightColor, note: string) => {
       localStorage.setItem(LAST_COLOR, c)
@@ -517,7 +531,7 @@ function start() {
   document.addEventListener(
     'pointerdown',
     (e) => {
-      if (pop && !e.composedPath().includes(host) && (pop.getAttribute('aria-label') === 'Highlight' || pop.querySelector('textarea'))) closeToolbar()
+      if (pop && !e.composedPath().includes(host) && (pop.getAttribute('aria-label') === 'Highlight' || pop.querySelector('textarea'))) dismissToolbar()
     },
     true,
   )

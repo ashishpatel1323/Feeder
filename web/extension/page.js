@@ -1075,6 +1075,13 @@
 			window.clearInterval(follow);
 			pop?.remove();
 			pop = null;
+			keepComment = null;
+		}
+		/** Saves a comment typed into the open toolbar, if any; set by openToolbar. */
+		let keepComment = null;
+		/** A click elsewhere, Esc or hiding: a typed comment is saved, never thrown away (Cancel discards). */
+		function dismissToolbar() {
+			if (!keepComment?.()) closeToolbar();
 		}
 		const siteName = () => document.querySelector("meta[property=\"og:site_name\"]")?.content?.trim() || location.hostname.replace(/^www\./, "");
 		const pageImage = () => {
@@ -1201,10 +1208,17 @@
 				if (!existing && !noteOpen && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 			});
 			el.addEventListener("keydown", (e) => {
-				if (e.key === "Escape") closeToolbar();
+				if (e.key === "Escape") dismissToolbar();
 			});
 			root.append(el);
 			pop = el;
+			keepComment = () => {
+				const field = el.querySelector("textarea");
+				const text = field?.value.trim() ?? "";
+				if (!field || (existing ? text === (existing.v.note ?? "") : !text)) return false;
+				pick(existing ? existing.v.color : color, text);
+				return true;
+			};
 			const pick = async (c, note) => {
 				localStorage.setItem(LAST_COLOR, c);
 				closeToolbar();
@@ -1404,7 +1418,7 @@
 			if (document.getSelection()?.isCollapsed !== false) closeToolbar();
 		});
 		document.addEventListener("pointerdown", (e) => {
-			if (pop && !e.composedPath().includes(host) && (pop.getAttribute("aria-label") === "Highlight" || pop.querySelector("textarea"))) closeToolbar();
+			if (pop && !e.composedPath().includes(host) && (pop.getAttribute("aria-label") === "Highlight" || pop.querySelector("textarea"))) dismissToolbar();
 		}, true);
 		document.addEventListener("click", (e) => {
 			if (hidden || e.composedPath().includes(host)) return;
