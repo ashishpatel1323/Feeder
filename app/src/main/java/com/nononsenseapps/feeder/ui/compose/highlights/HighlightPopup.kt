@@ -227,9 +227,13 @@ fun HighlightPopup(
     // Beside a touch selection the page keeps the focus and its touches, so the handles work; writing
     // a note takes them
     val modal = noteOpen || place is HighlightPlace.Pointer
+    // A tap outside or Back never throws a typed comment away: it's saved (clear the text to drop it)
+    val unsaved = noteOpen && if (existing != null) note.trim() != existing.note.orEmpty() else note.isNotBlank()
     Popup(
         popupPositionProvider = position,
-        onDismissRequest = actions.onClose,
+        onDismissRequest = {
+            if (unsaved) act { actions.onSave(existing?.highlightColor ?: HighlightColor.YELLOW, note) } else actions.onClose()
+        },
         properties = PopupProperties(focusable = modal, dismissOnClickOutside = modal),
     ) {
         Surface(

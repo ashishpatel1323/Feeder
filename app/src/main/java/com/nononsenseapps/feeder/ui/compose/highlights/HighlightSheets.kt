@@ -146,7 +146,16 @@ fun HighlightSheet(
     }
     var note by rememberSaveable(existing?.id, text) { mutableStateOf(existing?.note ?: "") }
     val dirtyNote = existing != null && note.trim() != existing.note
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    // Swiping the sheet away, a tap outside or Back never throws a typed comment away: it's saved
+    // (clear the text to drop it)
+    val unsavedNote = if (existing != null) dirtyNote else note.isNotBlank()
+    ModalBottomSheet(
+        onDismissRequest = {
+            if (unsavedNote) onSave(color, note)
+            onDismiss()
+        },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(FeederTokens.Space.lg),
             modifier = Modifier.padding(start = FeederTokens.Space.xl, end = FeederTokens.Space.xl, bottom = FeederTokens.Space.xl),
