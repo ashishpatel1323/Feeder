@@ -23,9 +23,9 @@ import org.kodein.di.direct
 import org.kodein.di.instance
 
 /**
- * Background play for the YouTube player (its Background button): a media session around
- * [YouTubePlayback]'s player, so sound keeps going with the screen off or in other apps, with
- * notification and lock-screen controls. The player belongs to [YouTubePlayback]; this only
+ * A media session around [YouTubePlayback]'s player while a video is open: notification,
+ * lock-screen, headset and Bluetooth controls, and with the Background button on, sound that keeps
+ * going with the screen off or in other apps. The player belongs to [YouTubePlayback]; this only
  * shows it to Android.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -47,7 +47,7 @@ class VideoPlaybackService : MediaSessionService() {
         )
         scope.launch {
             combine(playback.player, playback.state) { player, state ->
-                if (state?.background == true && player != null) player to state.itemId else null
+                if (state != null && player != null) player to state.itemId else null
             }.distinctUntilChanged { a, b -> a?.first === b?.first && a?.second == b?.second }
                 .collect { current ->
                     session?.let {

@@ -82,6 +82,18 @@ class YouTubeStreams(
         return running.await()
     }
 
+    /**
+     * Fresh streams of [videoId] from any client but [failed] (whose addresses YouTube just refused
+     * with 403), or null. Not kept from an earlier answer.
+     */
+    suspend fun retry(
+        videoId: String,
+        failed: String,
+    ): VideoDetails? {
+        forget(videoId)
+        return fetch(videoId, skip = failed)
+    }
+
     /** Fetches [videoIds] in the background, so they start at once when opened. */
     fun prefetch(videoIds: List<String>) {
         for (id in videoIds.distinct()) {
@@ -122,7 +134,10 @@ class YouTubeStreams(
         cache.remove(videoId)
     }
 
-    private suspend fun fetch(videoId: String): VideoDetails? =
+    private suspend fun fetch(
+        videoId: String,
+        skip: String? = null,
+    ): VideoDetails? =
         withContext(Dispatchers.IO) {
             val started = System.currentTimeMillis()
             // Likes and the upload date are only in the web client's answer: asked alongside, outside
@@ -133,6 +148,7 @@ class YouTubeStreams(
                 val visitor = visitor(fresh = attempt > 0)
                 var walled = false
                 for (c in CLIENTS) {
+                    if (c.name == skip) continue
                     // A cold start pays DNS and TLS inside the first request: one retry on the warm connection
                     val response = request(c, videoId, visitor) ?: if (c === CLIENTS.first()) request(c, videoId, visitor) else null
                     if (response != null && isBotWall(response)) walled = true
