@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { copyLink } from '../lib/links'
 import { formatBytes } from '../lib/offline'
 import { DropboxButton } from './DropboxPanel'
 import { Icon, IconButton, type IconName } from './Icon'
@@ -61,6 +62,8 @@ export interface ShelfItem {
   busy?: string
   onOpen: () => void
   actions: ShelfAction[]
+  /** Its place in the app (#/books/<id>): "Copy link" in the ⋮ menu */
+  link?: string
   /** Current, Not started yet or Completed: the shelf groups by it when items have one */
   status?: BookStatus
   /** Order inside its group, newest first (last read or played, added, finished) */
@@ -205,6 +208,8 @@ export function Shelf(p: {
   findingGenres?: string | null
   /** The Books tab ("zim" calls genre Category and has no online lookup) */
   tab?: string
+  /** Says "Link copied" */
+  toast?: (m: string) => void
 }) {
   const [menu, setMenu] = useState<string | null>(null)
   // A filter chosen before (say Only in Dropbox, then its last book was deleted) must not hide everything
@@ -215,7 +220,7 @@ export function Shelf(p: {
   const away = shown.filter((i) => i.where === 'elsewhere')
 
   const more = (i: ShelfItem) =>
-    i.actions.length || i.onStatus || i.details ? (
+    i.actions.length || i.onStatus || i.details || i.link ? (
       <span className="book-more" onClick={(e) => e.stopPropagation()}>
         <IconButton icon="moreVert" label={`More for ${i.title}`} onClick={() => setMenu(menu === i.key ? null : i.key)} />
         {menu === i.key ? (
@@ -265,6 +270,18 @@ export function Shelf(p: {
                 {a.label}
               </button>
             ))}
+            {i.link ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null)
+                  void copyLink(i.link!, p.toast)
+                }}
+              >
+                Copy link
+              </button>
+            ) : null}
           </span>
         ) : null}
       </span>
@@ -781,6 +798,7 @@ export function LibraryListing(p: ListingProps) {
                 setDoneOpen={p.prefs.setDoneOpen}
                 groupBy={p.prefs.groupBy}
                 tab={p.bookTab}
+                toast={p.toast}
                 onEdit={details.onEdit}
                 onFindGenres={p.bookTab === 'allbooks' ? undefined : details.onFindGenres}
                 findingGenres={details.findingGenres}

@@ -42,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.util.AddToHomeScreenMenuItem
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.model.playlists.PlaylistSort
 import com.nononsenseapps.feeder.model.playlists.label
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
@@ -100,6 +102,8 @@ internal fun PlaylistTopBarActions(
     /** "Morning brief" / "New morning brief", or null to leave it out */
     briefLabel: String? = null,
     onBrief: () -> Unit = {},
+    /** "Add to Home screen" */
+    shortcut: (() -> HomeShortcut)? = null,
 ) {
     val catchUpLabel = stringResource(R.string.catch_up)
     PlainTooltipBox(tooltip = { Text(catchUpLabel) }) {
@@ -164,6 +168,9 @@ internal fun PlaylistTopBarActions(
                         onBrief()
                     },
                 )
+            }
+            shortcut?.let { make ->
+                AddToHomeScreenMenuItem(shortcut = make, onDismissMenu = { expanded = false })
             }
             HorizontalDivider()
             DropdownMenuItem(

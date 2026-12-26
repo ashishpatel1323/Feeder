@@ -90,6 +90,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nononsenseapps.feeder.R
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.audiobooks.AudioPos
 import com.nononsenseapps.feeder.model.audiobooks.AudioPositions
@@ -336,6 +338,7 @@ fun AudiobooksScreen(
                         },
                     ).joinToString(" · "),
                 cover = covers[b.id],
+                shortcut = { HomeShortcut.audiobook(b.id, b.title, covers[b.id]?.asAndroidBitmap()) },
                 fallback = Icons.Default.Headphones,
                 where =
                     when {

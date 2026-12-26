@@ -230,6 +230,7 @@ export function useAudiobooksListing({ onOpen, onMenu, toast }: { onOpen: (id: s
         run: () => (playing ? audiobookPlayer.pause() : void audiobookPlayer.open(b.id)),
       },
       onOpen: () => onOpen(b.id),
+      link: `#/audiobooks/${encodeURIComponent(b.id)}`,
       actions,
       addedAt: b.addedAt,
       details: { kind: 'audiobook', key: mk, fileTitle: b.title, fileAuthor: b.author || undefined, onCover: () => setCoverFor(b) },

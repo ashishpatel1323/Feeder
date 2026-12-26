@@ -6,6 +6,7 @@
  * everywhere else, and Unsubscribe deletes it after the shared confirmation.
  */
 import { useEffect, useRef, useState } from 'react'
+import { copyLink } from '../lib/links'
 import type { Feed } from '../lib/db'
 import { youtubeChannelId } from '../lib/refresh'
 import {
@@ -240,6 +241,7 @@ export function YouTubeChannel(p: { channelId: string; feeds: Feed[]; onBack: ()
       <div className="yt-head">
         <IconButton icon="back" label="Back" onClick={p.onBack} />
         <h1>{page?.title ?? ''}</h1>
+        {page ? <MoreMenu label="Channel" entries={[{ icon: 'link', label: 'Copy link', onClick: () => void copyLink(`#/youtube/channel/${encodeURIComponent(p.channelId)}`, p.toast) }]} /> : null}
       </div>
       {failed ? (
         <p className="yts-empty">

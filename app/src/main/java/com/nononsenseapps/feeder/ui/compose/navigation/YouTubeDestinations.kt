@@ -78,7 +78,13 @@ data object YouTubeChannelDestination : NavigationDestination(
                 defaultValue = ""
             },
         ),
-    deepLinks = emptyList(),
+    // A channel's home screen shortcut opens it
+    deepLinks =
+        listOf(
+            navDeepLink {
+                uriPattern = "$DEEP_LINK_BASE_URI/youtube/channel?id={id}"
+            },
+        ),
 ) {
     fun navigate(
         navController: NavController,

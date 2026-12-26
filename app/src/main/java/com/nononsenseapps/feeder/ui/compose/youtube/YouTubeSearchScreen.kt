@@ -1,5 +1,11 @@
 package com.nononsenseapps.feeder.ui.compose.youtube
 
+import com.nononsenseapps.feeder.util.pushRecentShortcut
+import com.nononsenseapps.feeder.util.HomeShortcut
+import com.nononsenseapps.feeder.util.AddToHomeScreenMenuItem
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -226,6 +232,11 @@ fun YouTubeChannelScreen(
     val listState = rememberLazyListState()
     LoadMoreAtEnd(listState, state.videos.size, viewModel::loadMore)
     val page = state.page
+    // Listed under "recently opened" on the Feeder icon's long-press menu
+    val context = LocalContext.current
+    LaunchedEffect(page?.title) {
+        if (page != null) context.pushRecentShortcut(HomeShortcut.channel(channelId, page.title, page.avatar))
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -247,6 +258,20 @@ fun YouTubeChannelScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (page != null) {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            AddToHomeScreenMenuItem(
+                                shortcut = { HomeShortcut.channel(channelId, page.title, page.avatar) },
+                                onDismissMenu = { menu = false },
+                            )
+                        }
+                    }
+                }
             }
             when {
                 state.failed -> Failed(onRetry = { viewModel.load(channelId) })

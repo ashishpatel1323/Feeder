@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nononsenseapps.feeder.R
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.model.history.CentralHistory
 import com.nononsenseapps.feeder.model.shelf.BookStatus
 import com.nononsenseapps.feeder.model.shelf.ShelfMarks
@@ -222,6 +224,7 @@ fun ZimLibraryScreen(
                         book.date.ifBlank { null },
                     ).joinToString(" · "),
                 cover = localIcons[book.id] ?: snapshots[book.id],
+                shortcut = { HomeShortcut.zim(book.id, book.title, (localIcons[book.id] ?: snapshots[book.id])?.asAndroidBitmap(), small = book.id in localIcons) },
                 coverFit = if (book.id in localIcons) CoverFit.ICON else CoverFit.FILL,
                 fallback = Icons.Outlined.Public,
                 where = if (copy != null) Where.BOTH else Where.DEVICE,

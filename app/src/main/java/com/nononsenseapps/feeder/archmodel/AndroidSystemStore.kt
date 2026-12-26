@@ -1,8 +1,7 @@
 package com.nononsenseapps.feeder.archmodel
 
 import android.app.Application
-import android.content.Context
-import android.content.pm.ShortcutManager
+import com.nononsenseapps.feeder.util.disableHomeShortcuts
 import org.kodein.di.DI
 import org.kodein.di.DIAware
 import org.kodein.di.instance
@@ -17,8 +16,8 @@ class AndroidSystemStore(
 ) : DIAware {
     private val application: Application by instance()
 
+    /** Deleted feeds: off the long-press menu, and their home screen icons grey out */
     fun removeDynamicShortcuts(feedIds: List<Long>) {
-        val shortcutManager = application.getSystemService(Context.SHORTCUT_SERVICE) as ShortcutManager
-        shortcutManager.removeDynamicShortcuts(feedIds.map { it.toString() })
+        application.disableHomeShortcuts(feedIds.map { it.toString() })
     }
 }

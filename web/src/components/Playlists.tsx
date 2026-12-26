@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { copyLink } from '../lib/links'
 import { TileImage } from './TileImage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { feedDisplayTitle, sortFolders, type Feed, type Item } from '../lib/db'
@@ -441,6 +442,7 @@ function PlaylistDetail(p: {
               },
               briefEntry,
               prepareEntry,
+              { icon: 'link', label: 'Copy link', onClick: () => void copyLink(`#/playlist/${encodeURIComponent(pl.id)}`, p.toast) },
               'separator',
               { icon: 'delete', label: 'Delete playlist', onClick: p.onDelete, danger: true },
             ]}

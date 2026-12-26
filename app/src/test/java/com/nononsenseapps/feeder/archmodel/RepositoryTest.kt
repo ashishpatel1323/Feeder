@@ -11,8 +11,8 @@ import com.nononsenseapps.feeder.db.room.RemoteReadMarkReadyToBeApplied
 import com.nononsenseapps.feeder.sync.SyncRestClient
 import com.nononsenseapps.feeder.sync2.Sync2Client
 import com.nononsenseapps.feeder.ui.compose.feedarticle.emptyFeedListFilter
-import com.nononsenseapps.feeder.util.addDynamicShortcutToFeed
-import com.nononsenseapps.feeder.util.reportShortcutToFeedUsed
+import com.nononsenseapps.feeder.util.HomeShortcut
+import com.nononsenseapps.feeder.util.pushRecentShortcut
 import io.mockk.MockKAnnotations
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -143,17 +143,12 @@ class RepositoryTest : DIAware {
 
     @Test
     fun setCurrentFeedAndTagTagDoesNotReportFeedShortcut() {
-        mockkStatic("com.nononsenseapps.feeder.util.ContextExtensionsKt")
+        mockkStatic("com.nononsenseapps.feeder.util.HomeShortcutsKt")
 
         repository.setCurrentFeedAndTag(ID_UNSET, "foo")
 
         coVerify(timeout = 500L, exactly = 0) {
-            application.addDynamicShortcutToFeed(
-                "fooFeed",
-                10L,
-                null,
-            )
-            application.reportShortcutToFeedUsed(10L)
+            application.pushRecentShortcut(HomeShortcut.feed(10L, "fooFeed"))
         }
     }
 
@@ -163,17 +158,12 @@ class RepositoryTest : DIAware {
         coEvery { settingsStore.setCurrentFeedAndTag(any(), any()) } returns true
         coEvery { settingsStore.setMinReadTime(any()) } just Runs
 
-        mockkStatic("com.nononsenseapps.feeder.util.ContextExtensionsKt")
+        mockkStatic("com.nononsenseapps.feeder.util.HomeShortcutsKt")
 
         repository.setCurrentFeedAndTag(10L, "")
 
         coVerify(timeout = 2000L) {
-            application.addDynamicShortcutToFeed(
-                "fooFeed",
-                10L,
-                null,
-            )
-            application.reportShortcutToFeedUsed(10L)
+            application.pushRecentShortcut(HomeShortcut.feed(10L, "fooFeed"))
             settingsStore.setMinReadTime(any())
         }
     }
@@ -184,7 +174,7 @@ class RepositoryTest : DIAware {
         coEvery { settingsStore.setCurrentFeedAndTag(any(), any()) } returns false
         coEvery { settingsStore.setMinReadTime(any()) } just Runs
 
-        mockkStatic("com.nononsenseapps.feeder.util.ContextExtensionsKt")
+        mockkStatic("com.nononsenseapps.feeder.util.HomeShortcutsKt")
 
         repository.setCurrentFeedAndTag(10L, "")
 
@@ -199,7 +189,7 @@ class RepositoryTest : DIAware {
         coEvery { settingsStore.setCurrentFeedAndTag(any(), any()) } returns false
         coEvery { settingsStore.setMinReadTime(any()) } just Runs
 
-        mockkStatic("com.nononsenseapps.feeder.util.ContextExtensionsKt")
+        mockkStatic("com.nononsenseapps.feeder.util.HomeShortcutsKt")
 
         repository.openFeedList(10L, "")
 
