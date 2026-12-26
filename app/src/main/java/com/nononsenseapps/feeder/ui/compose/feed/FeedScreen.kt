@@ -74,6 +74,8 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import com.nononsenseapps.feeder.util.AddToHomeScreenMenuItem
+import com.nononsenseapps.feeder.util.HomeShortcut
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -1170,6 +1172,16 @@ fun FeedScreen(
                                     Text(stringResource(id = R.string.edit_feed))
                                 },
                             )
+                            val feedOrTag = viewState.currentFeedOrTag
+                            if (feedOrTag.isFeed || feedOrTag.tag.isNotBlank()) {
+                                val title = viewState.feedScreenTitle.title.orEmpty()
+                                AddToHomeScreenMenuItem(
+                                    shortcut = {
+                                        if (feedOrTag.isFeed) HomeShortcut.feed(feedOrTag.id, title) else HomeShortcut.folder(feedOrTag.tag)
+                                    },
+                                    onDismissMenu = { onShowToolbarMenu(false) },
+                                )
+                            }
                             DropdownMenuItem(
                                 onClick = {
                                     onShowDeleteDialog()

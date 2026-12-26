@@ -110,6 +110,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.util.HomeShortcut
+import com.nononsenseapps.feeder.util.noteOpened
 import com.nononsenseapps.feeder.archmodel.DateBucketBounds
 import com.nononsenseapps.feeder.archmodel.DateBucketKey
 import com.nononsenseapps.feeder.archmodel.Repository
@@ -181,6 +183,8 @@ fun PlaylistsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    // An open playlist is listed under "recently opened" on the Feeder icon's long-press menu
+    LaunchedEffect(open?.id) { open?.let { context.noteOpened(HomeShortcut.playlist(it.id, it.name)) } }
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { m ->
@@ -258,6 +262,7 @@ fun PlaylistsScreen(
                                     scope.launch { snackbar.showSnackbar("Downloading $n items") }
                                 },
                                 onDelete = { confirmDelete = open },
+                                shortcut = { HomeShortcut.playlist(open.id, open.name) },
                                 prepareCount = toPrepare.size,
                                 prepareSize = prepareSize,
                                 briefLabel =

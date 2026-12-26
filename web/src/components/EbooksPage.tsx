@@ -232,6 +232,7 @@ export function useEbooksListing({ onOpen, onMenu, toast }: { onOpen: (id: strin
       size: b.size,
       busy: downloading.has(b.id) ? 'Downloading…' : uploading[b.id] !== undefined ? `Uploading ${Math.floor(uploading[b.id] * 100)}%` : undefined,
       onOpen: () => onOpen(b.id),
+      link: `#/books/${encodeURIComponent(b.id)}`,
       actions,
       addedAt: b.addedAt,
       details: { kind: 'ebook', key: mk, fileTitle: tidyTitle(b.title), fileAuthor: b.author || undefined, onCover: () => setCoverFor(b) },

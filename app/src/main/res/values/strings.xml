@@ -52,6 +52,10 @@
   <string name="mark_as_unread">Mark as unread</string>
   <string name="mark_all_as_read">Mark all as read</string>
   <string name="edit_feed">Edit feed</string>
+  <string name="add_to_home_screen">Add to Home screen</string>
+  <string name="add_to_home_screen_unsupported">This launcher can\'t add shortcuts</string>
+  <string name="add_to_home_screen_already">Already on your home screen</string>
+  <string name="shortcut_gone">No longer in Feeder</string>
   <string name="delete_feed">Delete feed</string>
   <string name="rename_tag">Rename tag</string>
   <string name="show_all_items">Show all items</string>

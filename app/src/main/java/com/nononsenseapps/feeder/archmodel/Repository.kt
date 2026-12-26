@@ -42,8 +42,8 @@ import com.nononsenseapps.feeder.ui.compose.feedarticle.FeedListShow
 import com.nononsenseapps.feeder.ui.compose.feedarticle.emptyFeedListFilter
 import com.nononsenseapps.feeder.ui.compose.settings.FontSelection
 import com.nononsenseapps.feeder.util.Either
-import com.nononsenseapps.feeder.util.addDynamicShortcutToFeed
-import com.nononsenseapps.feeder.util.reportShortcutToFeedUsed
+import com.nononsenseapps.feeder.util.HomeShortcut
+import com.nononsenseapps.feeder.util.pushRecentShortcut
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,15 +144,8 @@ class Repository(
     ) {
         if (feedId > ID_UNSET) {
             applicationCoroutineScope.launch {
-                application.apply {
-                    addDynamicShortcutToFeed(
-                        feedStore.getDisplayTitle(feedId) ?: "",
-                        feedId,
-                        null,
-                    )
-                    // Report shortcut usage
-                    reportShortcutToFeedUsed(feedId)
-                }
+                // Listed under "recently opened" on the Feeder icon's long-press menu
+                application.pushRecentShortcut(HomeShortcut.feed(feedId, feedStore.getDisplayTitle(feedId) ?: ""))
             }
         }
         if (settingsStore.setCurrentFeedAndTag(feedId, tag)) {

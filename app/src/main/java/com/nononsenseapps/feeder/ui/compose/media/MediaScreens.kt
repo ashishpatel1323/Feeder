@@ -119,6 +119,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.audiobooks.AudioPos
 import com.nononsenseapps.feeder.model.audiobooks.AudioPositions
@@ -437,6 +438,7 @@ fun MediaScreen(
                         if (m.dropboxPath == null || library.onPhone(m)) Formatter.formatShortFileSize(context, m.size) else "",
                     ).filter { it.isNotEmpty() }.joinToString(" · "),
                 coverUrl = thumbs[m.id],
+                shortcut = { HomeShortcut.media(m.id, m.title, thumbs[m.id]) },
                 fallback = if (m.isVideo) Icons.Outlined.Movie else Icons.Default.MusicNote,
                 where = where(library, m),
                 size = m.size,

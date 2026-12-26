@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nononsenseapps.feeder.R
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.ebooks.Book
 import com.nononsenseapps.feeder.model.ebooks.BookPositions
@@ -191,6 +193,7 @@ fun EbooksScreen(
                         Formatter.formatShortFileSize(context, b.size),
                     ).joinToString(" · "),
                 cover = covers[b.id],
+                shortcut = { HomeShortcut.ebook(b.id, com.nononsenseapps.feeder.ui.compose.shelf.ShelfText.tidyTitle(b.title), covers[b.id]?.asAndroidBitmap()) },
                 coverFit = CoverFit.FIT,
                 fallback = Icons.AutoMirrored.Outlined.MenuBook,
                 where =

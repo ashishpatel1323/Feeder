@@ -226,6 +226,7 @@ export function useMediaItems(lib: ReturnType<typeof useMediaLibrary>, files: Me
           }
         : undefined,
       onOpen: () => onPage(`p:${m.id}`),
+      link: `#/player/p/${encodeURIComponent(m.id)}`,
       actions: actionsFor(m),
       kindLabel: m.kind === 'video' ? 'Video' : 'Audio',
       addedAt: m.addedAt,
@@ -468,6 +469,7 @@ function MediaListing({ folder, onPage, onMenu, toast }: { folder: string; onPag
               <>
                 <Shelf
                   items={shelfItems}
+                  toast={toast}
                   show={prefs.show}
                   view={prefs.view}
                   groupBy={prefs.groupBy}

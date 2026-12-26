@@ -82,6 +82,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import coil3.compose.AsyncImage
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.util.noteOpened
+import com.nononsenseapps.feeder.util.AddToHomeScreenMenuItem
+import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.model.shelf.BookMeta
 import com.nononsenseapps.feeder.model.shelf.BookStatus
 import com.nononsenseapps.feeder.model.shelf.GroupBy
@@ -174,6 +177,8 @@ data class ShelfItem(
     /** When it was added to the library, for Recently added */
     val addedAt: Long = 0,
     val details: ShelfDetails? = null,
+    /** "Add to Home screen" in its ⋮ menu, and opening it lists it on the Feeder icon's long-press menu */
+    val shortcut: (() -> HomeShortcut)? = null,
 ) {
     /** [d] laid over what the file says: an empty field keeps the file's. */
     fun withDetails(d: PickedDetails?): ShelfItem =
@@ -688,8 +693,15 @@ private fun ShelfEntry(
 ) {
     var menu by remember { mutableStateOf(false) }
     val canEdit = item.details != null && details != null
+    val context = LocalContext.current
+    // Opening it lists it under "recently opened" on the Feeder icon's long-press menu
+    val opened: () -> Unit = { item.shortcut?.let { context.noteOpened(it()) } }
+    val onOpen: () -> Unit = {
+        opened()
+        item.onOpen()
+    }
     val more: @Composable () -> Unit = {
-        if (item.actions.isNotEmpty() || item.onStatus != null || canEdit) {
+        if (item.actions.isNotEmpty() || item.onStatus != null || canEdit || item.shortcut != null) {
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
                     Icon(
@@ -718,6 +730,9 @@ private fun ShelfEntry(
                             a.run()
                         })
                     }
+                    item.shortcut?.let { make ->
+                        AddToHomeScreenMenuItem(shortcut = make, onDismissMenu = { menu = false })
+                    }
                 }
             }
         }
@@ -725,7 +740,7 @@ private fun ShelfEntry(
     val quick: @Composable (Boolean) -> Unit = { onCover ->
         item.quick?.let { q ->
             if (onCover) {
-                IconButton(onClick = q.run, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = { opened(); q.run() }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         q.icon,
                         contentDescription = q.label,
@@ -733,14 +748,14 @@ private fun ShelfEntry(
                     )
                 }
             } else {
-                FilledTonalIconButton(onClick = q.run, modifier = Modifier.size(40.dp)) { Icon(q.icon, contentDescription = q.label) }
+                FilledTonalIconButton(onClick = { opened(); q.run() }, modifier = Modifier.size(40.dp)) { Icon(q.icon, contentDescription = q.label) }
             }
         }
     }
     val progress = item.progress?.takeIf { it > 0f && it < 0.999f }
     val dim = if ((item.where == Where.CLOUD && !item.streams) || item.where == Where.ELSEWHERE) Modifier.alpha(0.72f) else Modifier
     if (cards) {
-        Column(Modifier.clickable(onClick = item.onOpen)) {
+        Column(Modifier.clickable(onClick = onOpen)) {
             Box {
                 Cover(item, small = false, modifier = dim)
                 Column(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
@@ -783,7 +798,7 @@ private fun ShelfEntry(
                     more()
                 }
             },
-            modifier = Modifier.clickable(onClick = item.onOpen),
+            modifier = Modifier.clickable(onClick = onOpen),
         )
     }
 }

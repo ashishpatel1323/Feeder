@@ -350,6 +350,7 @@ export function useZimListing({ onOpen, onMenu, toast }: { onOpen: (id: string) 
         busy: percent(jobs.find((j) => j.label === `Uploading ${b.title} to Dropbox`), 'Uploading'),
         quick: { icon: 'book', label: `Open ${b.title}`, run: () => onOpen(b.id) },
         onOpen: () => onOpen(b.id),
+        link: `#/zim/${encodeURIComponent(b.id)}`,
         actions,
         source: zimSource(b.file),
         addedAt: Date.parse(b.date) || undefined,
