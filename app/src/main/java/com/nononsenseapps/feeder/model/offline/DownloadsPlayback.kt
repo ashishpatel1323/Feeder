@@ -83,7 +83,8 @@ class DownloadsPlayback(
         player.seekTo(index, 0L)
         player.prepare()
         player.play()
-        if (_background.value) startService()
+        // Media controls (and headset / Bluetooth buttons) whether or not Background play is on
+        startService()
     }
 
     /** Makes the playing playlist match the list on screen: removed, added and moved items. */
@@ -131,12 +132,8 @@ class DownloadsPlayback(
 
     fun setBackground(on: Boolean) {
         playlist.background = on
+        // The session stays either way: Background only decides whether it keeps playing on leave
         _background.value = on
-        if (on && _player.value != null) {
-            startService()
-        } else if (!on) {
-            stopService()
-        }
     }
 
     /** The Downloads screen went away: playback ends unless Background play is on. */

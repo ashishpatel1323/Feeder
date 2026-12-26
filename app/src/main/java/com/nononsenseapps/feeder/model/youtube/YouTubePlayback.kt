@@ -162,6 +162,8 @@ class YouTubePlayback(
         attached = key
         if (_state.value?.key == key && _player.value != null) return
         stop()
+        recoveredKey = null
+        recoveries = 0
         loadPrefs()
         val p = _prefs.value
         val video = details.videoFor(p.quality)
@@ -270,37 +272,61 @@ class YouTubePlayback(
             }
     }
 
+    /** The key whose streams were replaced, and how many times: after two, YouTube's player. */
+    private var recoveredKey: String? = null
+    private var recoveries = 0
+
     /**
-     * The fast streams stopped (YouTube refuses them after a while for some visitors): carries on
-     * where it was with yt-dlp's. False when there is nothing to carry on with.
+     * The streams stopped or never started (YouTube refuses an address with 403 now and then, and
+     * yt-dlp's kept addresses expire): carries on where it was with fresh ones, first from the
+     * other app client (under a second), then, if those fail too, yt-dlp's. False when both were
+     * tried for this video, so the reader falls back to YouTube's own player, which Android cannot
+     * control.
      */
     private fun recover(
         exo: ExoPlayer,
         current: PlaybackState,
     ): Boolean {
-        if (!current.details.fromInnerTube) return false
-        val pending = standby ?: return false
+        if (recoveredKey != current.key) {
+            recoveredKey = current.key
+            recoveries = 0
+        }
+        if (recoveries >= 2) return false
+        val attempt = recoveries++
+        val link = youtubeWatchUrl(current.videoId)
         youTubeStreams.forget(current.videoId)
+        offlineVideos.forgetDetails(link)
+        val pending = standby
         val position = exo.currentPosition
-        YouTubeTiming.log(current.videoId, "fast streams failed at ${position / 1000} s: switching to yt-dlp's")
-        // Skip the standby's wait: it is needed now
+        // A video that failed before its first second was asked to play: it plays once fixed
+        val startPlaying = position < 1000 && exo.playWhenReady
+        YouTubeTiming.log(current.videoId, "streams (${current.details.source}) failed at ${position / 1000} s (play=${exo.playWhenReady}): getting fresh ones")
         applicationCoroutineScope.launch(Dispatchers.Main) {
+            val fast =
+                if (attempt == 0 && current.details.fromInnerTube && !YouTubeStreams.slowMode()) {
+                    youTubeStreams.retry(current.videoId, failed = current.details.source)
+                } else {
+                    null
+                }
             val full =
-                if (pending.isActive && !pending.isCompleted) {
-                    pending.cancel()
-                    try {
-                        offlineVideos.videoDetails(youtubeWatchUrl(current.videoId))
+                fast ?: run {
+                    // Skip the standby's wait: it is needed now
+                    val ready = if (pending != null && pending.isCompleted) runCatching { pending.await() }.getOrNull() else null
+                    pending?.cancel()
+                    ready ?: try {
+                        offlineVideos.videoDetails(link)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        Log.w(LOG_TAG, "yt-dlp could not replace the streams of ${current.videoId}: ${e.message}")
                         null
                     }
-                } else {
-                    runCatching { pending.await() }.getOrNull()
                 }
+            YouTubeTiming.log(current.videoId, "fresh streams: ${full?.source ?: "none"}")
             val now = _state.value
             if (now?.key != current.key || _player.value !== exo) return@launch
             if (full == null || !full.hasStreams) {
+                offlineVideos.forgetDetails(link)
                 _errors.tryEmit(current.key)
                 stop()
                 return@launch
@@ -322,6 +348,7 @@ class YouTubePlayback(
             // playWhenReady stays as it is now: a sleep timer may have paused it meanwhile
             exo.setMediaSource(buildSource(next), position)
             exo.prepare()
+            if (startPlaying) exo.playWhenReady = true
         }
         return true
     }
@@ -419,17 +446,14 @@ class YouTubePlayback(
     fun setBackground(on: Boolean) {
         val current = _state.value ?: return
         if (current.background == on) return
+        // The session stays either way: Background only decides whether it keeps playing on leave
         _state.value = current.copy(background = on)
-        if (on) {
-            if (_player.value?.isPlaying == true) startService()
-        } else {
-            stopService()
-        }
     }
 
     /**
-     * Shows the player to Android (notification, lock screen) once it plays with background play
-     * on. Started from a tap in the app (play, or the Background button): allowed on every Android.
+     * Shows the player to Android (media controls, lock screen, headset and Bluetooth buttons) once
+     * it plays, with or without background play, like other video apps. Started from a tap in the
+     * app (play): allowed on every Android.
      */
     private fun startService() {
         if (serviceStarted) return
@@ -541,7 +565,7 @@ class YouTubePlayback(
     private fun listener(exo: ExoPlayer) =
         object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && _state.value?.background == true) startService()
+                if (isPlaying) startService()
                 if (!isPlaying && exo.playbackState != Player.STATE_ENDED) {
                     reporter?.paused(exo.currentPosition / 1000.0, exo.durationSeconds())
                 }

@@ -15,16 +15,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.kodein.di.direct
 import org.kodein.di.instance
 
 /**
- * Background play for the Downloads playlist: a media session around [DownloadsPlayback]'s
- * player, so it keeps going with the screen off or in other apps, with notification and
- * lock-screen controls (play/pause, next, previous). Tapping the notification opens Downloads.
+ * A media session around [DownloadsPlayback]'s player while it has something to play:
+ * notification, lock-screen, headset and Bluetooth controls, and with Background play on, sound
+ * that keeps going with the screen off or in other apps (play/pause, next, previous). Tapping the notification opens Downloads.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class DownloadsPlaybackService : MediaSessionService() {
@@ -44,7 +43,7 @@ class DownloadsPlaybackService : MediaSessionService() {
                 .apply { setSmallIcon(R.drawable.ic_stat_f) },
         )
         scope.launch {
-            combine(playback.player, playback.background) { player, background -> player.takeIf { background } }
+            playback.player
                 .distinctUntilChanged { a, b -> a === b }
                 .collect { player ->
                     session?.let {
