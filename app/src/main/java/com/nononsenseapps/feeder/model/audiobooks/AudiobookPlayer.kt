@@ -227,7 +227,12 @@ class AudiobookPlayer(
                             playWhenReady: Boolean,
                             reason: Int,
                         ) {
-                            if (playWhenReady) return
+                            if (playWhenReady) {
+                                // Started from the video's own controls (or anything else that
+                                // skips play()): still the media Android shows and controls
+                                takeOver()
+                                return
+                            }
                             tick()
                             when (reason) {
                                 Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> notePause(REASON_BLUETOOTH)
@@ -464,12 +469,21 @@ class AudiobookPlayer(
     }
 
     private fun startPlaying() {
-        // One player at a time
-        if (playlistPlayer.state.value.active) playlistPlayer.stop()
-        AudioFocusHooks.pausePodcast?.invoke()
         val p = player ?: return
         if (p.playbackState == Player.STATE_IDLE) p.prepare()
-        p.playWhenReady = true
+        // takeOver() runs from the listener as playWhenReady turns true
+        if (p.playWhenReady) takeOver() else p.playWhenReady = true
+    }
+
+    /**
+     * Playing now, however it started (play(), the Player screen's video controls, picture in
+     * picture): one player at a time, and the media session that puts it in Android's media
+     * controls, lock screen, headset and Bluetooth buttons. A playlist left paused would
+     * otherwise keep the session showing it instead.
+     */
+    private fun takeOver() {
+        if (playlistPlayer.state.value.active) playlistPlayer.stop()
+        AudioFocusHooks.pausePodcast?.invoke()
         startService()
     }
 
