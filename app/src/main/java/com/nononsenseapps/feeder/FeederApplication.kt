@@ -249,6 +249,10 @@ class FeederApplication :
         podcastPlayerStateHolder.otherDevicePosition = { itemId ->
             di.direct.instance<com.nononsenseapps.feeder.model.playlists.PlaylistStore>().takeOtherDevicePosition(itemId)
         }
+        // The episode's name on Android's media controls
+        podcastPlayerStateHolder.titleOf = { itemId ->
+            di.direct.instance<com.nononsenseapps.feeder.archmodel.Repository>().getArticle(itemId)?.let { it.title to it.feedDisplayTitle }
+        }
         // History: episodes played outside playlists, and what was there before it existed
         podcastPlayerStateHolder.onPlay = { itemId ->
             di.direct.instance<com.nononsenseapps.feeder.model.history.CentralHistoryRecorder>().itemOpened(itemId)
