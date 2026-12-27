@@ -927,7 +927,7 @@ fun ArticleContent(
         if (viewState.articleId > ID_UNSET && viewState.articleLink?.let { isYouTubeLink(it) } == true) {
             offsetCounter++
             // The player's Download button saves it; this shows progress, errors and the saved copy
-            OfflineVideoPanel(itemId = viewState.articleId, link = viewState.articleLink, showSaveButton = youtubeId == null)
+            OfflineVideoPanel(itemId = viewState.articleId, link = viewState.articleLink, showSaveButton = youtubeId == null, title = viewState.articleTitle)
         }
 
         if (viewState.isTranslationLoading) {

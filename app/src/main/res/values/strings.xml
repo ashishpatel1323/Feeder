@@ -551,6 +551,7 @@
   <string name="book_image">Image</string>
     <string name="open_in_youtube_app">Open in YouTube</string>
     <string name="youtube_background_channel">YouTube in the background</string>
+    <string name="loose_media_channel">Podcasts and saved videos playing</string>
   <string name="player_settings">Player settings</string>
   <string name="player_section_video">Video</string>
   <string name="player_section_playback">Playback</string>

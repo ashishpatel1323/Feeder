@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.util.logDebug
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PodcastPlayerStateHolder(
     private val application: Application,
@@ -46,6 +48,18 @@ class PodcastPlayerStateHolder(
     /** Told the item id of each episode started here, for History. */
     var onPlay: ((Long) -> Unit)? = null
 
+    /** The episode's title and its feed's, for Android's media controls. */
+    var titleOf: (suspend (Long) -> Pair<String, String>?)? = null
+
+    /** What Android's media controls show for the episode playing */
+    var title: String = ""
+        private set
+    var feedTitle: String = ""
+        private set
+
+    // The media session's view of this player (LooseMediaService), made on the main thread
+    private var sessionPlayer: PodcastSessionPlayer? = null
+
     /**
      * Plays [link]; [itemId] is the article it belongs to (for its transcript and its saved
      * position). Starts [startAtSeconds] in (Resume).
@@ -74,10 +88,51 @@ class PodcastPlayerStateHolder(
 
         initializePlayer(link)
         itemId?.let { onPlay?.invoke(it) }
+        title = ""
+        feedTitle = ""
+        if (itemId != null) {
+            coroutineScope.launch {
+                runCatching { titleOf?.invoke(itemId) }.getOrNull()?.let { (t, f) ->
+                    if (_playerState.value.itemId != itemId) return@let
+                    title = t
+                    feedTitle = f
+                    withContext(Dispatchers.Main) { sessionPlayer?.refresh() }
+                }
+            }
+        }
     }
 
     init {
         com.nononsenseapps.feeder.model.audiobooks.AudioFocusHooks.pausePodcast = { if (_playerState.value.isPlaying) pause() }
+        followForMediaSession()
+    }
+
+    /**
+     * Shows the episode to Android as media while it plays or is paused in the bar (notification,
+     * lock screen, headset and Bluetooth buttons), and takes it away when the bar closes. Tells
+     * the session only when something other than the position changed, or the position jumped:
+     * it works the position out itself while playing.
+     */
+    private fun followForMediaSession() {
+        coroutineScope.launch(Dispatchers.Main) {
+            var shown: PodcastPlayerState? = null
+            var shownAt = 0L
+            playerState.collect { s ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                val key = s.copy(positionMillis = 0)
+                val expected = (shown?.positionMillis ?: 0) + if (shown?.isPlaying == true) ((now - shownAt) * s.speed).toLong() else 0L
+                if (key == shown?.copy(positionMillis = 0) && kotlin.math.abs(s.positionMillis - expected) <= 2_000) return@collect
+                shown = s
+                shownAt = now
+                if (!s.isVisible) {
+                    sessionPlayer?.let { LooseMedia.hide(it) }
+                    return@collect
+                }
+                val p = sessionPlayer ?: PodcastSessionPlayer(this@PodcastPlayerStateHolder).also { sessionPlayer = it }
+                p.refresh()
+                if (s.isPlaying || s.isLoading) LooseMedia.show(application, p)
+            }
+        }
     }
 
     fun play() {

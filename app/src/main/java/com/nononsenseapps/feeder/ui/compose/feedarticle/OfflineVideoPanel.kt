@@ -36,7 +36,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -44,6 +46,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.archmodel.Repository
+import com.nononsenseapps.feeder.model.LooseMedia
 import com.nononsenseapps.feeder.model.offline.OfflineVideos
 import com.nononsenseapps.feeder.model.offline.SavedVideo
 import com.nononsenseapps.feeder.model.offline.VideoPhase
@@ -70,6 +73,7 @@ fun OfflineVideoPanel(
     link: String?,
     modifier: Modifier = Modifier,
     showSaveButton: Boolean = true,
+    title: String = "",
 ) {
     if (link == null || !isYouTubeLink(link)) return
     val di = LocalDI.current
@@ -104,7 +108,7 @@ fun OfflineVideoPanel(
         val current = saved
         when {
             current != null -> {
-                SavedVideoPlayer(current)
+                SavedVideoPlayer(current, title)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.offline_video_saved, formatBytes(current.sizeBytes)),
@@ -213,6 +217,7 @@ fun OfflineVideoPanel(
 @Composable
 private fun SavedVideoPlayer(
     saved: SavedVideo,
+    title: String,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -224,6 +229,7 @@ private fun SavedVideoPlayer(
                     MediaItem
                         .Builder()
                         .setUri(Uri.fromFile(saved.video))
+                        .setMediaMetadata(MediaMetadata.Builder().setTitle(title.ifBlank { null }).build())
                         .setSubtitleConfigurations(
                             saved.subtitles.map { file ->
                                 MediaItem.SubtitleConfiguration
@@ -243,7 +249,22 @@ private fun SavedVideoPlayer(
             }
         }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        // Playing: Android's media controls, lock screen, headset and Bluetooth buttons
+        val listener =
+            object : Player.Listener {
+                override fun onPlayWhenReadyChanged(
+                    playWhenReady: Boolean,
+                    reason: Int,
+                ) {
+                    if (playWhenReady) LooseMedia.show(context, player)
+                }
+            }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            LooseMedia.hide(player)
+            player.release()
+        }
     }
     AndroidView(
         factory = { ctx ->
