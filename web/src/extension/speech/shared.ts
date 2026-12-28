@@ -96,6 +96,8 @@ export type FromEngine =
 /** Background -> page: start reading. */
 export interface StartMessage {
   type: 'start'
-  mode: 'auto' | 'page' | 'selection' | 'toggle' | 'fast-read' | 'speed-read'
+  mode: 'auto' | 'page' | 'selection' | 'toggle' | 'fast-read' | 'speed-read' | 'from-here'
   text?: string
+  /** For 'from-here': a viewport point on the first word to read (the page helper's Listen button). */
+  at?: { x: number; y: number }
 }

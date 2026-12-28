@@ -248,6 +248,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   await start('speed-read')
   await sleep(200)
   assert((await shown()) === 'The', `speed read shortcut opens muted at the headline: ${await shown()}`)
+
+  // The page helper's highlight toolbar: Listen reads from the selected words on through the page
+  await page.reload()
+  await sleep(500)
+  const selectWords = async (hasText) => {
+    const para = page.locator('p', { hasText })
+    await para.scrollIntoViewIfNeeded()
+    const b = await para.boundingBox()
+    await page.mouse.move(b.x + 2, b.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(b.x + 120, b.y + 8, { steps: 5 })
+    await page.mouse.up()
+    await page.locator('feeder-page-helper .pop').waitFor()
+  }
+  await selectWords('Prices remain')
+  await page.screenshot({ path: `${shots}/9-toolbar-listen.png` })
+  await page.locator('feeder-page-helper .pop button[title="Listen from here"]').click()
+  await page.waitForSelector('ash-speechify-player', { state: 'attached' })
+  await sleep(1200)
+  s = await hl('ash-speechify-sentence')
+  assert(s && s.startsWith('Prices remain'), `Listen in the highlight toolbar starts at the selected words: ${JSON.stringify(s)}`)
+  const whole = await page.evaluate(() => document.documentElement.getAttribute('data-ash-text'))
+  assert(whole.includes('The quiet return') && whole.includes('Why now?'), 'and the whole page is loaded, so it reads on past them')
+  // While reading, Listen on other words jumps there
+  await selectWords('Why now?')
+  await page.locator('feeder-page-helper .pop button[title="Listen from here"]').click()
+  await sleep(300) // "Why now?" is short: look before the voice moves on
+  s = await hl('ash-speechify-sentence')
+  assert(s && s.startsWith('Why now?'), `Listen while reading jumps to the new words: ${JSON.stringify(s)}`)
+  await page.click('ash-speechify-player [data-el=bclose]').catch(() => page.click('ash-speechify-player [data-el=close]'))
+  await sleep(300)
   // Clutter is skipped: footnote markers and sections, [1] refs, URLs, citations, captions, tables, credits
   await page.goto('http://speech.localhost:8765/clutter')
   await start('page')

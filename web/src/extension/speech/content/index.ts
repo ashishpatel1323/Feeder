@@ -267,9 +267,20 @@ function main() {
       if (msg.mode === 'toggle') return togglePlay()
       if (msg.mode === 'fast-read') return toggleFastRead()
       if (msg.mode === 'speed-read') return muted ? unmute() : mute(undefined, true)
+      if (msg.mode === 'from-here' && msg.at) {
+        // Already reading this page: jump to the chosen words
+        const offset = reader.offsetAtPoint(msg.at.x, msg.at.y)
+        if (offset >= 0) {
+          player?.hidePill()
+          if (muted) unmute(offset, true)
+          else reader.play(offset)
+          render()
+          return
+        }
+      }
     }
     let indexed: Indexed | null = null
-    if (msg.mode !== 'page') indexed = indexSelection()
+    if (msg.mode !== 'page' && msg.mode !== 'from-here') indexed = indexSelection()
     if (!indexed && msg.mode === 'selection' && msg.text) indexed = indexText(msg.text)
     if (!indexed) indexed = indexPage()
     window.getSelection()?.removeAllRanges()
@@ -283,7 +294,11 @@ function main() {
     setFastRead(!!settings?.fastRead)
     if (msg.mode === 'fast-read') toggleFastRead()
     else if (msg.mode === 'speed-read') mute(0, true)
-    else reader.play()
+    else if (msg.mode === 'from-here' && msg.at) {
+      // The whole page is loaded, so reading carries on past the chosen words
+      const offset = reader.offsetAtPoint(msg.at.x, msg.at.y)
+      reader.play(offset >= 0 ? offset : undefined)
+    } else reader.play()
     render()
   }
 

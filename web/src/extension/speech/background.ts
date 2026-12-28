@@ -68,7 +68,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 })
 
 chrome.runtime.onMessage.addListener(
-  (raw: { target?: string; tabId?: number; event?: FromEngine; msg?: ToEngine; mode?: StartMessage['mode'] }, sender, reply) => {
+  (raw: { target?: string; tabId?: number; event?: FromEngine; msg?: ToEngine; mode?: StartMessage['mode']; at?: StartMessage['at'] }, sender, reply) => {
     if (raw?.target === 'engine' && raw.msg && sender.tab?.id !== undefined) {
       // Page -> engine
       const tabId = sender.tab.id
@@ -83,9 +83,11 @@ chrome.runtime.onMessage.addListener(
       chrome.tabs.sendMessage(raw.tabId, raw.event).catch(() => undefined)
     }
     if (raw?.target === 'open-options') chrome.runtime.openOptionsPage()
-    if (raw?.target === 'speech-start' && raw.tabId !== undefined && raw.mode) {
-      // The side panel's Listen / Speed read / Fast read buttons
-      chrome.tabs.get(raw.tabId).then((tab) => injectAndStart(tab, { type: 'start', mode: raw.mode! }))
+    const startTab = raw?.tabId ?? sender.tab?.id
+    if (raw?.target === 'speech-start' && startTab !== undefined && raw.mode) {
+      // The side panel's Listen / Speed read / Fast read buttons, and the highlight toolbar's Listen
+      chrome.tabs.get(startTab).then((tab) => injectAndStart(tab, { type: 'start', mode: raw.mode!, at: raw.at }))
+      reply({ ok: true })
     }
     return undefined
   },
