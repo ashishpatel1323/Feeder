@@ -221,6 +221,10 @@ export default function App() {
   const [reuseItems] = useState(createItemReuser)
   const items = useLiveQuery(() => db.items.toArray().then(reuseItems), []) ?? NO_ITEMS
   const syncState = useLiveQuery(() => getSyncState(), [])
+  // Effects that send changes depend on this, not on syncState: every exchange saves a new
+  // syncState (lastSyncAt or lastError), so depending on it re-ran them after each failed one and
+  // they retried every few seconds for as long as sync was down
+  const syncOn = !!syncState
   // Shared links belong to a built-in source that is not a real feed (lib/share.ts)
   const feeds = useMemo(() => new Map([...feedList.map((f) => [f.url, f] as const), [SHARED_FEED_URL, SHARED_FEED] as const]), [feedList])
 
@@ -912,10 +916,10 @@ export default function App() {
   const deletedCount = useLiveQuery(() => db.hidden.count(), []) ?? 0
   const pendingMarks = items.filter((i) => !i.readSynced).length + deletedCount
   useEffect(() => {
-    if (!pendingMarks || !syncState || !isOnline()) return
+    if (!pendingMarks || !syncOn || !isOnline()) return
     const t = window.setTimeout(() => syncNow().catch(() => undefined), 5000)
     return () => clearTimeout(t)
-  }, [pendingMarks, syncState])
+  }, [pendingMarks, syncOn])
 
   // Playlists, highlights and where episodes and videos were left: sent a few seconds after they change (so
   // pausing sends the spot right away), and at least every minute while something keeps playing,
@@ -940,7 +944,7 @@ export default function App() {
   }, [])
   const firstUnsent = useRef(0)
   useEffect(() => {
-    if (!playbackSig || !syncState || !isOnline()) return
+    if (!playbackSig || !syncOn || !isOnline()) return
     const now = Date.now()
     if (!firstUnsent.current) firstUnsent.current = now
     const send = () => {
@@ -950,7 +954,7 @@ export default function App() {
     if (now - firstUnsent.current > 60_000) return send()
     const t = window.setTimeout(send, 4000)
     return () => clearTimeout(t)
-  }, [playbackSig, syncState])
+  }, [playbackSig, syncOn])
 
   // Back to this window: pick up what other devices did meanwhile (where an episode was left,
   // playlist edits), without waiting for the next refresh
