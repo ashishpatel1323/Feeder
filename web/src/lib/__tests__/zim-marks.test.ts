@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { textOf } from '../textanchor'
-import { paintHighlights, parseZimItemId, rangeAt, selectionAnchor, zimItemId } from '../zim/marks'
+import { caretAt, paintHighlights, parseZimItemId, rangeAt, selectionAnchor, zimItemId } from '../zim/marks'
 
 describe('ZIM page highlights', () => {
   it('names a page as book and path, paths with slashes too', () => {
@@ -36,5 +36,17 @@ describe('ZIM page highlights', () => {
   it('skips highlights whose text is gone', () => {
     document.body.innerHTML = '<p>Something else</p>'
     expect(paintHighlights(document, [{ id: 'h1', color: 'yellow', start: 0, text: 'American singer', prefix: '' }]).size).toBe(0)
+  })
+})
+
+describe('caretAt', () => {
+  it('returns null for a click without a position instead of throwing', () => {
+    const doc = document.implementation.createHTMLDocument('t')
+    const throwing = () => {
+      throw new TypeError('The provided float value is non-finite.')
+    }
+    Object.assign(doc, { caretPositionFromPoint: throwing, caretRangeFromPoint: throwing })
+    expect(caretAt(doc, NaN, 10)).toBeNull()
+    expect(caretAt(doc, 10, Infinity)).toBeNull()
   })
 })

@@ -757,16 +757,22 @@
 	}
 	/** The text position under a point of the page's viewport. */
 	function caretAt(doc, x, y) {
-		const pos = doc.caretPositionFromPoint?.(x, y);
-		if (pos) return {
-			node: pos.offsetNode,
-			offset: pos.offset
-		};
-		const r = doc.caretRangeFromPoint?.(x, y);
-		return r ? {
-			node: r.startContainer,
-			offset: r.startOffset
-		} : null;
+		if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+		const d = doc;
+		try {
+			const pos = d.caretPositionFromPoint?.(x, y);
+			if (pos) return {
+				node: pos.offsetNode,
+				offset: pos.offset
+			};
+			const r = doc.caretRangeFromPoint?.(x, y);
+			return r ? {
+				node: r.startContainer,
+				offset: r.startOffset
+			} : null;
+		} catch {
+			return null;
+		}
 	}
 	/** The highlight under a tap, if any. */
 	function highlightAt(doc, x, y, painted) {
