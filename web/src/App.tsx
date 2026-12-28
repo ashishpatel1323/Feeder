@@ -852,8 +852,11 @@ export default function App() {
       setRefreshing('sync')
       await syncNow().catch((e) => toast(`Sync: ${e instanceof Error ? e.message : e}`))
       const added = await refreshFeeds(undefined, (pr) => setRefreshing(`${pr.done}/${pr.total}`))
-      setRefreshing('sync')
-      await syncNow().catch(() => undefined)
+      // A second exchange only when the refresh brought something (each one wakes the sync database)
+      if (added) {
+        setRefreshing('sync')
+        await syncNow().catch(() => undefined)
+      }
       if (added) toast(`${added} new article${added === 1 ? '' : 's'}`)
       const recent = await db.items.where('sortTime').above(Date.now() - 3 * 86_400_000).toArray()
       const ogFeeds = new Set((await db.feeds.toArray()).filter((f) => f.fetchOgImages).map((f) => f.url))
@@ -870,7 +873,10 @@ export default function App() {
   useEffect(() => {
     fullRefreshRef.current()
     const minutes = settings.refreshMinutes
-    const timer = minutes > 0 ? window.setInterval(() => fullRefreshRef.current(), minutes * 60_000) : null
+    // Not while the window is hidden: each refresh syncs, and syncing all day from a tab nobody
+    // looks at kept the sync database awake (it used up its monthly compute). Coming back after
+    // 5 minutes refreshes (below).
+    const timer = minutes > 0 ? window.setInterval(() => !document.hidden && fullRefreshRef.current(), minutes * 60_000) : null
     let hiddenAt = 0
     const onVis = () => {
       if (document.hidden) hiddenAt = Date.now()

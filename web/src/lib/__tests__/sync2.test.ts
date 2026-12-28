@@ -96,6 +96,21 @@ afterEach(() => {
 })
 
 describe('sync server', () => {
+  it('answers 503 with Retry-After when the database refuses (no uncaught error)', async () => {
+    const down = new MemoryStore()
+    down.getAuthHash = async () => {
+      throw new Error('Server error (HTTP status 402): Your account or project has exceeded the compute time quota.')
+    }
+    const keys = await deriveKeys(CODE, KEY)
+    const res = await handleSync2(
+      new Request('http://x/api/v2/sync', { method: 'POST', body: JSON.stringify({ account: keys.account, auth: keys.auth, since: 0, push: [] }) }),
+      {},
+      down,
+    )
+    expect(res.status).toBe(503)
+    expect(res.headers.get('retry-after')).toBe('900')
+    expect((await res.json()).error).toMatch(/Sync database unavailable: .*quota/)
+  })
   it('creates an account on first use and then checks its secret', async () => {
     const keys = await deriveKeys(CODE, KEY)
     expect((await api({ account: keys.account, auth: keys.auth, since: 0, push: [] })).status).toBe(200)

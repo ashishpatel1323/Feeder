@@ -236,11 +236,23 @@ export interface Sync2Env {
   SYNC_MAX_ACCOUNTS?: string
 }
 
-function json(status: number, body: unknown): Response {
+function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
   })
+}
+
+/** Seconds a device should wait before trying again when the database refuses (Retry-After). */
+export const DB_DOWN_RETRY_S = 900
+
+/**
+ * The database refused or failed (for example Neon's free plan out of monthly compute): a 503
+ * with Retry-After, so devices back off, instead of an uncaught error.
+ */
+function dbDown(e: unknown): Response {
+  const msg = e instanceof Error ? e.message : String(e)
+  return json(503, { error: `Sync database unavailable: ${msg.slice(0, 300)}` }, { 'retry-after': String(DB_DOWN_RETRY_S) })
 }
 
 async function sha256(text: string): Promise<string> {
@@ -294,6 +306,14 @@ export async function provesAccount(env: Sync2Env, account: unknown, auth: unkno
 }
 
 export async function handleSync2(request: Request, env: Sync2Env, injected?: SyncStore): Promise<Response> {
+  try {
+    return await sync2(request, env, injected)
+  } catch (e) {
+    return dbDown(e)
+  }
+}
+
+async function sync2(request: Request, env: Sync2Env, injected?: SyncStore): Promise<Response> {
   if (request.method !== 'POST') return json(405, { error: 'Use POST' })
   const store = injected ?? (await storeFor(env))
   if (!store) return json(503, { error: 'Sync database is not set up (DATABASE_URL is missing)' })

@@ -129,6 +129,21 @@
 	}
 	/** Sent to tabs and the side panel when something they show changed. */
 	var CHANGED = "feeder-changed";
+	/**
+	* Background pulls (page visits, the alarm, browser start) wait this long after the last try.
+	* Every exchange wakes the sync database (Neon), which then stays up for 5 minutes, so pulling
+	* every few minutes kept it awake all day and used up its monthly compute.
+	*/
+	var PULL_GAP_MS = 6e5;
+	var MAX_BACKOFF_MS = 36e5;
+	/**
+	* How long a background exchange waits after the last try: longer after each failure in a row
+	* (1, 2, 4 … 60 minutes). Changes made here don't wait for these: they go out right away.
+	*/
+	function backgroundWait(failures) {
+		if (failures > 0) return Math.min(MAX_BACKOFF_MS, 6e4 * 2 ** Math.min(failures - 1, 10));
+		return PULL_GAP_MS;
+	}
 	// src/extension/sync.ts
 	/**
 	* The page helper's background: keeps web page highlights and summaries, and exchanges them with
@@ -460,12 +475,15 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		});
 		if (applied || pending.length) announce();
 	}
-	/** One exchange; calls while one runs share it. */
-	/** One exchange; calls while one runs for the same connection share it. */
-	async function syncNow() {
+	/**
+	* One exchange; calls while one runs for the same connection share it. `background`: skipped
+	* when the last try was recent (see backgroundWait); a person's own Sync now always runs.
+	*/
+	async function syncNow(opts = {}) {
 		const conf = await get("sync", null);
 		if (!conf) return;
 		const key = connKey(conf);
+		if (opts.background && !(running && runningFor === key) && Date.now() - (conf.lastTryAt ?? 0) < backgroundWait(conf.failures ?? 0)) return;
 		if (running && runningFor === key) return running;
 		if (running) await running;
 		if (running && runningFor === key) return running;
@@ -493,11 +511,16 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 	async function setResult(conf, error) {
 		await locked(async () => {
 			const now = await get("sync", null);
-			if (now && sameConnection(now, conf)) await put("sync", {
-				...now,
-				lastError: error,
-				...error ? {} : { lastSyncAt: Date.now() }
-			});
+			if (now && sameConnection(now, conf)) {
+				const at = Date.now();
+				await put("sync", {
+					...now,
+					lastError: error,
+					lastTryAt: at,
+					failures: error ? (now.failures ?? 0) + 1 : 0,
+					...error ? {} : { lastSyncAt: at }
+				});
+			}
 		});
 	}
 	var soonTimer;
@@ -549,11 +572,9 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 	async function handle(msg, sender) {
 		const senderUrl = sender.url ?? "";
 		switch (msg.type) {
-			case "page-data": {
-				const info = await syncInfo();
-				if (info.connected && !running && Date.now() - (info.lastSyncAt ?? 0) > 6e4) syncNow();
+			case "page-data":
+				syncNow({ background: true });
 				return pageData(msg.url);
-			}
 			case "list-highlights": return listHighlights();
 			case "save-highlight": return saveHighlight(msg.id, msg.v);
 			case "delete-highlight": return deleteHighlight(msg.id);
@@ -602,9 +623,9 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		}));
 		return true;
 	});
-	chrome.alarms.create("feeder-sync", { periodInMinutes: 5 });
-	chrome.alarms.onAlarm.addListener((a) => a.name === "feeder-sync" && void syncNow());
-	chrome.runtime.onStartup?.addListener(() => void syncNow());
+	chrome.alarms.create("feeder-sync", { periodInMinutes: 120 });
+	chrome.alarms.onAlarm.addListener((a) => a.name === "feeder-sync" && void syncNow({ background: true }));
+	chrome.runtime.onStartup?.addListener(() => void syncNow({ background: true }));
 	chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => void 0);
 	chrome.runtime.onInstalled?.addListener(() => {
 		chrome.contextMenus?.create({

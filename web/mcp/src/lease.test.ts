@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { heapVerdict, readServerCrashes, recordServerCrash } from './crashes'
-import { openDb } from './db'
-import { releaseLease, takeLease } from './indexer'
+import { openDb, setKv } from './db'
+import { releaseLease, SYNC_EVERY, SYNC_RETRY, syncDue, takeLease } from './indexer'
 
 describe('background lease: one copy refreshes', () => {
   const db = openDb(join(mkdtempSync(join(tmpdir(), 'feeder-lease-')), 'index.db'))
@@ -35,5 +35,21 @@ describe('crash records', () => {
   it('heap guard trips near the limit only', () => {
     expect(heapVerdict(2_900, 4_000)).toBe('ok')
     expect(heapVerdict(3_100, 4_000)).toBe('near-limit')
+  })
+})
+
+describe('background sync pulls rarely, so the sync database can sleep', () => {
+  const db = openDb(join(mkdtempSync(join(tmpdir(), 'feeder-syncdue-')), 'index.db'))
+  const t0 = 10_000_000_000
+  it('not again until SYNC_EVERY after a good pull', () => {
+    setKv(db, 'lastSync', t0)
+    setKv(db, 'lastSyncTry', t0)
+    expect(syncDue(db, t0 + 5 * 60_000, SYNC_EVERY)).toBe(false)
+    expect(syncDue(db, t0 + SYNC_EVERY + 1, SYNC_EVERY)).toBe(true)
+  })
+  it('a failed pull waits SYNC_RETRY, not the next minute', () => {
+    setKv(db, 'lastSyncTry', t0 + SYNC_EVERY + 1)
+    expect(syncDue(db, t0 + SYNC_EVERY + 61_000, SYNC_EVERY)).toBe(false)
+    expect(syncDue(db, t0 + SYNC_EVERY + 1 + SYNC_RETRY + 1, SYNC_EVERY)).toBe(true)
   })
 })

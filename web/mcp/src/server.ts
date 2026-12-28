@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { getItem, itemText, kindOfRow, type ItemRow } from './content.js'
 import { getKv, type Db } from './db.js'
 import { BOOK_ITEM_PREFIX, chapterChunks, extOf, listBooks, openBook, pickChapters, READABLE, type BookRow, type TocEntry } from './ebooks.js'
-import { runOnce } from './indexer.js'
+import { freshen, runOnce } from './indexer.js'
 import { briefArticles, briefInstructions, buildBrief, readerTaste, savedBrief } from './brief.js'
 import { loadSecret } from './config.js'
 import { push } from './sync.js'
@@ -185,6 +185,14 @@ export function buildServer(db: Db): McpServer {
         'Names (playlists, books, feeds) are matched loosely; when a tool answers with candidates, ask which one is meant.',
     },
   )
+  // Every tool first pulls what other devices changed when the last pull is over 10 minutes old
+  // (see freshen), so the background loop can pull rarely and let the sync database sleep
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, cb: (...a: unknown[]) => unknown) => unknown
+  ;(server as unknown as { registerTool: typeof register }).registerTool = (name, config, cb) =>
+    register(name, config, async (...a: unknown[]) => {
+      if (name !== 'status' && name !== 'refresh') await freshen(db)
+      return cb(...a)
+    })
   const ro = { readOnlyHint: true, openWorldHint: false }
   notReadyHint = () => {
     if (!getKv<number>(db, 'lastSync', 0)) return 'Feeder sync isn’t set up on this Mac yet: turn on Settings › AI agents (MCP) in Feeder for Mac, or run `node dist/cli.js setup` in web/mcp.'
