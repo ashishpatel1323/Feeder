@@ -20,6 +20,8 @@ const ICONS = {
   muted: '<path d="M4 9v6h4l5 4V5L8 9zm12.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z" transform="translate(1 0)"/>',
   word: '<path d="M3 6h18v2H3zm0 10h18v2H3zM10.5 9h3v6h-3z"/>',
   bold: '<path d="M7 4h6.2a4.3 4.3 0 0 1 3 7.4A4.6 4.6 0 0 1 14 20H7zm3 3v3.6h3a1.8 1.8 0 0 0 0-3.6zm0 6.4V17h3.6a1.8 1.8 0 0 0 0-3.6z"/>',
+  expand: '<path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/>',
+  collapse: '<path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/>',
   speed: '<path d="M12 4a9 9 0 0 0-7.8 13.5l.3.5h15l.3-.5A9 9 0 0 0 12 4zm0 2a7 7 0 0 1 6.3 10H5.7A7 7 0 0 1 12 6zm4.2 2.4-5.3 4.2a1.6 1.6 0 1 0 2.3 2.1z"/>',
 }
 type IconName = keyof typeof ICONS
@@ -96,7 +98,37 @@ select option, select optgroup { background: #1f2025; color: #f1f2f4; }
 }
 .pill svg { width: 16px; height: 16px; fill: currentColor; }
 .pill.secondary { background: #f7c948; color: #16181d; }
+/* Thin player: one slim line along the bottom of the page */
+.bar {
+  --bg: #1f2025; --fg: #f1f2f4; --dim: #a9adb6; --accent: #f7c948; --btn: #2d2f36; --track: #42454e; --focus: #ff8a80;
+  position: fixed; z-index: 2147483646; left: 0; right: 0; bottom: 0; box-sizing: border-box;
+  height: 34px; padding: 0 8px; display: flex; align-items: center; gap: 4px;
+  background: var(--bg); color: var(--fg); box-shadow: 0 -4px 16px rgba(0,0,0,.25);
+  font: 13px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none;
+}
+.bar[hidden], .panel[hidden] { display: none; }
+.prog { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: pointer; }
+.prog::before { content: ''; position: absolute; left: 0; right: 0; top: 2px; height: 3px; background: var(--track); }
+.prog .fill { position: absolute; left: 0; top: 2px; height: 3px; background: var(--accent); }
+.bar .b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.bar .b:hover { background: var(--btn); }
+.bar .b:disabled { color: var(--track); cursor: default; background: transparent; }
+.bar .b svg { width: 18px; height: 18px; fill: currentColor; }
+.bar .b.bplay { background: var(--accent); color: #16181d; }
+.bar .b.bplay:hover { background: #ffd866; }
+.bar .b[aria-pressed="true"] { color: var(--accent); }
+.bword { flex: none; min-width: 110px; max-width: 200px; overflow: hidden; white-space: pre; text-overflow: ellipsis; font-weight: 700; font-size: 14px; padding: 0 6px; cursor: pointer; }
+.bword .p { color: var(--focus); }
+.bword[hidden] { display: none; }
+.binfo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px; }
+.binfo b { color: var(--fg); font-weight: 500; }
+.binfo .err { color: #ffb4ab; }
+.bar .speed { height: 28px; border-radius: 14px; }
+.bar .speed button { width: 24px; height: 28px; font-size: 15px; border-radius: 14px; }
+.bar .speed .val { min-width: 44px; font-size: 12px; }
 @media (max-width: 560px) {
+  .binfo { display: none; }
+  .bword { flex: 1; max-width: none; }
   .chip span { display: none; }
   .chip { padding: 0 9px; }
   select { max-width: 110px; }
@@ -119,6 +151,7 @@ export interface PlayerActions {
   readFrom(): void
   speedReadFrom(): void
   toggleFastRead(): void
+  setCompact(compact: boolean): void
 }
 
 /** Everything the panel shows, apart from the word. */
@@ -139,6 +172,8 @@ export interface PlayerView {
   voice: string
   showWord: boolean
   fastRead: boolean
+  /** Thin one-line bar instead of the big panel. */
+  compact: boolean
 }
 
 const NATURAL_HINT = /natural|neural|online|google|premium|enhanced|siri/i
@@ -167,6 +202,7 @@ export class Player {
           </div>
           <button class="round" data-el="mute"></button>
           <button class="round" data-el="showword" title="Show the big word">${svg('word')}</button>
+          <button class="round" data-el="collapse" title="Thin player" aria-label="Thin player">${svg('collapse')}</button>
           <button class="round" data-el="settings" title="Settings">${svg('gear')}</button>
           <button class="round" data-el="close" title="Close">${svg('close')}</button>
         </div>
@@ -190,6 +226,22 @@ export class Player {
           </div>
         </div>
       </div>
+      <div class="bar" data-el="bar" role="region" aria-label="Read aloud player">
+        <div class="prog" data-el="prog" title="Position"><div class="fill" data-el="fill"></div></div>
+        <button class="b" data-el="bback"></button>
+        <button class="b bplay" data-el="bplay"></button>
+        <button class="b" data-el="bforward"></button>
+        <span class="bword" data-el="bword" title="Click to play or pause"><span data-el="bwl"></span><span class="p" data-el="bwp"></span><span data-el="bwr"></span></span>
+        <span class="binfo" data-el="binfo"></span>
+        <div class="speed">
+          <button data-el="bslower" aria-label="Slower">−</button>
+          <span class="val" data-el="bspeed"></span>
+          <button data-el="bfaster" aria-label="Faster">+</button>
+        </div>
+        <button class="b" data-el="bmute"></button>
+        <button class="b" data-el="bexpand" title="Open the big player" aria-label="Open the big player">${svg('expand')}</button>
+        <button class="b" data-el="bclose" title="Close" aria-label="Close">${svg('close')}</button>
+      </div>
       <div class="pills" data-el="pills">
         <div class="pill" data-el="pill">${svg('play')}Read from here</div>
         <div class="pill secondary" data-el="pillspeed">${svg('speed')}Speed read</div>
@@ -210,6 +262,23 @@ export class Player {
     on('pill', () => actions.readFrom())
     on('pillspeed', () => actions.speedReadFrom())
     on('fastread', () => actions.toggleFastRead())
+    on('bplay', () => actions.toggle())
+    on('bword', () => actions.toggle())
+    on('bback', () => actions.back())
+    on('bforward', () => actions.forward())
+    on('bslower', () => actions.slower())
+    on('bfaster', () => actions.faster())
+    on('bmute', () => actions.setMuted(!this.view?.muted))
+    on('bclose', () => actions.close())
+    on('bexpand', () => actions.setCompact(false))
+    on('collapse', () => actions.setCompact(true))
+    this.els.prog.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const v = this.view
+      if (!v || v.count < 2) return
+      const r = this.els.prog.getBoundingClientRect()
+      actions.seek(Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (v.count - 1)))
+    })
     const seek = this.els.seek as HTMLInputElement
     seek.addEventListener('input', () => (this.seeking = true))
     seek.addEventListener('change', () => {
@@ -225,7 +294,7 @@ export class Player {
 
   /** Height of the panel, so the page can keep the line being read above it. */
   get height() {
-    return this.els.panel.getBoundingClientRect().height
+    return (this.view?.compact ? this.els.bar : this.els.panel).getBoundingClientRect().height
   }
 
   fillVoices() {
@@ -282,6 +351,23 @@ export class Player {
     this.els.msg.textContent = v.message
     this.els.msg.classList.toggle('err', v.error)
     this.els.fastread.setAttribute('aria-pressed', String(v.fastRead))
+    // Thin player
+    this.els.panel.hidden = v.compact
+    this.els.bar.hidden = !v.compact
+    this.els.fill.style.width = `${v.count > 1 ? (v.position / (v.count - 1)) * 100 : 0}%`
+    this.icon('bplay', v.playing ? 'pause' : 'play', v.playing ? 'Pause' : 'Play')
+    this.icon('bback', v.muted ? 'back10' : 'back', v.muted ? 'Back 10 words' : 'Previous sentence')
+    this.icon('bforward', v.muted ? 'fwd10' : 'forward', v.muted ? 'Forward 10 words' : 'Next sentence')
+    this.icon('bmute', v.muted ? 'muted' : 'volume', v.muted ? 'Turn the voice back on' : 'Mute the voice and speed read')
+    this.els.bmute.setAttribute('aria-pressed', String(v.muted))
+    this.els.bspeed.textContent = v.speed
+    ;(this.els.bslower as HTMLButtonElement).disabled = !v.slowerEnabled
+    ;(this.els.bfaster as HTMLButtonElement).disabled = !v.fasterEnabled
+    this.els.bword.hidden = !v.showWord
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    const info = [v.leftText, v.rightText].filter(Boolean).join(' · ')
+    this.els.binfo.innerHTML = v.message ? `<span class="${v.error ? 'err' : ''}">${esc(v.message)}</span>` : `<b>${esc(v.title)}</b>${info ? ` · ${esc(info)}` : ''}`
+    this.els.binfo.title = `${v.title}${info ? ` · ${info}` : ''}`
   }
 
   /** The big word, with its focus letter at a fixed spot. */
@@ -291,6 +377,9 @@ export class Player {
     this.els.wl.textContent = text.slice(0, focus)
     this.els.wp.textContent = text.slice(focus, focus + len)
     this.els.wr.textContent = text.slice(focus + len)
+    this.els.bwl.textContent = text.slice(0, focus)
+    this.els.bwp.textContent = text.slice(focus, focus + len)
+    this.els.bwr.textContent = text.slice(focus + len)
   }
 
   showPill(x: number, y: number) {

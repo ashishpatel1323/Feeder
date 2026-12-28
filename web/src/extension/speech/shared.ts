@@ -34,6 +34,8 @@ export interface Settings {
   rsvpWpm: number
   /** Show the big word in the player (follows the voice, or speed reads when muted). */
   showWord: boolean
+  /** The player as a thin one-line bar along the bottom (the big player opens from it). */
+  compact: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fastRead: false,
   rsvpWpm: 300,
   showWord: true,
+  compact: true,
 }
 
 export async function loadSettings(): Promise<Settings> {

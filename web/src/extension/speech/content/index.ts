@@ -81,6 +81,7 @@ function main() {
             voice,
             showWord: !!settings?.showWord,
             fastRead: fastReadOn(),
+            compact: settings?.compact ?? true,
           }
         : {
             muted,
@@ -99,6 +100,7 @@ function main() {
             voice,
             showWord: !!settings?.showWord,
             fastRead: fastReadOn(),
+            compact: settings?.compact ?? true,
           },
     )
     updateInset()
@@ -228,6 +230,11 @@ function main() {
       setShowWord: (show) => {
         if (settings) settings.showWord = show
         void saveSettings({ showWord: show })
+        render()
+      },
+      setCompact: (compact) => {
+        if (settings) settings.compact = compact
+        void saveSettings({ compact })
         render()
       },
       setVoice: (voice) => {
