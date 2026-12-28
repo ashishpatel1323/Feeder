@@ -411,7 +411,7 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
   switch (msg.type) {
     case 'page-data': {
       // Visiting a page is a good time to fetch what other devices added (at most every half hour,
-      // minutes, and backing off while sync fails: each try wakes the sync database)
+      // backing off while sync fails: each try wakes the sync database)
       void syncNow({ background: true })
       return pageData(msg.url)
     }
