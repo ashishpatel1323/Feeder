@@ -120,7 +120,7 @@ export type PageMessage = { type: 'scroll-to'; id: string } | { type: 'page-text
  * Every exchange wakes the sync database (Neon), which then stays up for 5 minutes, so pulling
  * every few minutes kept it awake all day and used up its monthly compute.
  */
-export const PULL_GAP_MS = 10 * 60_000
+export const PULL_GAP_MS = 30 * 60_000
 export const MAX_BACKOFF_MS = 60 * 60_000
 
 /**

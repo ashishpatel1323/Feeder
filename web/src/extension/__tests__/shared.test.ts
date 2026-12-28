@@ -29,9 +29,9 @@ describe('scopes and page notes', () => {
 })
 
 describe('page helper background sync spacing', () => {
-  it('waits 10 minutes between background pulls while sync works', () => {
+  it('waits 30 minutes between background pulls while sync works', () => {
     expect(backgroundWait(0)).toBe(PULL_GAP_MS)
-    expect(PULL_GAP_MS).toBeGreaterThanOrEqual(10 * 60_000)
+    expect(PULL_GAP_MS).toBeGreaterThanOrEqual(30 * 60_000)
   })
   it('backs off after failures in a row: 1, 2, 4 … up to 60 minutes', () => {
     expect(backgroundWait(1)).toBe(60_000)

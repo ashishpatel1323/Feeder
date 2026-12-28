@@ -134,7 +134,7 @@
 	* Every exchange wakes the sync database (Neon), which then stays up for 5 minutes, so pulling
 	* every few minutes kept it awake all day and used up its monthly compute.
 	*/
-	var PULL_GAP_MS = 6e5;
+	var PULL_GAP_MS = 18e5;
 	var MAX_BACKOFF_MS = 36e5;
 	/**
 	* How long a background exchange waits after the last try: longer after each failure in a row
