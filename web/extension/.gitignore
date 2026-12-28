@@ -1,2 +1,6 @@
 # Chrome writes this when the folder is loaded unpacked
 _metadata/
+
+# Made by npm run build:extension (large; the zip script makes them too)
+tts.worker.js
+ort/

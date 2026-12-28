@@ -1792,6 +1792,9 @@
 		eyeOff: "M11.83 9 15 12.16V12a3 3 0 0 0-3-3h-.17m-4.3.8 1.55 1.55c-.05.21-.08.42-.08.65a3 3 0 0 0 3 3c.22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53a5 5 0 0 1-5-5c0-.79.2-1.53.53-2.2M2 4.27l2.28 2.28.45.45C3.08 8.3 1.78 10 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.43.42L19.73 22 21 20.73 3.27 3M12 7a5 5 0 0 1 5 5c0 .64-.13 1.26-.36 1.82l2.93 2.93c1.5-1.25 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-4 .7l2.17 2.15C10.74 7.13 11.35 7 12 7Z",
 		download: "M5 20h14v-2H5m14-9h-4V3H9v6H5l7 7 7-7Z",
 		search: "M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z",
+		listen: "M3 9v6h4l5 5V4L7 9H3m13.5 3A4.5 4.5 0 0 0 14 8v8a4.47 4.47 0 0 0 2.5-4M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77Z",
+		speed: "M12 16a3 3 0 0 1-3-3c0-1.12.61-2.1 1.5-2.61l9.71-5.62-5.53 9.58c-.5.98-1.51 1.65-2.68 1.65m0-13c1.81 0 3.5.5 4.97 1.32l-2.1 1.21C14 5.19 13 5 12 5a8 8 0 0 0-8 8c0 2.21.89 4.21 2.34 5.65h.01c.39.39.39 1.02 0 1.41-.39.39-1.03.39-1.42.01A9.97 9.97 0 0 1 2 13 10 10 0 0 1 12 3m10 10c0 2.76-1.12 5.26-2.93 7.07-.39.38-1.02.38-1.41-.01a.996.996 0 0 1 0-1.41A7.95 7.95 0 0 0 20 13c0-1-.19-2-.54-2.9L20.67 8C21.5 9.5 22 11.18 22 13Z",
+		bold: "M13.5 15.5H10v-3h3.5A1.5 1.5 0 0 1 15 14a1.5 1.5 0 0 1-1.5 1.5m-3.5-10h3A1.5 1.5 0 0 1 14.5 7 1.5 1.5 0 0 1 13 8.5h-3M15.6 10.29c.97-.68 1.65-1.79 1.65-2.79 0-2.26-1.75-4-4-4H7v14h7.04c2.1 0 3.71-1.7 3.71-3.79 0-1.52-.86-2.82-2.15-3.42Z",
 		sync: "M12 18a6 6 0 0 1-6-6c0-1 .25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12a8 8 0 0 0 8 8v3l4-4-4-4m0-11V1L8 5l4 4V6a6 6 0 0 1 6 6c0 1-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12a8 8 0 0 0-8-8Z"
 	};
 	var icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS[name]}"/></svg>`;
@@ -2143,6 +2146,11 @@
 			} catch {}
 			app.innerHTML = `${head}
       <div class="page"><p class="page-title">${esc(tab.title || site)}</p><div class="page-site">${esc(site)}</div></div>
+      <div class="listen" role="group" aria-label="Read aloud">
+        <button type="button" class="mf-btn primary" data-act="speech-page" title="Read this page aloud with a natural voice">${icon("listen")}Listen</button>
+        <button type="button" class="mf-btn" data-act="speech-speed" title="Speed read: one word at a time">${icon("speed")}Speed read</button>
+        <button type="button" class="mf-btn" data-act="speech-fast" title="Fast read: bold the start of every word (again to turn off)">${icon("bold")}Fast read</button>
+      </div>
       ${scope === "page" && !query ? `<div class="section-head"><h2>Summary</h2></div>${summaryHtml()}` : ""}
       <div class="section-head"><h2>Highlights</h2></div>
       ${toolsHtml()}
@@ -2259,6 +2267,17 @@
 			return;
 		}
 		switch (el.dataset.act) {
+			case "speech-page":
+			case "speech-speed":
+			case "speech-fast": {
+				const mode = el.dataset.act === "speech-page" ? "toggle" : el.dataset.act === "speech-speed" ? "speed-read" : "fast-read";
+				if (tab) await chrome.runtime.sendMessage({
+					target: "speech-start",
+					tabId: tab.id,
+					mode
+				}).catch(() => void 0);
+				return;
+			}
 			case "note-new":
 				scope = "page";
 				query = "";

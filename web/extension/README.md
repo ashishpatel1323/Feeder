@@ -1,6 +1,6 @@
 # Feeder page helper (Chrome extension)
 
-Two jobs:
+Three jobs:
 
 1. **Highlights, comments and summaries on any web page**, saved to your Feeder. Select text on
    a page: the same toolbar as in Feeder (four colours, Comment, ⋯) highlights it. Comments are
@@ -25,6 +25,19 @@ Two jobs:
    only for frames inside Feeder (localhost, 127.0.0.1 and feeder-web-snowy.vercel.app). The Mac
    app does this by itself.
 
+3. **Read aloud, speed read and fast read** (this was the separate ashish-speechify extension).
+   The side panel has **Listen**, **Speed read** and **Fast read** under the page title, and the
+   right-click menu has **Read this page aloud**, **Read selection aloud**, **Speed read this
+   page / selection** and **Fast read this page**. Listen reads the selection if there is one,
+   else the article (Readability), and pauses or resumes when pressed again. The voice is Kokoro
+   running on this computer (downloaded once from Hugging Face, about 90 MB, or 310 MB with the
+   graphics card), or a browser voice. A dark player along the bottom does read aloud and speed
+   reading together (mute the voice to speed read at 100–1000 wpm); click a word on the page to
+   jump there. Its gear button opens the settings page (voice, speed, graphics card, click to read,
+   follow along). It skips footnotes, reference numbers, URLs, citations, captions and credits,
+   the same rules as the Feeder apps. The commands have no keys, like the rest of the helper; give
+   them some at `chrome://extensions/shortcuts` if wanted.
+
 ## Install
 
 1. Download `feeder-page-helper.zip` from Feeder (the Web page pane links to it) and unzip it,
@@ -37,8 +50,14 @@ Two jobs:
 
 ## Building
 
-`page.js`, `panel.js` and `sync.js` are built from `web/src/extension` by
-`npm run build:extension` (in `web/`); commit them with the change. Summaries use Claude cloud
+`page.js`, `panel.js`, `sync.js` and read aloud's `speech-bg.js`, `speech.js`, `offscreen.js` and
+`options.js` are built from `web/src/extension` by `npm run build:extension` (in `web/`); commit
+them with the change. The voice itself (`tts.worker.js`, about 2 MB, and `ort/`, ONNX Runtime's
+WebAssembly, about 32 MB) is not committed: the same command makes it, and so does the zip
+script. Run `npm run build:extension` before loading this folder unpacked.
+
+Read aloud's test (from `web/`): `node scripts/build-extension.mjs --test && node
+src/extension/speech/test/e2e.cjs` (needs Playwright and Chromium; see the top of the file). Summaries use Claude cloud
 through Feeder's backend (`/api/v2/summarise`), with the article prompt Feeder uses.
 
 Another Feeder address? Add it to the Feeder `matches` in `manifest.json`, to `exclude_matches`,

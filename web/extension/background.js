@@ -40,3 +40,6 @@ chrome.webNavigation.onCommitted.addListener((details) => {
 })
 
 chrome.tabs.onRemoved.addListener(removeRule)
+
+// Read aloud, speed read and fast read (built from web/src/extension/speech)
+importScripts('speech-bg.js')

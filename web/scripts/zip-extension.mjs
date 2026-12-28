@@ -1,6 +1,8 @@
 // Packs web/extension into public/feeder-page-helper.zip (served by the app, linked from the
-// Web page pane). A plain "stored" zip: no compression library needed for a few small files.
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+// Web page pane). A plain "stored" zip: no compression library needed (the big files, the voice's
+// WebAssembly, are compressed already).
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = new URL('../extension/', import.meta.url).pathname
@@ -17,10 +19,17 @@ const crc32 = (buf) => {
   return (c ^ 0xffffffff) >>> 0
 }
 
-// Files only: Chrome adds a _metadata folder when this folder is loaded unpacked
-const files = readdirSync(dir)
-  .filter((f) => !f.startsWith('.') && !f.startsWith('_') && statSync(join(dir, f)).isFile())
-  .sort()
+// Read aloud's voice (tts.worker.js and ort/) isn't committed: build it when it's missing
+if (!existsSync(join(dir, 'tts.worker.js')) || !existsSync(join(dir, 'ort'))) {
+  execFileSync(process.execPath, [new URL('./build-extension.mjs', import.meta.url).pathname, '--voice'], { stdio: 'inherit' })
+}
+
+// Files, and the ort folder: Chrome adds a _metadata folder when this folder is loaded unpacked
+const list = (sub) =>
+  readdirSync(join(dir, sub))
+    .filter((f) => !f.startsWith('.') && !f.startsWith('_'))
+    .flatMap((f) => (statSync(join(dir, sub, f)).isDirectory() ? list(join(sub, f)) : [join(sub, f)]))
+const files = list('').sort()
 const locals = []
 const centrals = []
 let offset = 0

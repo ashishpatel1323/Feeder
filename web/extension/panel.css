@@ -73,6 +73,7 @@ svg { flex-shrink: 0; }
 .page { padding: var(--sp-3) var(--sp-4) var(--sp-1); }
 .page-title { margin: 0; font: 600 var(--fs-base) / 1.35 var(--font-ui); }
 .page-site { color: var(--text-3); font-size: var(--fs-xs); margin-top: 2px; }
+.listen { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) var(--sp-1); }
 .section-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-4) var(--sp-1); }
 .section-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
 .count { color: var(--text-3); font-weight: 400; }
