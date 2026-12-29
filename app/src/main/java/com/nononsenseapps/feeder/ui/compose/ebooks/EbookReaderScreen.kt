@@ -178,6 +178,9 @@ private data class Relocation(
     val cfi: String = "",
     val fraction: Float = 0f,
     val chapter: String = "",
+    // Once contents from headings were built: the heading being read (its href)
+    val heading: String = "",
+    val headingLabel: String = "",
     // Page x of y, the same on every device (web lib/ebooks/nav.ts pageNumbers); 0 = not known
     val page: Int = 0,
     val pages: Int = 0,
@@ -190,6 +193,12 @@ private data class TocEntry(
     val href: String,
     val depth: Int,
 )
+
+private fun tocEntries(json: kotlinx.serialization.json.JsonElement?): List<TocEntry> =
+    (json as? kotlinx.serialization.json.JsonArray)?.map {
+        val t = it.jsonObject
+        TocEntry(t["label"]?.jsonPrimitive?.contentOrNull ?: "", t["href"]?.jsonPrimitive?.contentOrNull ?: "", t["depth"]?.jsonPrimitive?.int ?: 0)
+    } ?: emptyList()
 
 private data class Selection(
     val cfi: String,
@@ -248,6 +257,13 @@ fun EbookReaderScreen(
     var opened by remember { mutableStateOf(false) }
     var loc by remember { mutableStateOf(Relocation()) }
     var toc by remember { mutableStateOf<List<TocEntry>>(emptyList()) }
+    // Contents built from the headings in the pages, like KOReader's alternative contents (per book)
+    val tocPrefs = remember { context.getSharedPreferences("ebook_reader", Context.MODE_PRIVATE) }
+    // "file" (the book's own list), "page" (its printed contents page) or "headings"
+    val tocSourceKey = "tocSource:$bookId"
+    var tocSource by remember(bookId) { mutableStateOf(tocPrefs.getString(tocSourceKey, null) ?: "file") }
+    var builtTocs by remember(bookId) { mutableStateOf<Map<String, List<TocEntry>>>(emptyMap()) }
+    var fixedLayout by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<Selection?>(null) }
     var editing by remember { mutableStateOf<Highlight?>(null) }
     // A margin sketch being drawn: for a selection, or an existing sketch (by id)
@@ -408,17 +424,24 @@ fun EbookReaderScreen(
                     main.post {
                         opened = true
                         val o = runCatching { prefsJson.parseToJsonElement(json).jsonObject }.getOrNull() ?: return@post
-                        toc =
-                            o["toc"]?.jsonArray?.map {
-                                val t = it.jsonObject
-                                TocEntry(t["label"]?.jsonPrimitive?.contentOrNull ?: "", t["href"]?.jsonPrimitive?.contentOrNull ?: "", t["depth"]?.jsonPrimitive?.int ?: 0)
-                            } ?: emptyList()
+                        toc = tocEntries(o["toc"])
+                        fixedLayout = o["fixedLayout"]?.jsonPrimitive?.boolean ?: false
+                        // No contents list in the file: build one from the headings, as KOReader does
+                        if (toc.isEmpty() && !fixedLayout && !tocPrefs.contains(tocSourceKey)) tocSource = "headings"
                         val title = o["title"]?.jsonPrimitive?.contentOrNull ?: ""
                         val author = o["author"]?.jsonPrimitive?.contentOrNull ?: ""
                         val cover = o["cover"]?.jsonPrimitive?.contentOrNull
                         val b = currentBook
                         if (b != null && (!b.described || b.title != title.ifBlank { b.title } || b.author != author)) library.describe(bookId, title, author, cover)
                     }
+
+                @JavascriptInterface
+                fun onBuiltToc(
+                    source: String,
+                    json: String,
+                ) = main.post {
+                    builtTocs = builtTocs + (source to tocEntries(runCatching { prefsJson.parseToJsonElement(json) }.getOrNull()))
+                }
 
                 @JavascriptInterface
                 fun onRelocate(json: String) =
@@ -429,6 +452,8 @@ fun EbookReaderScreen(
                                 cfi = o["cfi"]?.jsonPrimitive?.contentOrNull ?: "",
                                 fraction = (o["fraction"]?.jsonPrimitive?.double ?: 0.0).toFloat(),
                                 chapter = o["chapter"]?.jsonPrimitive?.contentOrNull ?: "",
+                                heading = o["heading"]?.jsonPrimitive?.contentOrNull ?: "",
+                                headingLabel = o["headingLabel"]?.jsonPrimitive?.contentOrNull ?: "",
                                 page = o["page"]?.jsonPrimitive?.intOrNull ?: 0,
                                 pages = o["pages"]?.jsonPrimitive?.intOrNull ?: 0,
                                 atStart = o["atStart"]?.jsonPrimitive?.boolean ?: false,
@@ -631,6 +656,10 @@ fun EbookReaderScreen(
     val commentCount = highlights.count { it.note.isNotBlank() && it.sketch == null && it.ink == null }
     LaunchedEffect(showComments, paper, opened) { if (opened) js("feeder.setCommentLook($showComments, $paper)") }
     // The reading text size goes along with the reader settings
+    LaunchedEffect(tocSource, opened, fixedLayout) {
+        // Also when switching back to a list built before, so the page marks the right entry
+        if (opened && !fixedLayout) js("feeder.builtToc(${q(tocSource)})")
+    }
     LaunchedEffect(prefs, dark, opened, textSizePx) {
         savePrefs(context, prefs)
         if (opened) js("feeder.setPrefs(${q(prefsJson.encodeToString(ReaderPrefs.serializer(), prefs.copy(textSize = textSizePx)))}, $dark)")
@@ -717,8 +746,9 @@ fun EbookReaderScreen(
                 title = {
                     Column {
                         Text(book?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (loc.chapter.isNotBlank()) {
-                            Text(loc.chapter, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        val barChapter = loc.headingLabel.takeIf { tocSource != "file" && !fixedLayout && it.isNotBlank() } ?: loc.chapter
+                        if (barChapter.isNotBlank()) {
+                            Text(barChapter, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 },
@@ -991,7 +1021,49 @@ fun EbookReaderScreen(
                                 }
                             }
                         }
-                        items(toc) { t ->
+                        val own = tocSource != "file" && !fixedLayout
+                        if (!fixedLayout) {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    listOf(
+                                        "file" to R.string.ebook_contents_from_book,
+                                        "page" to R.string.ebook_contents_from_page,
+                                        "headings" to R.string.ebook_contents_from_headings,
+                                    ).forEach { (value, label) ->
+                                        FilterChip(
+                                            selected = tocSource == value,
+                                            onClick = {
+                                                tocSource = value
+                                                tocPrefs.edit().putString(tocSourceKey, value).apply()
+                                            },
+                                            label = { Text(stringResource(label)) },
+                                        )
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                        val shown = if (own) builtTocs[tocSource] else toc
+                        if (shown == null) {
+                            item {
+                                Text(
+                                    stringResource(if (tocSource == "page") R.string.ebook_contents_reading_page else R.string.ebook_contents_reading_headings),
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        } else if (own && shown.isEmpty()) {
+                            item {
+                                Text(
+                                    stringResource(if (tocSource == "page") R.string.ebook_contents_no_page else R.string.ebook_contents_no_headings),
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        }
+                        items(shown ?: emptyList()) { t ->
                             ListItem(
                                 headlineContent = {
                                     Text(
@@ -999,9 +1071,7 @@ fun EbookReaderScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         color =
-                                            if (t.label ==
-                                                loc.chapter
-                                            ) {
+                                            if (if (own) t.href == loc.heading else t.label == loc.chapter) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 Color.Unspecified

@@ -17,6 +17,13 @@
   <string name="ebook_downloading">Downloading from Dropbox: %1$s of %2$s</string>
   <string name="ebook_opening">Opening…</string>
   <string name="ebook_contents">Contents</string>
+  <string name="ebook_contents_from_book">Book</string>
+  <string name="ebook_contents_from_page">Contents page</string>
+  <string name="ebook_contents_from_headings">Headings</string>
+  <string name="ebook_contents_reading_page">Reading the contents page…</string>
+  <string name="ebook_contents_no_page">No contents page found in this book.</string>
+  <string name="ebook_contents_reading_headings">Reading the headings…</string>
+  <string name="ebook_contents_no_headings">This book has no headings.</string>
   <string name="ebook_highlights">Highlights</string>
   <string name="ebook_no_highlights">Long-press text in the book to highlight it.</string>
   <string name="ebook_look">Text and theme</string>

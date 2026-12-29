@@ -27,6 +27,7 @@ import { BookAudioStatus } from './BookAudioPanel'
 import { readerTextSize, updateSettings, type Settings } from '../lib/settings'
 import { TextSizeControl } from './TextSize'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
+import { builtToc, currentHeading, type TocSource } from '../lib/ebooks/headingToc'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightPopup } from './HighlightPopup'
 import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
@@ -334,6 +335,27 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   const [status, setStatus] = useState<{ loading: boolean; done: number; total: number; error: string | null }>({ loading: true, done: 0, total: 0, error: null })
   const [loc, setLoc] = useState<Location | null>(null)
   const [toc, setToc] = useState<TocItem[]>([])
+  // Where Contents comes from, per book: the book's own list, its printed contents page, or the
+  // headings in the pages (like KOReader's alternative contents)
+  const [tocSource, setTocSource] = useState<TocSource>(() => storedTocSource(id) ?? 'file')
+  const [built, setBuilt] = useState<Partial<Record<TocSource, TocItem[]>>>({})
+  const [fixedLayout, setFixedLayout] = useState(false)
+  const [bookOpen, setBookOpen] = useState(false)
+  useEffect(() => {
+    const view = viewRef.current
+    if (tocSource === 'file' || !bookOpen || built[tocSource] || !view || view.isFixedLayout) return
+    let live = true
+    const source = tocSource
+    builtToc(view, source)
+      .catch(() => [])
+      .then((items) => live && setBuilt((b) => ({ ...b, [source]: items })))
+    return () => {
+      live = false
+    }
+  }, [tocSource, bookOpen, built])
+  // The list Contents shows, when Feeder built it (null: the book's own, or still being built)
+  const ownToc = tocSource !== 'file' && !fixedLayout ? (built[tocSource] ?? null) : null
+  const tocPending = tocSource !== 'file' && !fixedLayout && !built[tocSource]
   const [panel, setPanel] = useState<Panel>(null)
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadReaderPrefs)
   const prefsRef = useRef(prefs)
@@ -410,6 +432,10 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       await view.open(b)
       if (!live) return
       setToc(b.toc ?? [])
+      setFixedLayout(view.isFixedLayout)
+      setBookOpen(true)
+      // No contents list in the file: build one from the headings, as KOReader does
+      if (!b.toc?.length && storedTocSource(id) === null) setTocSource('headings')
       view.renderer.setAttribute('flow', loadReaderPrefs().flow)
       view.renderer.setAttribute('max-inline-size', '720px')
       view.renderer.setAttribute('gap', '6%')
@@ -693,7 +719,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   }
 
   const fraction = Number.isFinite(loc?.fraction) ? loc!.fraction : 0
-  const chapter = loc?.tocItem?.label ?? ''
+  const chapter = (ownToc ? currentHeading(ownToc, loc?.cfi)?.label : null) ?? loc?.tocItem?.label ?? ''
   const pages = pageNumbers(loc, !!viewRef.current?.isFixedLayout)
   const pageLabel = pages ? `${pages.page} / ${pages.pages}` : ''
 
@@ -762,14 +788,44 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
               <IconButton icon="close" label="Close" onClick={() => setPanel(null)} />
             </div>
             {panel === 'toc' ? (
-              <TocList
-                items={toc}
-                current={loc?.tocItem?.href ?? null}
-                onGo={(href) => {
-                  void viewRef.current?.goTo(href)
-                  if (window.innerWidth < 900) setPanel(null)
-                }}
-              />
+              <div className="book-toc-wrap">
+                {fixedLayout ? null : (
+                  <div className="book-toc-source">
+                    <span>From</span>
+                    <span className="segmented" role="radiogroup" aria-label="Where the contents come from">
+                      {TOC_SOURCES.map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          role="radio"
+                          aria-checked={tocSource === value}
+                          className={`seg${tocSource === value ? ' on' : ''}`}
+                          onClick={() => {
+                            setTocSource(value)
+                            localStorage.setItem(tocSourceKey(id), value)
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                )}
+                {tocPending ? (
+                  <p className="book-toc-empty">{tocSource === 'page' ? 'Reading the contents page…' : 'Reading the headings…'}</p>
+                ) : ownToc && !ownToc.length ? (
+                  <p className="book-toc-empty">{tocSource === 'page' ? 'No contents page found in this book.' : 'This book has no headings.'}</p>
+                ) : (
+                  <TocList
+                    items={ownToc ?? toc}
+                    current={ownToc ? (currentHeading(ownToc, loc?.cfi)?.href ?? null) : (loc?.tocItem?.href ?? null)}
+                    onGo={(href) => {
+                      void viewRef.current?.goTo(href)
+                      if (window.innerWidth < 900) setPanel(null)
+                    }}
+                  />
+                )}
+              </div>
             ) : panel === 'highlights' ? (
               highlights.length ? (
                 <div className="book-hls">
@@ -951,6 +1007,17 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       ) : null}
     </section>
   )
+}
+
+const tocSourceKey = (id: string) => `feeder.bookTocSource.${id}`
+const TOC_SOURCES: [TocSource, string][] = [
+  ['file', 'Book'],
+  ['page', 'Contents page'],
+  ['headings', 'Headings'],
+]
+function storedTocSource(id: string): TocSource | null {
+  const v = localStorage.getItem(tocSourceKey(id))
+  return v === 'file' || v === 'page' || v === 'headings' ? v : null
 }
 
 /** The contents in reading order, sub-chapters after their chapter: what the History card counts chapters by */
