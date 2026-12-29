@@ -8449,6 +8449,22 @@ mark.sr-mark {
   color: var(--accent);
   font-weight: 600;
 }
+.book-toc-source {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.book-toc-empty {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
 .book-hls {
   display: flex;
   flex-direction: column;

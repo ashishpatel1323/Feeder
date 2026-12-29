@@ -27,6 +27,7 @@ import { BookAudioStatus } from './BookAudioPanel'
 import { readerTextSize, updateSettings, type Settings } from '../lib/settings'
 import { TextSizeControl } from './TextSize'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
+import { currentHeading, headingToc } from '../lib/ebooks/headingToc'
 import { confirmDropboxDelete, needsDropbox, useDropbox } from './DropboxPanel'
 import { HighlightPopup } from './HighlightPopup'
 import { commentAt, setCommentsShown, toggleOneComment } from '../lib/comments'
@@ -334,6 +335,22 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   const [status, setStatus] = useState<{ loading: boolean; done: number; total: number; error: string | null }>({ loading: true, done: 0, total: 0, error: null })
   const [loc, setLoc] = useState<Location | null>(null)
   const [toc, setToc] = useState<TocItem[]>([])
+  // Contents built from the headings in the pages (like KOReader's alternative contents), per book
+  const [fromHeadings, setFromHeadings] = useState(() => localStorage.getItem(headingTocKey(id)) === '1')
+  const [headings, setHeadings] = useState<TocItem[] | null>(null)
+  const [fixedLayout, setFixedLayout] = useState(false)
+  const [bookOpen, setBookOpen] = useState(false)
+  useEffect(() => {
+    const view = viewRef.current
+    if (!fromHeadings || !bookOpen || headings || !view || view.isFixedLayout) return
+    let live = true
+    headingToc(view)
+      .then((h) => live && setHeadings(h))
+      .catch(() => live && setHeadings([]))
+    return () => {
+      live = false
+    }
+  }, [fromHeadings, bookOpen, headings])
   const [panel, setPanel] = useState<Panel>(null)
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadReaderPrefs)
   const prefsRef = useRef(prefs)
@@ -410,6 +427,10 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
       await view.open(b)
       if (!live) return
       setToc(b.toc ?? [])
+      setFixedLayout(view.isFixedLayout)
+      setBookOpen(true)
+      // No contents list in the file: build one from the headings, as KOReader does
+      if (!b.toc?.length && localStorage.getItem(headingTocKey(id)) === null) setFromHeadings(true)
       view.renderer.setAttribute('flow', loadReaderPrefs().flow)
       view.renderer.setAttribute('max-inline-size', '720px')
       view.renderer.setAttribute('gap', '6%')
@@ -693,7 +714,7 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
   }
 
   const fraction = Number.isFinite(loc?.fraction) ? loc!.fraction : 0
-  const chapter = loc?.tocItem?.label ?? ''
+  const chapter = (fromHeadings && !fixedLayout && headings ? currentHeading(headings, loc?.cfi)?.label : null) ?? loc?.tocItem?.label ?? ''
   const pages = pageNumbers(loc, !!viewRef.current?.isFixedLayout)
   const pageLabel = pages ? `${pages.page} / ${pages.pages}` : ''
 
@@ -762,14 +783,35 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
               <IconButton icon="close" label="Close" onClick={() => setPanel(null)} />
             </div>
             {panel === 'toc' ? (
-              <TocList
-                items={toc}
-                current={loc?.tocItem?.href ?? null}
-                onGo={(href) => {
-                  void viewRef.current?.goTo(href)
-                  if (window.innerWidth < 900) setPanel(null)
-                }}
-              />
+              <div className="book-toc-wrap">
+                {fixedLayout ? null : (
+                  <label className="book-toc-source">
+                    <input
+                      type="checkbox"
+                      checked={fromHeadings}
+                      onChange={(e) => {
+                        setFromHeadings(e.target.checked)
+                        localStorage.setItem(headingTocKey(id), e.target.checked ? '1' : '0')
+                      }}
+                    />
+                    <span>Build from headings</span>
+                  </label>
+                )}
+                {fromHeadings && !fixedLayout && !headings ? (
+                  <p className="book-toc-empty">Reading the headings…</p>
+                ) : fromHeadings && !fixedLayout && headings && !headings.length ? (
+                  <p className="book-toc-empty">This book has no headings.</p>
+                ) : (
+                  <TocList
+                    items={fromHeadings && !fixedLayout && headings ? headings : toc}
+                    current={fromHeadings && !fixedLayout && headings ? (currentHeading(headings, loc?.cfi)?.href ?? null) : (loc?.tocItem?.href ?? null)}
+                    onGo={(href) => {
+                      void viewRef.current?.goTo(href)
+                      if (window.innerWidth < 900) setPanel(null)
+                    }}
+                  />
+                )}
+              </div>
             ) : panel === 'highlights' ? (
               highlights.length ? (
                 <div className="book-hls">
@@ -952,6 +994,8 @@ function BookReader({ id, at, settings, onBack, toast }: { id: string; at: strin
     </section>
   )
 }
+
+const headingTocKey = (id: string) => `feeder.bookTocFromHeadings.${id}`
 
 /** The contents in reading order, sub-chapters after their chapter: what the History card counts chapters by */
 function flatToc(items: TocItem[]): string[] {

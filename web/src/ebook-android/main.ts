@@ -12,6 +12,7 @@
 // PDF.js finds its worker, fonts and character maps next to this page (assets/ebook/pdfjs)
 ;(globalThis as { FEEDER_PDFJS_BASE?: string }).FEEDER_PDFJS_BASE = './pdfjs/'
 import { selectionBox } from '../lib/selectionBox'
+import { currentHeading, headingToc } from '../lib/ebooks/headingToc'
 import '../vendor/foliate-js/view.js'
 import type { FoliateView, Location, TocItem } from '../vendor/foliate-js/view.js'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
@@ -24,6 +25,8 @@ import { atEnd, atStart, bookHighlightDraw, drawFixedHighlights, highlightCfiAt,
 
 interface Bridge {
   onOpened(json: string): void
+  /** Contents built from the book's headings (feeder.headingToc): [{label, href, depth}]. */
+  onHeadingToc(json: string): void
   onRelocate(json: string): void
   onSelection(json: string): void
   onHighlightTap(cfi: string): void
@@ -132,6 +135,7 @@ async function open(url: string, name: string, cfi: string | null, prefsJson: st
         author: authorString(book.metadata?.author),
         cover,
         toc: flatToc(book.toc ?? []),
+        fixedLayout: view.isFixedLayout,
       }),
     )
   } catch (e) {
@@ -139,6 +143,20 @@ async function open(url: string, name: string, cfi: string | null, prefsJson: st
     showMessage(msg)
     bridge.onError(msg)
   }
+}
+
+/** Contents built from the headings in the pages, once asked for (feeder.headingToc). */
+let headings: TocItem[] | null = null
+
+async function sendHeadingToc() {
+  if (!view) return
+  try {
+    headings ??= await headingToc(view)
+  } catch (e) {
+    console.warn('Contents from headings failed', e)
+    headings = []
+  }
+  bridge.onHeadingToc(JSON.stringify(flatToc(headings)))
 }
 
 function flatToc(items: TocItem[], depth = 0): { label: string; href: string; depth: number }[] {
@@ -176,6 +194,9 @@ function listen(v: FoliateView) {
         // Page x of y, the same on every device (see pageNumbers)
         ...(pageNumbers(l, v.isFixedLayout) ?? {}),
         chapter: l.tocItem?.label?.trim() ?? '',
+        // Once contents from headings were built: the heading the reader is at (its href)
+        heading: headings ? (currentHeading(headings, l.cfi)?.href ?? '') : '',
+        headingLabel: headings ? (currentHeading(headings, l.cfi)?.label ?? '') : '',
         atStart: atStart(v),
         atEnd: atEnd(v),
       }),
@@ -401,6 +422,7 @@ function ttsClear() {
     showCommentsEverywhere()
   },
   goTo: (target: string) => void view?.goTo(target),
+  headingToc: () => void sendHeadingToc(),
   goToFraction: (f: number) => void view?.goToFraction(f),
   next: () => void view?.goRight(),
   prev: () => void view?.goLeft(),
