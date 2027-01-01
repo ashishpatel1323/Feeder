@@ -33,6 +33,7 @@ const ICONS = {
     'M16 12a2 2 0 0 1 2-2 2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2m-6 0a2 2 0 0 1 2-2 2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2m-6 0a2 2 0 0 1 2-2 2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2Z',
   delete: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12M19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z',
   link: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z',
+  listen: 'M3 9v6h4l5 5V4L7 9H3m13.5 3A4.5 4.5 0 0 0 14 8v8a4.47 4.47 0 0 0 2.5-4M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77Z',
   summarize:
     'M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7l2.5-1.4m12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14l-2.5 1.4M22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5L22 2m-7.63 5.29a.996.996 0 0 0-1.41 0L1.29 18.96a.996.996 0 0 0 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 0 0 0-1.41l-2.33-2.35m-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44Z',
 } as const
@@ -363,6 +364,19 @@ function start() {
         noteOpen = !noteOpen
         render()
       }
+      // Read aloud from the start of this text through the rest of the page
+      const listen = document.createElement('button')
+      listen.type = 'button'
+      listen.className = 'comment'
+      listen.title = 'Listen from here'
+      listen.innerHTML = `${icon('listen', 18)}Listen`
+      listen.onclick = () => {
+        const r = o.range?.getClientRects()[0] ?? (existing ? painted.get(existing.id)?.getClientRects()[0] : undefined)
+        const at = r ? { x: r.left + Math.min(4, r.width / 2), y: r.top + r.height / 2 } : o.at
+        closeToolbar()
+        window.getSelection()?.removeAllRanges()
+        chrome.runtime.sendMessage({ target: 'speech-start', mode: 'from-here', at }).catch(() => toast('Couldn’t start reading on this page.'))
+      }
       const more = document.createElement('button')
       more.type = 'button'
       more.className = `btn${moreOpen ? ' on' : ''}`
@@ -373,7 +387,7 @@ function start() {
         moreOpen = !moreOpen
         render()
       }
-      row.append(sep, comment, more)
+      row.append(sep, comment, listen, more)
       el.append(row)
 
       if (moreOpen) {

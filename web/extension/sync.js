@@ -592,7 +592,7 @@ ${key}` || v.link && !v.item.startsWith("web:\n") && pageKeyOf(v.link) === key) 
 		}
 	}
 	chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-		if (!msg || typeof msg !== "object" || msg.type === "feeder-tab" || msg.type === "feeder-changed") return false;
+		if (!msg || typeof msg !== "object" || "target" in msg || msg.type === "feeder-tab" || msg.type === "feeder-changed") return false;
 		handle(msg, sender).then((r) => reply({
 			ok: true,
 			r

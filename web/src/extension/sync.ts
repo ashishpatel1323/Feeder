@@ -450,7 +450,8 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
 }
 
 chrome.runtime.onMessage.addListener((msg: Message | { type: typeof CHANGED }, sender: Sender, reply: (r: unknown) => void) => {
-  if (!msg || typeof msg !== 'object' || msg.type === 'feeder-tab' || msg.type === CHANGED) return false
+  // Messages with a `target` belong to read aloud (speech-bg.js)
+  if (!msg || typeof msg !== 'object' || 'target' in msg || msg.type === 'feeder-tab' || msg.type === CHANGED) return false
   handle(msg, sender).then(
     (r) => reply({ ok: true, r }),
     (e) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }),

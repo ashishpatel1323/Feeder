@@ -136,11 +136,17 @@ export function paintHighlights(doc: Document, marks: PageMark[], opts: { paper?
 
 /** The text position under a point of the page's viewport. */
 export function caretAt(doc: Document, x: number, y: number): { node: Node; offset: number } | null {
+  // Some pages send clicks without a position (scripted clicks): Chrome throws on NaN
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
   const d = doc as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
-  const pos = d.caretPositionFromPoint?.(x, y)
-  if (pos) return { node: pos.offsetNode, offset: pos.offset }
-  const r = doc.caretRangeFromPoint?.(x, y)
-  return r ? { node: r.startContainer, offset: r.startOffset } : null
+  try {
+    const pos = d.caretPositionFromPoint?.(x, y)
+    if (pos) return { node: pos.offsetNode, offset: pos.offset }
+    const r = doc.caretRangeFromPoint?.(x, y)
+    return r ? { node: r.startContainer, offset: r.startOffset } : null
+  } catch {
+    return null
+  }
 }
 
 /** The highlight under a tap, if any. */

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Feeder page helper",
-  "version": "1.2.0",
-  "description": "Highlight, comment on and summarise any web page, saved to your Feeder. Also lets Feeder show an article's own web page in its reader pane.",
+  "version": "1.3.0",
+  "description": "Highlight, comment on, summarise and read aloud any web page, saved to your Feeder. Read aloud uses a natural voice that runs on your computer, with speed read and fast read. Also lets Feeder show an article's own web page in its reader pane.",
   "icons": {
     "16": "icon-16.png",
     "32": "icon-32.png",
@@ -26,7 +26,9 @@
     "unlimitedStorage",
     "alarms",
     "sidePanel",
-    "contextMenus"
+    "contextMenus",
+    "scripting",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -72,5 +74,24 @@
         "path": "rules.json"
       }
     ]
+  },
+  "minimum_chrome_version": "116",
+  "options_page": "options.html",
+  "commands": {
+    "toggle-reading": {
+      "description": "Read the page (or selection) aloud, or pause and resume"
+    },
+    "read-selection": {
+      "description": "Read the selected text aloud"
+    },
+    "fast-read": {
+      "description": "Fast read: bold the start of every word on the page (press again to turn off)"
+    },
+    "speed-read": {
+      "description": "Speed read the page or selection, one word at a time"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
 }
