@@ -53,6 +53,16 @@ export function listenStats(
 /** A chapter's own name: "Chapter 3: The Invitation" → "The Invitation", "Chapter 3" → "" */
 export const chapterName = (t: string) => t.replace(/^\s*(chapter|ch\.?)\s*\d+\s*[:.\-–—]?\s*/i, '').trim()
 
+/** The chapter a saved place (file [i], [ms] into it) falls in, without needing the book's length. */
+export function chapterAtTrack(chapters: { i: number; startMs: number }[], i: number, ms: number): number | undefined {
+  if (!chapters.length) return undefined
+  let k = 0
+  chapters.forEach((c, j) => {
+    if (c.i < i || (c.i === i && c.startMs <= ms)) k = j
+  })
+  return k
+}
+
 export const percentText = (f: number) => `${Math.floor(f * 100)}%`
 export const streakText = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 

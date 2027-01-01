@@ -20,7 +20,7 @@ import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { historyOf } from '../lib/history'
-import { chapterText, listenStats } from '../lib/listenShare'
+import { chapterAtTrack, chapterText, listenStats } from '../lib/listenShare'
 import { ListenShareDialog, ListenSummary } from './ListenSummary'
 
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2, 2.5, 3]
@@ -484,7 +484,7 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
   const startOrResume = pos && pos.f > 0 && pos.f < 0.999 ? 'Resume' : 'Play'
   const stats = listenStats(
     events ?? [],
-    { f: pos?.f ?? 0, atMs: mine ? bookAt : (pos?.f ?? 0) * bookLen, lengthMs: bookLen, chapters, chapter: mine ? s.chapter : undefined, rate: mine ? s.rate : 1 },
+    { f: pos?.f ?? 0, atMs: mine ? bookAt : (pos?.f ?? 0) * bookLen, lengthMs: bookLen, chapters, chapter: mine ? s.chapter : pos ? chapterAtTrack(chapters, pos.i, pos.ms) : undefined, rate: mine ? s.rate : 1 },
     minute * 60_000,
   )
 

@@ -84,6 +84,18 @@ object ListenShare {
         )
     }
 
+    /** The chapter a saved place (file [i], [ms] into it) falls in, without needing the book's length. */
+    fun chapterAtTrack(
+        chapters: List<Chapter>,
+        i: Int,
+        ms: Long,
+    ): Int? {
+        if (chapters.isEmpty()) return null
+        var k = 0
+        chapters.forEachIndexed { j, c -> if (c.i < i || (c.i == i && c.startMs <= ms)) k = j }
+        return k
+    }
+
     fun percentText(f: Double): String = "${(f * 100).toInt()}%"
 
     fun minutesText(
@@ -217,12 +229,21 @@ object ListenShare {
             }
         }
         if (line.isNotEmpty()) lines += line
-        if (lines.size <= max) return lines
         val cut = lines.take(max).toMutableList()
-        var last = cut[max - 1]
-        while (last.isNotEmpty() && paint.measureText("$last…") > width) last = last.replace(Regex("\\s*\\S+$"), "")
-        cut[max - 1] = "$last…"
-        return cut
+        if (lines.size > max) cut[max - 1] = cut[max - 1] + "…"
+        // A word longer than the width (a long title with no spaces) is cut with … too
+        return cut.map { fit(paint, it, width) }
+    }
+
+    private fun fit(
+        paint: Paint,
+        text: String,
+        width: Float,
+    ): String {
+        if (paint.measureText(text) <= width) return text
+        var t = text.removeSuffix("…")
+        while (t.isNotEmpty() && paint.measureText("$t…") > width) t = t.dropLast(1)
+        return "${t.trimEnd()}…"
     }
 
     /** Draws [src] cropped to fill [dst], like CSS object-fit: cover. */

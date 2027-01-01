@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HistoryEvent } from '../db'
 import { dayStart } from '../historyStats'
-import { chapterText, leftText, listenStats, pageTiles, positionText, shareFileName, shareTiles } from '../listenShare'
+import { chapterAtTrack, chapterText, leftText, listenStats, pageTiles, positionText, shareFileName, shareTiles } from '../listenShare'
 
 const NOW = new Date(2027, 0, 1, 7, 0).getTime()
 const at = (back: number, h: number, m = 0) => {
@@ -35,6 +35,17 @@ describe('listening summary', () => {
     expect(pageTiles(one)[2]).toEqual({ label: 'listened', value: '42%' })
     expect(positionText(one)).toBe('42% listened')
     expect(leftText(one)).toBe('')
+  })
+
+  it('finds the saved chapter from the file and offset, with no book length', () => {
+    const twoFiles = [
+      { i: 0, startMs: 0 },
+      { i: 1, startMs: 0 },
+      { i: 1, startMs: 600_000 },
+    ]
+    expect(chapterAtTrack(twoFiles, 1, 5_000)).toBe(1)
+    expect(chapterAtTrack(twoFiles, 1, 700_000)).toBe(2)
+    expect(chapterAtTrack([], 0, 0)).toBeUndefined()
   })
 
   it('makes a safe file name', () => {

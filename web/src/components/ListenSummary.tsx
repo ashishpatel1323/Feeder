@@ -75,6 +75,7 @@ export function ListenSummary({ stats }: { stats: ListenStats }) {
 /** The 9:16 picture of the listening, with Share (phones), Copy and Save. */
 export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audiobook; stats: ListenStats; onClose: () => void; toast: (m: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const [cover, setCover] = useState<ImageBitmap | null | undefined>(book.cover ? undefined : null)
   const [busy, setBusy] = useState(false)
   const name = shareFileName(book.title)
@@ -92,6 +93,13 @@ export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audio
     if (cover === undefined || !canvasRef.current) return
     renderListenShare(canvasRef.current, { title: book.title, author: book.author }, stats, cover)
   }, [cover, stats, book.title, book.author])
+
+  // Take keyboard focus into the dialog, give it back on close
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    dialogRef.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => before?.focus?.()
+  }, [])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -138,7 +146,23 @@ export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audio
 
   return (
     <div className="modal-backdrop share-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="share-dialog ls-share" role="dialog" aria-modal="true" aria-label="Share listening">
+      <div
+        ref={dialogRef}
+        className="share-dialog ls-share"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share listening"
+        onKeyDown={(e) => {
+          // Keep Tab inside the dialog
+          if (e.key !== 'Tab') return
+          const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')]
+          if (!items.length) return
+          const i = items.indexOf(document.activeElement as HTMLElement)
+          const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1
+          e.preventDefault()
+          items[next].focus()
+        }}
+      >
         <div className="share-head">
           <h2>Share listening</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />

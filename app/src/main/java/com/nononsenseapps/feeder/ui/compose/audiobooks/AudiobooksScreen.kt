@@ -472,7 +472,7 @@ fun AudiobookPlayerScreen(
                 atMs = if (mine) s.bookMs else (f * len).toLong(),
                 lengthMs = len,
                 chapters = if (mine) s.chapters else bookChapters,
-                chapter = if (mine) s.chapter else null,
+                chapter = if (mine) s.chapter else savedPositions[bookId]?.let { ListenShare.chapterAtTrack(bookChapters, it.i, it.ms) },
                 speed = if (mine) s.speed else 1f,
                 now = minute,
             )

@@ -180,8 +180,9 @@ internal suspend fun shareListening(
                 withContext(Dispatchers.IO) {
                     val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
                     // Old shares are not needed once a new one is made
-                    dir.listFiles()?.forEach { it.delete() }
-                    File(dir, ListenShare.fileName(title)).also { f ->
+                    dir.listFiles()?.forEach { it.deleteRecursively() }
+                    // A new file each time, so a later share never rewrites one an app is still reading
+                    File(File(dir, System.currentTimeMillis().toString()).apply { mkdirs() }, ListenShare.fileName(title)).also { f ->
                         f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
                 }

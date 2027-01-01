@@ -59,6 +59,19 @@ class ListenShareTest {
     }
 
     @Test
+    fun findsTheSavedChapterFromTheFileAndOffset() {
+        val twoFiles =
+            listOf(
+                Chapter(i = 0, startMs = 0, bookMs = 0, lengthMs = 0, title = "One"),
+                Chapter(i = 1, startMs = 0, bookMs = 0, lengthMs = 0, title = "Two"),
+                Chapter(i = 1, startMs = 600_000, bookMs = 0, lengthMs = 0, title = "Three"),
+            )
+        assertEquals(1, ListenShare.chapterAtTrack(twoFiles, 1, 5_000))
+        assertEquals(2, ListenShare.chapterAtTrack(twoFiles, 1, 700_000))
+        assertEquals(null, ListenShare.chapterAtTrack(emptyList(), 0, 0))
+    }
+
+    @Test
     fun makesASafeFileName() {
         assertEquals("Harry-Potter-and-the-Goblet-of-Fire-listening.png", ListenShare.fileName("Harry Potter and the Goblet of Fire"))
         assertEquals("audiobook-listening.png", ListenShare.fileName("  ?? "))
