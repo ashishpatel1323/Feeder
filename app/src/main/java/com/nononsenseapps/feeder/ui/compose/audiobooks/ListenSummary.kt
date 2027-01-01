@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import kotlin.math.max
 
 /** The current time, moving on once a minute, so today's bar and the streak keep up while it plays. */
@@ -178,11 +179,14 @@ internal suspend fun shareListening(
             withContext(Dispatchers.Default) {
                 val bitmap = ListenShare.render(context, title, author, stats, cover)
                 withContext(Dispatchers.IO) {
-                    val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
-                    // Old shares are not needed once a new one is made
-                    dir.listFiles()?.forEach { it.deleteRecursively() }
-                    // A new file each time, so a later share never rewrites one an app is still reading
-                    File(File(dir, System.currentTimeMillis().toString()).apply { mkdirs() }, ListenShare.fileName(title)).also { f ->
+                    // Own folder, so highlight share pictures are never touched
+                    val dir = File(File(context.cacheDir, "shared_images"), "listening").apply { mkdirs() }
+                    // Drop only shares older than an hour: a receiving app may still be reading newer ones
+                    val cutoff = System.currentTimeMillis() - SHARE_KEEP_MS
+                    dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+                    // A unique folder per share, so two shares never write the same file
+                    val shareDir = File(dir, UUID.randomUUID().toString()).apply { mkdirs() }
+                    File(shareDir, ListenShare.fileName(title)).also { f ->
                         f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
                 }
@@ -201,3 +205,5 @@ internal suspend fun shareListening(
         Toast.makeText(context, R.string.listen_share_failed, Toast.LENGTH_SHORT).show()
     }
 }
+
+private const val SHARE_KEEP_MS = 60 * 60 * 1000L
