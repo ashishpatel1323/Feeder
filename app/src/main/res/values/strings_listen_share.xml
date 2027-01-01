@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Audiobook player: listening card and the 9:16 share picture (ListenShare.kt) -->
+<resources>
+    <string name="listen_share">Share listening</string>
+    <string name="listen_this_week">this week</string>
+    <string name="listen_day_streak">day streak</string>
+    <string name="listen_streak">streak</string>
+    <string name="listen_chapters">chapters</string>
+    <string name="listen_speed">speed</string>
+    <string name="listen_listened">listened</string>
+    <string name="listen_chapter_of">Chapter %1$d of %2$d</string>
+    <string name="listen_chapters_value">%1$d / %2$d</string>
+    <plurals name="listen_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="listen_position">%1$s of %2$s</string>
+    <string name="listen_left">%1$s left</string>
+    <string name="listen_left_at">%1$s left at %2$s</string>
+    <string name="listen_in">%1$s in · %2$s</string>
+    <string name="listen_to_go">%1$s to go</string>
+    <string name="listen_now_listening">NOW LISTENING</string>
+    <string name="listen_minutes_a_day">Minutes a day · last 14 days</string>
+    <string name="listen_today">Today</string>
+    <string name="listen_percent_listened">%1$s listened</string>
+    <string name="listen_share_caption">Listening to %1$s: %2$s done</string>
+    <string name="listen_share_caption_by">Listening to %1$s by %2$s: %3$s done</string>
+    <string name="listen_footer">Feeder · %1$s</string>
+    <string name="listen_share_failed">Couldn\'t make the picture</string>
+</resources>
