@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,9 +47,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.max
 
 /** The current time, moving on once a minute, so today's bar and the streak keep up while it plays. */
@@ -85,7 +83,7 @@ internal fun ProgressRing(
     }
 }
 
-/** This week, streak and chapter as three tiles, then minutes a day over the last 14 days. */
+/** One card under the controls (prototype A): ring with position and time left, three tiles, minutes a day over 14 days. */
 @Composable
 internal fun ListenSummary(
     stats: ListenStats,
@@ -93,9 +91,23 @@ internal fun ListenSummary(
 ) {
     val context = LocalContext.current
     val paper = LocalPaperMode.current
-    Column(modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.fillMaxWidth()) {
-            for (t in ListenShare.tiles(context, stats)) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(FeederTokens.Radius.xl))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(FeederTokens.Radius.xl))
+            .padding(FeederTokens.Space.lg),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProgressRing(stats.f)
+            Column(Modifier.padding(start = FeederTokens.Space.lg)) {
+                Text(ListenShare.positionText(context, stats), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val left = ListenShare.leftText(context, stats)
+                if (left.isNotEmpty()) Text(left, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.lg)) {
+            for (t in ListenShare.pageTiles(context, stats)) {
                 Column(
                     Modifier
                         .weight(1f)
@@ -104,56 +116,51 @@ internal fun ListenSummary(
                             RoundedCornerShape(FeederTokens.Radius.md),
                         ).padding(horizontal = FeederTokens.Space.md, vertical = FeederTokens.Space.sm),
                 ) {
-                    Text(t.value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (t.fire) "🔥 ${t.value}" else t.value,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(t.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = FeederTokens.Space.md)) {
-            Text(stringResource(R.string.listen_last_14_days), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(ListenShare.minutesText(context, stats.minutes.sum()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         val most = max(1, stats.minutes.maxOrNull() ?: 0)
-        val weekday = remember { SimpleDateFormat("EEEEE", Locale.getDefault()) }
-        val n = stats.minutes.size
-        val barsLabel = stringResource(R.string.listen_last_14_days) + ": " + stats.minutes.joinToString(", ")
+        val barsLabel = stringResource(R.string.listen_minutes_a_day) + ": " + stats.minutes.joinToString(", ")
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Bottom,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .height(72.dp)
-                    .padding(top = FeederTokens.Space.sm)
+                    .padding(top = FeederTokens.Space.lg)
+                    .height(80.dp)
                     .semantics { contentDescription = barsLabel },
         ) {
-            stats.minutes.forEachIndexed { k, m ->
-                val today = k == n - 1
-                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                    val color =
-                        when {
-                            m <= 0 -> MaterialTheme.colorScheme.surfaceContainerHighest
-                            paper -> MaterialTheme.colorScheme.onSurface
-                            today -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                        }
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .then(if (m > 0) Modifier.fillMaxHeight(max(0.1f, m.toFloat() / most)) else Modifier.height(3.dp))
-                                .background(color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp)),
-                        )
-                    }
-                    Text(
-                        weekday.format(Date(stats.days[k])),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (today) FontWeight.Bold else null,
-                        color = if (today) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
+            stats.minutes.forEach { m ->
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (m > 0) Modifier.fillMaxHeight(max(0.1f, m.toFloat() / most)) else Modifier.height(4.dp))
+                            .background(
+                                when {
+                                    m <= 0 -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                    paper -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp),
+                            ),
                     )
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = FeederTokens.Space.sm)) {
+            Text(stringResource(R.string.listen_minutes_a_day), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text(stringResource(R.string.listen_today), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

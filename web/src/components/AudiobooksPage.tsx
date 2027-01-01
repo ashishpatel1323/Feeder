@@ -20,8 +20,8 @@ import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { historyOf } from '../lib/history'
-import { listenStats, positionText } from '../lib/listenShare'
-import { ListenShareDialog, ListenSummary, ProgressRing } from './ListenSummary'
+import { chapterText, listenStats } from '../lib/listenShare'
+import { ListenShareDialog, ListenSummary } from './ListenSummary'
 
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2, 2.5, 3]
 const SLEEP_MINUTES = [5, 10, 15, 30, 45, 60, 90]
@@ -453,10 +453,14 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
     if (audiobookPlayer.state.bookId !== id && audiobookPlayer.state.status !== 'playing') void audiobookPlayer.open(id, { play: false })
   }, [id])
 
-  // Keep the chapter playing in view
+  // Keep the chapter playing in view when it changes, not when the page opens: the top of the
+  // page (cover, controls, listening card) is what a screenshot should show
+  const lastChapter = useRef<number | null>(null)
   useEffect(() => {
     if (!mine) return
-    listRef.current?.querySelector('.current')?.scrollIntoView({ block: 'nearest' })
+    const moved = lastChapter.current !== null && lastChapter.current !== s.chapter
+    if (moved && s.status === 'playing') listRef.current?.querySelector('.current')?.scrollIntoView({ block: 'nearest' })
+    lastChapter.current = s.chapter
   }, [mine, s.chapter])
 
   if (book === undefined) return <section className="manage-pane ab-player" aria-label="Audiobook" />
@@ -477,7 +481,6 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
   const inChapter = mine && chapter ? (s.i === chapter.i ? s.ms - chapter.startMs : 0) : 0
   const bookLen = mine ? s.bookLength : bookLengthMs(book)
   const bookAt = mine ? s.bookMs : 0
-  const left = bookLen ? (bookLen - bookAt) / (mine ? s.rate : 1) : 0
   const startOrResume = pos && pos.f > 0 && pos.f < 0.999 ? 'Resume' : 'Play'
   const stats = listenStats(
     events ?? [],
@@ -517,12 +520,10 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
             <div className="ls-head-text">
               <h1 className="ab-title">{book.title}</h1>
               {book.author ? <p className="ab-author">{book.author}</p> : null}
-              <p className="ls-pos muted">{bookLen ? positionText(stats) : pos ? progressText(book, pos) : ''}</p>
+              {chapterText(stats) ? <p className="ls-chapter-no">{chapterText(stats)}</p> : null}
+              <p className="ls-chapter-title">{stats.chapterTitle || (!chapterText(stats) && pos ? progressText(book, pos) : '')}</p>
             </div>
-            <ProgressRing f={stats.f} />
           </div>
-          <ListenSummary stats={stats} />
-          <p className="ab-chapter">{chapter?.title ?? (pos ? progressText(book, pos) : `${book.tracks.length > 1 ? `${book.tracks.length} files` : ''}`)}</p>
 
           <div className="ab-seek">
             <input
@@ -562,10 +563,8 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
             <SpeedMenu rate={mine ? s.rate : 1} />
             <SleepMenu sleep={s.sleep} />
           </div>
-          <p className="ab-book-time muted">
-            {bookLen ? `${lengthText(left)} left${mine && s.rate !== 1 ? ` at ${formatSpeed(s.rate)}` : ''}` : ''}
-            {mine && s.scan ? `${bookLen ? ' · ' : ''}Reading chapters, ${s.scan.done} of ${s.scan.total} files` : ''}
-          </p>
+          <ListenSummary stats={stats} />
+          {mine && s.scan ? <p className="ab-book-time muted">Reading chapters, {s.scan.done} of {s.scan.total} files</p> : null}
           {mine && s.error ? <p className="ab-error">{s.error}</p> : null}
         </div>
 

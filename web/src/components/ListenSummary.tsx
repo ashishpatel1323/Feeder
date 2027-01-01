@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Audiobook } from '../lib/db'
-import { loadCover, percentText, renderListenShare, shareFileName, statTiles, type ListenStats } from '../lib/listenShare'
+import { leftText, loadCover, pageTiles, percentText, positionText, renderListenShare, shareFileName, type ListenStats } from '../lib/listenShare'
 import { canvasToPng } from '../lib/shareImage'
 import { minutesText } from '../lib/historyStats'
 import { Icon, IconButton } from './Icon'
 
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' })
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
 /** How far through it is, as a ring with the percentage inside. */
@@ -34,33 +33,42 @@ export function ProgressRing({ f, size = 64 }: { f: number; size?: number }) {
   )
 }
 
-/** This week, streak and chapter as three tiles, then minutes a day over the last 14 days. */
+/** One card under the controls: ring with position and time left, three tiles, minutes a day over 14 days. */
 export function ListenSummary({ stats }: { stats: ListenStats }) {
   const most = Math.max(1, ...stats.minutes)
   const n = stats.minutes.length
   return (
-    <div className="ls-summary">
+    <section className="ls-card" aria-label="Listening">
+      <div className="ls-card-head">
+        <ProgressRing f={stats.f} />
+        <div>
+          <p className="ls-pos">{positionText(stats)}</p>
+          {leftText(stats) ? <p className="ls-left">{leftText(stats)}</p> : null}
+        </div>
+      </div>
       <div className="ls-tiles">
-        {statTiles(stats).map((t) => (
+        {pageTiles(stats).map((t) => (
           <div key={t.label} className="ls-tile">
-            <span className="ls-tile-value">{t.value}</span>
+            <span className="ls-tile-value">
+              {t.fire ? <span aria-hidden="true">🔥 </span> : null}
+              {t.value}
+            </span>
             <span className="ls-tile-label">{t.label}</span>
           </div>
         ))}
-      </div>
-      <div className="ls-bars-head">
-        <span>Last 14 days</span>
-        <span className="muted">{minutesText(stats.minutes.reduce((a, b) => a + b, 0))}</span>
       </div>
       <div className="ls-bars" role="img" aria-label={`Minutes a day over the last 14 days: ${stats.minutes.join(', ')}`}>
         {stats.minutes.map((m, k) => (
           <span key={stats.days[k]} className={`ls-bar${k === n - 1 ? ' today' : ''}`} title={`${DAY.format(stats.days[k])}: ${minutesText(m)}`}>
             <span className={`ls-bar-fill${m ? '' : ' none'}`} style={{ height: m ? `${Math.max(8, (m / most) * 100)}%` : undefined }} />
-            <span className="ls-bar-day">{WEEKDAY.format(stats.days[k])}</span>
           </span>
         ))}
       </div>
-    </div>
+      <div className="ls-bars-foot">
+        <span>Minutes a day · last 14 days</span>
+        <span>Today</span>
+      </div>
+    </section>
   )
 }
 

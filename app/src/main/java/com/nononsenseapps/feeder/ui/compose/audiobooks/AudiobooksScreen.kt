@@ -618,26 +618,22 @@ private fun NowPlaying(
     val saved = pos[book.id]
     val playing = mine && (s.isPlaying || s.loading)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.sm)) {
-        // Small cover beside the title, with the progress ring: the listening fits the first screen
+        // Cover beside the title and chapter (prototype A); the listening card comes after the controls
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Cover(cover, book.title, Modifier.size(88.dp))
-            Column(Modifier.weight(1f).padding(horizontal = FeederTokens.Space.md)) {
-                Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Cover(cover, book.title, Modifier.size(120.dp))
+            Column(Modifier.weight(1f).padding(start = FeederTokens.Space.lg)) {
+                Text(book.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (book.author.isNotBlank()) {
                     Text(book.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (stats != null) Text(ListenShare.positionText(stats), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val chapterNo = stats?.let { ListenShare.chapterText(context, it) }.orEmpty()
+                if (chapterNo.isNotEmpty()) {
+                    Text(chapterNo, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = FeederTokens.Space.sm))
+                }
+                val name = stats?.chapterTitle?.takeIf { it.isNotBlank() } ?: if (chapterNo.isEmpty() && mine) s.currentChapter?.title else null
+                if (name != null) Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (stats != null) ProgressRing(stats.f)
         }
-        if (stats != null) ListenSummary(stats, Modifier.padding(top = FeederTokens.Space.lg))
-        Text(
-            (if (mine) s.currentChapter?.title else null) ?: "",
-            style = MaterialTheme.typography.titleSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            modifier = Modifier.padding(top = FeederTokens.Space.md),
-        )
 
         // The chapter's seek bar, wavy while playing
         val len = if (mine) s.chapterLengthMs else 0L
@@ -712,20 +708,11 @@ private fun NowPlaying(
             SpeedButton(if (mine) s.speed else 1f, enabled = mine) { player.setSpeed(it) }
             SleepButton(s, player)
         }
-        val bookLen = if (mine) s.bookLength else AudiobookRules.bookLengthMs(book)
-        val lines =
-            listOfNotNull(
-                if (mine && bookLen > 0) {
-                    stringResource(R.string.audiobook_time_left, AudiobookRules.lengthText(((bookLen - s.bookMs) / s.speed).toLong())) +
-                        if (s.speed != 1f) " · ${speedText(s.speed)}" else ""
-                } else {
-                    null
-                },
-                if (mine) s.scan?.let { stringResource(R.string.audiobook_reading_chapters, it.first, it.second) } else null,
-            )
-        if (lines.isNotEmpty()) {
+        if (stats != null) ListenSummary(stats, Modifier.padding(top = FeederTokens.Space.xl))
+        val scan = if (mine) s.scan else null
+        if (scan != null) {
             Text(
-                lines.joinToString(" · "),
+                stringResource(R.string.audiobook_reading_chapters, scan.first, scan.second),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = FeederTokens.Space.md),

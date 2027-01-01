@@ -6,7 +6,7 @@
  */
 import type { HistoryEvent } from './db'
 import { chapterAt, graphOf, minutesText } from './historyStats'
-import { clock } from './audiobooks/timeline'
+import { clock, lengthText } from './audiobooks/timeline'
 
 export interface ListenStats {
   /** 0–1 through the book */
@@ -22,12 +22,14 @@ export interface ListenStats {
   /** 1-based chapter now playing, and how many there are (0 when there are none) */
   chapter: number
   chapters: number
+  /** Title of the chapter now playing ('' when not known) */
+  chapterTitle: string
   rate: number
 }
 
 export function listenStats(
   events: HistoryEvent[],
-  o: { f: number; atMs: number; lengthMs: number; chapters: { bookMs: number; lengthMs: number }[]; chapter?: number; rate: number },
+  o: { f: number; atMs: number; lengthMs: number; chapters: { bookMs: number; lengthMs: number; title?: string }[]; chapter?: number; rate: number },
   now = Date.now(),
 ): ListenStats {
   const g = graphOf(events, now)
@@ -43,30 +45,53 @@ export function listenStats(
     streak: g.streak,
     chapter: o.chapters.length ? k + 1 : 0,
     chapters: o.chapters.length,
+    chapterTitle: chapterName(o.chapters[k]?.title ?? ''),
     rate: o.rate,
   }
 }
 
+/** A chapter's own name: "Chapter 3: The Invitation" → "The Invitation", "Chapter 3" → "" */
+export const chapterName = (t: string) => t.replace(/^\s*(chapter|ch\.?)\s*\d+\s*[:.\-–—]?\s*/i, '').trim()
+
 export const percentText = (f: number) => `${Math.floor(f * 100)}%`
 export const streakText = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 
-/** The three numbers under the title, same words on the page and the picture. */
-export function statTiles(s: ListenStats): { label: string; value: string }[] {
-  const out = [
-    { label: 'This week', value: minutesText(s.week) },
-    { label: 'Streak', value: streakText(s.streak) },
+const speedText = (rate: number) => `${String(Math.round(rate * 100) / 100)}×`
+
+/** The page's three tiles (prototype A): this week, day streak, chapters. */
+export function pageTiles(s: ListenStats): { label: string; value: string; fire?: boolean }[] {
+  return [
+    { label: 'this week', value: minutesText(s.week) },
+    { label: 'day streak', value: String(s.streak), fire: s.streak > 0 },
+    s.chapters > 1 ? { label: 'chapters', value: `${s.chapter} / ${s.chapters}` } : { label: 'listened', value: percentText(s.f) },
   ]
-  if (s.chapters > 1) out.push({ label: 'Chapter', value: `${s.chapter} of ${s.chapters}` })
-  else out.push({ label: 'Listened', value: percentText(s.f) })
-  return out
 }
 
-/** "56:17 of 20:13:50 · 1.25×" */
-export function positionText(s: ListenStats): string {
-  if (!s.lengthMs) return percentText(s.f)
-  const speed = s.rate !== 1 ? ` · ${String(Math.round(s.rate * 100) / 100)}×` : ''
-  return `${clock(s.atMs)} of ${clock(s.lengthMs)}${speed}`
+/** The picture's three tiles (prototype B): this week, streak, speed. */
+export function shareTiles(s: ListenStats): { label: string; value: string; fire?: boolean }[] {
+  return [
+    { label: 'this week', value: minutesText(s.week) },
+    { label: 'streak', value: streakText(s.streak), fire: s.streak > 0 },
+    { label: 'speed', value: speedText(s.rate) },
+  ]
 }
+
+/** "56:17 of 20:13:50" */
+export function positionText(s: ListenStats): string {
+  return s.lengthMs ? `${clock(s.atMs)} of ${clock(s.lengthMs)}` : `${percentText(s.f)} listened`
+}
+
+/** Time still to go at the current speed, in ms (0 when the length isn't known) */
+export const leftMs = (s: ListenStats) => (s.lengthMs ? Math.max(0, s.lengthMs - s.atMs) / (s.rate || 1) : 0)
+
+/** "15 h 26 min left at 1.25×" */
+export function leftText(s: ListenStats): string {
+  if (!s.lengthMs) return ''
+  return `${lengthText(leftMs(s))} left${s.rate !== 1 ? ` at ${speedText(s.rate)}` : ''}`
+}
+
+/** "Chapter 3 of 39" ('' for a book without chapters) */
+export const chapterText = (s: ListenStats) => (s.chapters > 1 ? `Chapter ${s.chapter} of ${s.chapters}` : '')
 
 // ---------------------------------------------------------------------------------------------
 // The share picture (design B): the cover big on a blurred copy of itself, title, progress bar,
@@ -76,8 +101,8 @@ export const SHARE_W = 1080
 export const SHARE_H = 1920
 
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-const GREEN = '#5BD08F'
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' })
+const CYAN = '#6EE7F0'
+const YELLOW = '#F5D547'
 const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** A picture made from the book's cover (data:, blob: or a web address the app can fetch). */
@@ -180,120 +205,157 @@ export function renderListenShare(
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, W, H)
 
-  const pad = 96
+  const pad = 88
   const inner = W - pad * 2
+  const white = (a: number) => `rgba(255,255,255,${a})`
+  ctx.textAlign = 'center'
+
+  // "Now listening"
+  ctx.fillStyle = white(0.82)
+  ctx.font = `500 32px ${SANS}`
+  ctx.letterSpacing = '10px'
+  ctx.fillText('NOW LISTENING', W / 2 + 5, 138)
+  ctx.letterSpacing = '0px'
 
   // Big cover
   const size = 600
   const cx = (W - size) / 2
-  const cy = 180
+  const cy = 196
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.5)'
   ctx.shadowBlur = 60
   ctx.shadowOffsetY = 24
-  roundRect(ctx, cx, cy, size, size, 36)
+  roundRect(ctx, cx, cy, size, size, 40)
   ctx.fillStyle = '#1D231F'
   ctx.fill()
   ctx.restore()
   ctx.save()
-  roundRect(ctx, cx, cy, size, size, 36)
+  roundRect(ctx, cx, cy, size, size, 40)
   ctx.clip()
   if (cover) coverRect(ctx, cover, cx, cy, size, size)
   else {
     const h = hueOf(book.title)
     ctx.fillStyle = `hsl(${h} 40% 40%)`
     ctx.fillRect(cx, cy, size, size)
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'
+    ctx.fillStyle = white(0.92)
     ctx.font = `700 64px ${SANS}`
-    ctx.textAlign = 'center'
     wrap(ctx, book.title, size - 96, 4).forEach((l, i, all) => ctx.fillText(l, W / 2, cy + size / 2 - ((all.length - 1) * 76) / 2 + i * 76 + 22))
   }
   ctx.restore()
 
-  // Title and author
-  let y = cy + size + 110
-  ctx.textAlign = 'center'
+  // Title, author and the chapter pill
+  let y = cy + size + 104
   ctx.fillStyle = '#fff'
-  ctx.font = `700 60px ${SANS}`
+  ctx.font = `700 56px ${SANS}`
   for (const line of wrap(ctx, book.title, inner, 2)) {
     ctx.fillText(line, W / 2, y, inner)
-    y += 72
+    y += 68
   }
   if (book.author) {
-    ctx.font = `400 38px ${SANS}`
-    ctx.fillStyle = 'rgba(255,255,255,0.78)'
-    ctx.fillText(book.author, W / 2, y - 14, inner)
-    y += 44
+    ctx.font = `400 36px ${SANS}`
+    ctx.fillStyle = white(0.78)
+    ctx.fillText(wrap(ctx, book.author, inner, 1)[0], W / 2, y)
+    y += 20
+  } else y -= 40
+  const chapter = [chapterText(s), s.chapterTitle].filter(Boolean).join(' · ')
+  if (chapter) {
+    ctx.font = `400 34px ${SANS}`
+    const text = wrap(ctx, chapter, inner - 64, 1)[0]
+    const pw = ctx.measureText(text).width + 56
+    roundRect(ctx, (W - pw) / 2, y + 28, pw, 62, 31)
+    ctx.fillStyle = white(0.16)
+    ctx.fill()
+    ctx.fillStyle = '#fff'
+    ctx.fillText(text, W / 2, y + 71)
+    y += 90
   }
 
-  // Progress bar with the position under it
-  y += 24
-  roundRect(ctx, pad, y, inner, 14, 7)
-  ctx.fillStyle = 'rgba(255,255,255,0.22)'
+  // Progress bar, then time in and time to go
+  y += 60
+  roundRect(ctx, pad, y, inner, 16, 8)
+  ctx.fillStyle = white(0.22)
   ctx.fill()
   if (s.f > 0) {
-    roundRect(ctx, pad, y, Math.max(14, inner * s.f), 14, 7)
-    ctx.fillStyle = GREEN
+    const bar = ctx.createLinearGradient(pad, 0, pad + inner * Math.max(s.f, 0.05), 0)
+    bar.addColorStop(0, CYAN)
+    bar.addColorStop(1, YELLOW)
+    roundRect(ctx, pad, y, Math.max(16, inner * s.f), 16, 8)
+    ctx.fillStyle = bar
     ctx.fill()
   }
   y += 62
-  ctx.font = `600 34px ${SANS}`
-  ctx.fillStyle = '#fff'
+  ctx.font = `400 32px ${SANS}`
+  ctx.fillStyle = white(0.85)
   ctx.textAlign = 'left'
-  ctx.fillText(percentText(s.f), pad, y)
+  ctx.fillText(s.lengthMs ? `${lengthText(s.atMs)} in · ${percentText(s.f)}` : percentText(s.f), pad, y)
   ctx.textAlign = 'right'
-  ctx.fillStyle = 'rgba(255,255,255,0.78)'
-  ctx.font = `400 34px ${SANS}`
-  ctx.fillText(positionText(s), W - pad, y)
+  if (s.lengthMs) ctx.fillText(`${lengthText(leftMs(s))} to go`, W - pad, y)
 
   // Three stat tiles
-  y += 50
+  y += 56
   const gap = 24
   const tw = (inner - gap * 2) / 3
-  const th = 170
-  statTiles(s).forEach((t, k) => {
+  const th = 148
+  shareTiles(s).forEach((t, k) => {
     const x = pad + k * (tw + gap)
     roundRect(ctx, x, y, tw, th, 28)
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'
+    ctx.fillStyle = white(0.12)
     ctx.fill()
+    ctx.strokeStyle = white(0.2)
+    ctx.lineWidth = 2
+    ctx.stroke()
     ctx.textAlign = 'center'
     ctx.fillStyle = '#fff'
-    ctx.font = `700 50px ${SANS}`
-    ctx.fillText(t.value, x + tw / 2, y + 86, tw - 24)
-    ctx.fillStyle = 'rgba(255,255,255,0.72)'
+    ctx.font = `700 52px ${SANS}`
+    const value = t.fire ? `🔥 ${t.value}` : t.value
+    ctx.fillText(value, x + tw / 2, y + 78, tw - 24)
+    ctx.fillStyle = white(0.78)
     ctx.font = `400 30px ${SANS}`
-    ctx.fillText(t.label, x + tw / 2, y + 134, tw - 24)
+    ctx.fillText(t.label, x + tw / 2, y + 122, tw - 24)
   })
 
-  // 14-day bars
-  y += th + 70
-  ctx.textAlign = 'left'
-  ctx.fillStyle = 'rgba(255,255,255,0.78)'
-  ctx.font = `600 30px ${SANS}`
-  ctx.fillText('Last 14 days', pad, y)
-  const barsTop = y + 30
-  const barsH = 170
+  // 14-day bars down to the captions
+  const captionY = H - 217
+  const barsBottom = captionY - 52
+  const barsTop = y + th + 64
+  const barsH = Math.max(120, barsBottom - barsTop)
   const n = s.minutes.length
-  const bgap = 14
+  const bgap = 16
   const bw = (inner - bgap * (n - 1)) / n
   const most = Math.max(1, ...s.minutes)
   s.minutes.forEach((m, k) => {
     const x = pad + k * (bw + bgap)
-    const h = m > 0 ? Math.max(10, (m / most) * barsH) : 6
-    roundRect(ctx, x, barsTop + barsH - h, bw, h, Math.min(8, bw / 2))
-    ctx.fillStyle = m > 0 ? (k === n - 1 ? GREEN : 'rgba(91,208,143,0.62)') : 'rgba(255,255,255,0.18)'
+    if (m > 0) {
+      const h = Math.max(16, (m / most) * barsH)
+      const g = ctx.createLinearGradient(0, barsBottom - h, 0, barsBottom)
+      g.addColorStop(0, YELLOW)
+      g.addColorStop(1, CYAN)
+      roundRect(ctx, x, barsBottom - h, bw, h, 6)
+      ctx.fillStyle = g
+    } else {
+      roundRect(ctx, x, barsBottom - 12, bw, 12, 6)
+      ctx.fillStyle = white(0.22)
+    }
     ctx.fill()
-    ctx.textAlign = 'center'
-    ctx.fillStyle = k === n - 1 ? '#fff' : 'rgba(255,255,255,0.6)'
-    ctx.font = `${k === n - 1 ? 700 : 400} 24px ${SANS}`
-    ctx.fillText(WEEKDAY.format(s.days[k]), x + bw / 2, barsTop + barsH + 40)
   })
+  ctx.font = `400 30px ${SANS}`
+  ctx.fillStyle = white(0.72)
+  ctx.textAlign = 'left'
+  ctx.fillText('Minutes a day · last 14 days', pad, captionY)
+  ctx.textAlign = 'right'
+  ctx.fillText('Today', W - pad, captionY)
 
-  // Footer
-  ctx.textAlign = 'center'
-  ctx.fillStyle = 'rgba(255,255,255,0.7)'
-  ctx.font = `600 30px ${SANS}`
-  ctx.fillText(`Feeder · ${DATE.format(now)}`, W / 2, H - 80)
+  // Footer: Feeder mark and today's date
+  ctx.font = `400 34px ${SANS}`
+  const foot = `Feeder · ${DATE.format(now)}`
+  const fw = ctx.measureText(foot).width
+  const left = (W - fw - 44 - 18) / 2
+  roundRect(ctx, left, H - 156, 44, 44, 10)
+  ctx.fillStyle = '#1F7A4D'
+  ctx.fill()
+  ctx.fillStyle = '#fff'
+  ctx.textAlign = 'left'
+  ctx.fillText(foot, left + 44 + 18, H - 122)
 }
 
 export const shareFileName = (title: string) =>
