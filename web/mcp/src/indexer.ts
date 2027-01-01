@@ -120,7 +120,15 @@ export async function runOnce(db: Db, what: Step = { sync: true, feeds: true, dr
   return out
 }
 
-const SYNC_EVERY = 5 * 60_000
+/**
+ * Background pulls from Feeder sync. Each one wakes the sync database (Neon), which then stays up
+ * for 5 minutes, so pulling every 5 minutes kept it awake all day and used up its monthly compute.
+ * Tool calls pull too when the last pull is older than FRESH_FOR (see freshen).
+ */
+export const SYNC_EVERY = 2 * 60 * 60_000
+/** A failed pull is tried again after this long, not on the next minute's tick. */
+export const SYNC_RETRY = 15 * 60_000
+export const FRESH_FOR = 10 * 60_000
 const FEEDS_EVERY = 30 * 60_000
 const DROPBOX_EVERY = 30 * 60_000
 
@@ -158,6 +166,35 @@ export function releaseLease(db: Db, owner = OWNER) {
   }
 }
 
+/**
+ * True when a pull is due: the last good one is older than `every`, and no try (good or failed)
+ * was made in the last SYNC_RETRY (or `every`, when shorter). Exported for tests.
+ */
+export function syncDue(db: Db, now: number, every: number): boolean {
+  if (now - getKv<number>(db, 'lastSync', 0) <= every) return false
+  return now - getKv<number>(db, 'lastSyncTry', 0) > Math.min(every, SYNC_RETRY)
+}
+
+let freshening: Promise<unknown> | null = null
+/**
+ * Before a tool answers: pulls what other devices changed when the last pull is older than
+ * FRESH_FOR, waiting at most `waitMs` (a slow or failing sync never holds the answer up for long).
+ */
+export async function freshen(db: Db, waitMs = 4_000): Promise<void> {
+  const now = Date.now()
+  if (!freshening) {
+    // Tests never reach the real sync (on a Mac, loadSecret reads the Keychain)
+    if (process.env.VITEST || !syncDue(db, now, FRESH_FOR) || !loadSecret()) return
+    setKv(db, 'lastSyncTry', now)
+    freshening = syncNow(db)
+      .catch((e) => log('sync before a tool call failed', e))
+      .finally(() => (freshening = null))
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([freshening, new Promise((r) => (timer = setTimeout(r, waitMs)))])
+  clearTimeout(timer)
+}
+
 /** Background loop inside the MCP server process. */
 export function startBackground(db: Db) {
   let busy = false
@@ -169,11 +206,12 @@ export function startBackground(db: Db) {
     try {
       const now = Date.now()
       const step: Step = {
-        sync: now - getKv(db, 'lastSync', 0) > SYNC_EVERY,
+        sync: syncDue(db, now, SYNC_EVERY),
         feeds: now - getKv(db, 'lastFeedRefresh', 0) > FEEDS_EVERY,
         dropbox: now - getKv(db, 'lastDropbox', 0) > DROPBOX_EVERY,
         zimFullText: true,
       }
+      if (step.sync) setKv(db, 'lastSyncTry', now)
       if (step.sync || step.feeds || step.dropbox) {
         const r = await runOnce(db, step)
         log('refreshed', JSON.stringify(r))

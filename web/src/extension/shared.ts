@@ -114,3 +114,20 @@ export const CHANGED = 'feeder-changed'
 
 /** Messages to a page's content script from the side panel. */
 export type PageMessage = { type: 'scroll-to'; id: string } | { type: 'page-text' } | { type: typeof CHANGED }
+
+/**
+ * Background pulls (page visits, the alarm, browser start) wait this long after the last try.
+ * Every exchange wakes the sync database (Neon), which then stays up for 5 minutes, so pulling
+ * every few minutes kept it awake all day and used up its monthly compute.
+ */
+export const PULL_GAP_MS = 30 * 60_000
+export const MAX_BACKOFF_MS = 60 * 60_000
+
+/**
+ * How long a background exchange waits after the last try: longer after each failure in a row
+ * (1, 2, 4 … 60 minutes). Changes made here don't wait for these: they go out right away.
+ */
+export function backgroundWait(failures: number): number {
+  if (failures > 0) return Math.min(MAX_BACKOFF_MS, 60_000 * 2 ** Math.min(failures - 1, 10))
+  return PULL_GAP_MS
+}

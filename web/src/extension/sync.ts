@@ -7,7 +7,7 @@
  */
 import { decodeKey, decryptString, encryptString, parseJoinLink } from '../lib/crypto'
 import { deriveKeys, knownKey, recordId, type Sync2Keys } from '../lib/sync2keys'
-import { CHANGED, DEFAULT_SERVER, highlightUrl, pageKeyOf, WEB_ITEM_PREFIX, type ListedHighlight, type HighlightValue, type Message, type PageData, type StoredHighlight, type StoredPageSummary, type SummaryValue, type SyncInfo } from './shared'
+import { backgroundWait, CHANGED, DEFAULT_SERVER, highlightUrl, pageKeyOf, WEB_ITEM_PREFIX, type ListedHighlight, type HighlightValue, type Message, type PageData, type StoredHighlight, type StoredPageSummary, type SummaryValue, type SyncInfo } from './shared'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const chrome: any
@@ -19,6 +19,9 @@ interface SyncConf {
   cursor: number
   lastSyncAt?: number
   lastError?: string | null
+  /** When the last exchange was tried, and how many in a row failed (for backing off). */
+  lastTryAt?: number
+  failures?: number
 }
 
 /** A change waiting to be sent: kind, key, value and when it was made. */
@@ -315,12 +318,15 @@ async function runSync(conf: SyncConf): Promise<void> {
   if (applied || pending.length) void announce()
 }
 
-/** One exchange; calls while one runs share it. */
-/** One exchange; calls while one runs for the same connection share it. */
-async function syncNow(): Promise<void> {
+/**
+ * One exchange; calls while one runs for the same connection share it. `background`: skipped
+ * when the last try was recent (see backgroundWait); a person's own Sync now always runs.
+ */
+async function syncNow(opts: { background?: boolean } = {}): Promise<void> {
   const conf = await get<SyncConf | null>('sync', null)
   if (!conf) return
   const key = connKey(conf)
+  if (opts.background && !(running && runningFor === key) && Date.now() - (conf.lastTryAt ?? 0) < backgroundWait(conf.failures ?? 0)) return
   if (running && runningFor === key) return running
   // An exchange for an earlier connection: let it end (its answers are dropped), then start this one's
   if (running) await running
@@ -350,7 +356,10 @@ async function syncNow(): Promise<void> {
 async function setResult(conf: SyncConf, error: string | null) {
   await locked(async () => {
     const now = await get<SyncConf | null>('sync', null)
-    if (now && sameConnection(now, conf)) await put('sync', { ...now, lastError: error, ...(error ? {} : { lastSyncAt: Date.now() }) })
+    if (now && sameConnection(now, conf)) {
+      const at = Date.now()
+      await put('sync', { ...now, lastError: error, lastTryAt: at, failures: error ? (now.failures ?? 0) + 1 : 0, ...(error ? {} : { lastSyncAt: at }) })
+    }
   })
 }
 
@@ -401,9 +410,9 @@ async function handle(msg: Message, sender: Sender): Promise<unknown> {
   const senderUrl = sender.url ?? ''
   switch (msg.type) {
     case 'page-data': {
-      // Visiting a page is a good time to fetch what other devices added
-      const info = await syncInfo()
-      if (info.connected && !running && Date.now() - (info.lastSyncAt ?? 0) > 60_000) void syncNow()
+      // Visiting a page is a good time to fetch what other devices added (at most every half hour,
+      // backing off while sync fails: each try wakes the sync database)
+      void syncNow({ background: true })
       return pageData(msg.url)
     }
     case 'list-highlights':
@@ -458,10 +467,11 @@ chrome.runtime.onMessage.addListener((msg: Message | { type: typeof CHANGED }, s
   return true
 })
 
-// Picks up other devices' highlights every few minutes
-chrome.alarms.create('feeder-sync', { periodInMinutes: 5 })
-chrome.alarms.onAlarm.addListener((a: { name: string }) => a.name === 'feeder-sync' && void syncNow())
-chrome.runtime.onStartup?.addListener(() => void syncNow())
+// Picks up other devices' highlights now and then while no page is being read (page visits pull
+// too). Not every few minutes: each exchange keeps the sync database awake (see backgroundWait in shared.ts).
+chrome.alarms.create('feeder-sync', { periodInMinutes: 120 })
+chrome.alarms.onAlarm.addListener((a: { name: string }) => a.name === 'feeder-sync' && void syncNow({ background: true }))
+chrome.runtime.onStartup?.addListener(() => void syncNow({ background: true }))
 // The toolbar button opens the side panel (summary and this page's highlights)
 chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined)
 

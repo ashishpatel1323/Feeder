@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pageKeyOf, webItemId, webSummaryKey, highlightUrl, isPageNote, siteOf } from '../shared'
+import { backgroundWait, MAX_BACKOFF_MS, PULL_GAP_MS, pageKeyOf, webItemId, webSummaryKey, highlightUrl, isPageNote, siteOf } from '../shared'
 
 describe('page helper page keys', () => {
   it('drops the fragment and tracking parameters, keeps the rest', () => {
@@ -25,5 +25,19 @@ describe('scopes and page notes', () => {
   it('a page note has no place in the text', () => {
     expect(isPageNote({ start: -1 })).toBe(true)
     expect(isPageNote({ start: 0 })).toBe(false)
+  })
+})
+
+describe('page helper background sync spacing', () => {
+  it('waits 30 minutes between background pulls while sync works', () => {
+    expect(backgroundWait(0)).toBe(PULL_GAP_MS)
+    expect(PULL_GAP_MS).toBeGreaterThanOrEqual(30 * 60_000)
+  })
+  it('backs off after failures in a row: 1, 2, 4 … up to 60 minutes', () => {
+    expect(backgroundWait(1)).toBe(60_000)
+    expect(backgroundWait(2)).toBe(120_000)
+    expect(backgroundWait(3)).toBe(240_000)
+    expect(backgroundWait(7)).toBe(MAX_BACKOFF_MS)
+    expect(backgroundWait(500)).toBe(MAX_BACKOFF_MS)
   })
 })
