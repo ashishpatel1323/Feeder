@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Audiobook player: listening at a glance and the 9:16 share picture (ListenShare.kt) -->
+<resources>
+    <string name="listen_share">Share listening</string>
+    <string name="listen_this_week">This week</string>
+    <string name="listen_streak">Streak</string>
+    <string name="listen_chapter">Chapter</string>
+    <string name="listen_listened">Listened</string>
+    <string name="listen_last_14_days">Last 14 days</string>
+    <string name="listen_chapter_of">%1$d of %2$d</string>
+    <plurals name="listen_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="listen_percent_listened">%1$s listened</string>
+    <string name="listen_share_caption">Listening to %1$s: %2$s done</string>
+    <string name="listen_share_caption_by">Listening to %1$s by %2$s: %3$s done</string>
+    <string name="listen_footer">Feeder · %1$s</string>
+    <string name="listen_share_failed">Couldn\'t make the picture</string>
+</resources>

@@ -19,6 +19,9 @@ import { withDetails } from '../lib/bookMeta'
 import { CoverPicker } from './CoverPicker'
 import { AudiobookReadAlong } from './AudiobookReadAlong'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
+import { historyOf } from '../lib/history'
+import { listenStats, positionText } from '../lib/listenShare'
+import { ListenShareDialog, ListenSummary, ProgressRing } from './ListenSummary'
 
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2, 2.5, 3]
 const SLEEP_MINUTES = [5, 10, 15, 30, 45, 60, 90]
@@ -32,7 +35,7 @@ export function AudiobooksPage(p: { book: string | null; onOpen: (id: string | n
   useEffect(() => {
     audiobookPlayer.onMessage = p.toast
   }, [p.toast])
-  return p.book ? <BookPlayer key={p.book} id={p.book} onBack={() => p.onOpen(null)} /> : <Library onOpen={(id) => p.onOpen(id)} onMenu={p.onMenu} toast={p.toast} />
+  return p.book ? <BookPlayer key={p.book} id={p.book} onBack={() => p.onOpen(null)} toast={p.toast} /> : <Library onOpen={(id) => p.onOpen(id)} onMenu={p.onMenu} toast={p.toast} />
 }
 
 /** "42% listened on Pixel 8, 2 h ago" / "Finished" / "Not started" */
@@ -363,6 +366,16 @@ function useNow(on: boolean): number {
   return now
 }
 
+/** The current minute (ms since the epoch / 60 000), moving on once a minute. */
+function useMinute(): number {
+  const [m, setM] = useState(() => Math.floor(Date.now() / 60_000))
+  useEffect(() => {
+    const t = setInterval(() => setM(Math.floor(Date.now() / 60_000)), 15_000)
+    return () => clearInterval(t)
+  }, [])
+  return m
+}
+
 export function SpeedMenu({ rate }: { rate: number }) {
   return (
     <MenuButton label={`Speed ${formatSpeed(rate)}`} icon="speed" text={formatSpeed(rate)}>
@@ -422,7 +435,7 @@ export function SleepMenu({ sleep }: { sleep: BookPlayerState['sleep'] }) {
 }
 
 /** One book: cover, chapter, position, controls, Speed and Sleep, and the chapter list. */
-function BookPlayer({ id, onBack }: { id: string; onBack: () => void }) {
+function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toast: (m: string) => void }) {
   const book = useLiveQuery(() => db.audiobooks.get(id), [id])
   const pos = useLiveQuery(() => db.audioPos.get(id), [id])
   const s = useAudiobookPlayer()
@@ -430,6 +443,10 @@ function BookPlayer({ id, onBack }: { id: string; onBack: () => void }) {
   const listRef = useRef<HTMLOListElement>(null)
   const [view, setView] = useState<'chapters' | 'history'>('chapters')
   const [transcript, setTranscript] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const events = useLiveQuery(() => historyOf('audiobook', id), [id])
+  // A new "now" once a minute, so today's bar and the streak move while it plays
+  const minute = useMinute()
 
   // Opening the page loads the book where it was left, without playing it yet
   useEffect(() => {
@@ -462,6 +479,11 @@ function BookPlayer({ id, onBack }: { id: string; onBack: () => void }) {
   const bookAt = mine ? s.bookMs : 0
   const left = bookLen ? (bookLen - bookAt) / (mine ? s.rate : 1) : 0
   const startOrResume = pos && pos.f > 0 && pos.f < 0.999 ? 'Resume' : 'Play'
+  const stats = listenStats(
+    events ?? [],
+    { f: pos?.f ?? 0, atMs: mine ? bookAt : (pos?.f ?? 0) * bookLen, lengthMs: bookLen, chapters, chapter: mine ? s.chapter : undefined, rate: mine ? s.rate : 1 },
+    minute * 60_000,
+  )
 
   if (transcript) {
     return (
@@ -484,13 +506,22 @@ function BookPlayer({ id, onBack }: { id: string; onBack: () => void }) {
         <IconButton icon="back" label="Audiobooks" onClick={onBack} />
         <span className="ab-top-title">{book.title}</span>
         <span className="ab-top-gap" />
+        <IconButton icon="share" label="Share listening" onClick={() => setSharing(true)} />
         <IconButton icon="closedCaption" label="Transcript" onClick={() => setTranscript(true)} />
       </div>
+      {sharing ? <ListenShareDialog book={book} stats={stats} onClose={() => setSharing(false)} toast={toast} /> : null}
       <div className="ab-body">
         <div className="ab-now">
-          <Cover book={book} className="ab-art" />
-          <h1 className="ab-title">{book.title}</h1>
-          {book.author ? <p className="ab-author">{book.author}</p> : null}
+          <div className="ls-head">
+            <Cover book={book} className="ls-art" />
+            <div className="ls-head-text">
+              <h1 className="ab-title">{book.title}</h1>
+              {book.author ? <p className="ab-author">{book.author}</p> : null}
+              <p className="ls-pos muted">{bookLen ? positionText(stats) : pos ? progressText(book, pos) : ''}</p>
+            </div>
+            <ProgressRing f={stats.f} />
+          </div>
+          <ListenSummary stats={stats} />
           <p className="ab-chapter">{chapter?.title ?? (pos ? progressText(book, pos) : `${book.tracks.length > 1 ? `${book.tracks.length} files` : ''}`)}</p>
 
           <div className="ab-seek">
@@ -532,7 +563,7 @@ function BookPlayer({ id, onBack }: { id: string; onBack: () => void }) {
             <SleepMenu sleep={s.sleep} />
           </div>
           <p className="ab-book-time muted">
-            {bookLen ? `${clock(bookAt)} of ${clock(bookLen)} · ${lengthText(left)} left${mine && s.rate !== 1 ? ` at ${formatSpeed(s.rate)}` : ''}` : ''}
+            {bookLen ? `${lengthText(left)} left${mine && s.rate !== 1 ? ` at ${formatSpeed(s.rate)}` : ''}` : ''}
             {mine && s.scan ? `${bookLen ? ' · ' : ''}Reading chapters, ${s.scan.done} of ${s.scan.total} files` : ''}
           </p>
           {mine && s.error ? <p className="ab-error">{s.error}</p> : null}

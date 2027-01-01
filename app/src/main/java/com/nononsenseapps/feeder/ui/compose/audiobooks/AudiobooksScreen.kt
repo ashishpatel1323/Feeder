@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,6 +38,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -74,12 +74,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,8 +92,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nononsenseapps.feeder.R
-import androidx.compose.ui.graphics.asAndroidBitmap
-import com.nononsenseapps.feeder.util.HomeShortcut
 import com.nononsenseapps.feeder.dropbox.DropboxClient
 import com.nononsenseapps.feeder.model.audiobooks.AudioPos
 import com.nononsenseapps.feeder.model.audiobooks.AudioPositions
@@ -100,12 +100,13 @@ import com.nononsenseapps.feeder.model.audiobooks.AudiobookLibrary
 import com.nononsenseapps.feeder.model.audiobooks.AudiobookPlayer
 import com.nononsenseapps.feeder.model.audiobooks.AudiobookRules
 import com.nononsenseapps.feeder.model.audiobooks.AudiobookState
+import com.nononsenseapps.feeder.model.audiobooks.ListenShare
+import com.nononsenseapps.feeder.model.audiobooks.ListenStats
 import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.model.shelf.BookStatus
+import com.nononsenseapps.feeder.model.shelf.CatalogBook
 import com.nononsenseapps.feeder.model.shelf.CoverBitmaps
 import com.nononsenseapps.feeder.model.shelf.ShelfMarks
-import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
-import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.model.shelf.ShelfStatusRules
 import com.nononsenseapps.feeder.model.shelf.loadCovers
 import com.nononsenseapps.feeder.sync2.SyncNudge
@@ -127,19 +128,22 @@ import com.nononsenseapps.feeder.ui.compose.shelf.GeneratedCover
 import com.nononsenseapps.feeder.ui.compose.shelf.LibraryListingScreen
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfAction
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfAdd
+import com.nononsenseapps.feeder.ui.compose.shelf.ShelfDetails
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfItem
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfJob
 import com.nononsenseapps.feeder.ui.compose.shelf.ShelfQuick
 import com.nononsenseapps.feeder.ui.compose.shelf.Where
-import com.nononsenseapps.feeder.ui.compose.shelf.rememberShelfPrefs
-import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
-import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
-import kotlinx.coroutines.delay
-import org.kodein.di.compose.LocalDI
-import com.nononsenseapps.feeder.model.shelf.CatalogBook
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberDetails
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberReadElsewhere
 import com.nononsenseapps.feeder.ui.compose.shelf.rememberSharedShelf
+import com.nononsenseapps.feeder.ui.compose.shelf.rememberShelfPrefs
 import com.nononsenseapps.feeder.ui.compose.shelf.text
+import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
+import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
+import com.nononsenseapps.feeder.util.HomeShortcut
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import kotlin.math.roundToInt
 
@@ -448,6 +452,31 @@ fun AudiobookPlayerScreen(
     val mine = s.bookId == bookId
     val cover = rememberCovers(library, listOfNotNull(book), version)[bookId]
     var showTranscript by rememberSaveable(bookId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // Listening at a glance (top of the page and the share picture), from the recorded plays
+    val historyStore = remember { ItemHistory.get(context) }
+    val allEvents by historyStore.events.collectAsState()
+    val bookEvents = remember(allEvents, bookId) { allEvents.filter { it.c == ItemHistory.AUDIOBOOK && it.i == bookId } }
+    val positions = remember { AudioPositions.get(context) }
+    val savedPositions by positions.all.collectAsState()
+    val minute = rememberMinute()
+    val bookChapters = remember(book) { book?.let { AudiobookRules.chaptersOf(it) }.orEmpty() }
+    val stats =
+        book?.let { b ->
+            val len = if (mine) s.bookLength else AudiobookRules.bookLengthMs(b)
+            val f = savedPositions[bookId]?.f ?: 0.0
+            ListenShare.stats(
+                bookEvents,
+                f = f,
+                atMs = if (mine) s.bookMs else (f * len).toLong(),
+                lengthMs = len,
+                chapters = if (mine) s.chapters else bookChapters,
+                chapter = if (mine) s.chapter else null,
+                speed = if (mine) s.speed else 1f,
+                now = minute,
+            )
+        }
 
     // Opening the page loads the book where it was left, without playing it yet
     LaunchedEffect(bookId) {
@@ -469,6 +498,14 @@ fun AudiobookPlayerScreen(
                         }
                     },
                     actions = {
+                        if (book != null && stats != null) {
+                            val shareLabel = stringResource(R.string.listen_share)
+                            PlainTooltipBox(tooltip = { Text(shareLabel) }) {
+                                IconButton(onClick = { scope.launch { shareListening(context, book.title, book.author, stats, cover?.asAndroidBitmap()) } }) {
+                                    Icon(Icons.Default.Share, contentDescription = shareLabel)
+                                }
+                            }
+                        }
                         if (book != null) {
                             val label = stringResource(R.string.audiobook_transcript)
                             PlainTooltipBox(tooltip = { Text(label) }) {
@@ -508,7 +545,7 @@ fun AudiobookPlayerScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         ) {
             item {
-                NowPlaying(book, cover, s, mine, player)
+                NowPlaying(book, cover, s, mine, player, stats)
             }
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = FeederTokens.Space.xl, bottom = FeederTokens.Space.sm)) {
@@ -573,6 +610,7 @@ private fun NowPlaying(
     s: AudiobookState,
     mine: Boolean,
     player: AudiobookPlayer,
+    stats: ListenStats?,
 ) {
     val context = LocalContext.current
     val positions = remember { AudioPositions.get(context) }
@@ -580,10 +618,19 @@ private fun NowPlaying(
     val saved = pos[book.id]
     val playing = mine && (s.isPlaying || s.loading)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.sm)) {
-        Cover(cover, book.title, Modifier.widthIn(max = 300.dp).fillMaxWidth(0.8f), corner = 28.dp)
-        Spacer(Modifier.height(FeederTokens.Space.lg))
-        Text(book.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Small cover beside the title, with the progress ring: the listening fits the first screen
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Cover(cover, book.title, Modifier.size(88.dp))
+            Column(Modifier.weight(1f).padding(horizontal = FeederTokens.Space.md)) {
+                Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (book.author.isNotBlank()) {
+                    Text(book.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (stats != null) Text(ListenShare.positionText(stats), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (stats != null) ProgressRing(stats.f)
+        }
+        if (stats != null) ListenSummary(stats, Modifier.padding(top = FeederTokens.Space.lg))
         Text(
             (if (mine) s.currentChapter?.title else null) ?: "",
             style = MaterialTheme.typography.titleSmall,
@@ -669,7 +716,7 @@ private fun NowPlaying(
         val lines =
             listOfNotNull(
                 if (mine && bookLen > 0) {
-                    stringResource(R.string.audiobook_left, AudiobookRules.clock(s.bookMs), AudiobookRules.clock(bookLen), AudiobookRules.lengthText(((bookLen - s.bookMs) / s.speed).toLong())) +
+                    stringResource(R.string.audiobook_time_left, AudiobookRules.lengthText(((bookLen - s.bookMs) / s.speed).toLong())) +
                         if (s.speed != 1f) " · ${speedText(s.speed)}" else ""
                 } else {
                     null

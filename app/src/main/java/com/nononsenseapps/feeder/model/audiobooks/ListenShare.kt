@@ -1,0 +1,392 @@
+package com.nononsenseapps.feeder.model.audiobooks
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextPaint
+import androidx.core.graphics.scale
+import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.model.history.HistoryEvent
+import com.nononsenseapps.feeder.model.history.HistoryStats
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * An audiobook's listening at a glance, for the top of its player page and for the 9:16 share
+ * picture (WhatsApp status, Instagram story): how far through it is, minutes this week, the
+ * streak, the chapter and the last 14 days, all from the plays and pauses already in history.
+ * The web app does the same in lib/listenShare.ts.
+ */
+data class ListenStats(
+    /** 0–1 through the book */
+    val f: Double,
+    /** Position and length in the book, ms (length 0 when not known) */
+    val atMs: Long,
+    val lengthMs: Long,
+    /** Start of each of the last 14 days, oldest first, and minutes on each */
+    val days: List<Long>,
+    val minutes: List<Int>,
+    val week: Int,
+    val streak: Int,
+    /** 1-based chapter now playing and how many there are (0 when there are none) */
+    val chapter: Int,
+    val chapters: Int,
+    val speed: Float,
+)
+
+data class StatTile(
+    val label: String,
+    val value: String,
+)
+
+object ListenShare {
+    const val WIDTH = 1080
+    const val HEIGHT = 1920
+
+    fun stats(
+        events: List<HistoryEvent>,
+        f: Double,
+        atMs: Long,
+        lengthMs: Long,
+        chapters: List<Chapter>,
+        chapter: Int?,
+        speed: Float,
+        now: Long = System.currentTimeMillis(),
+    ): ListenStats {
+        val g = HistoryStats.graphOf(events, now)
+        val through = (if (lengthMs > 0) atMs.toDouble() / lengthMs else f).coerceIn(0.0, 1.0)
+        val k = chapter ?: HistoryStats.chapterAt(chapters.map { it.bookMs to it.lengthMs }, lengthMs, through)?.first ?: 0
+        return ListenStats(
+            f = through,
+            atMs = atMs,
+            lengthMs = lengthMs,
+            days = g.days,
+            minutes = g.minutes,
+            week = g.week,
+            streak = g.streak,
+            chapter = if (chapters.isEmpty()) 0 else k + 1,
+            chapters = chapters.size,
+            speed = speed,
+        )
+    }
+
+    fun percentText(f: Double): String = "${(f * 100).toInt()}%"
+
+    fun minutesText(
+        context: Context,
+        m: Int,
+    ): String =
+        when {
+            m < 60 -> context.getString(R.string.history_graph_minutes, m)
+            m % 60 == 0 -> context.getString(R.string.history_graph_hours, m / 60)
+            else -> context.getString(R.string.history_graph_hours_minutes, m / 60, m % 60)
+        }
+
+    /** The three numbers under the title, the same on the page and the picture. */
+    fun tiles(
+        context: Context,
+        s: ListenStats,
+    ): List<StatTile> =
+        listOf(
+            StatTile(context.getString(R.string.listen_this_week), minutesText(context, s.week)),
+            StatTile(context.getString(R.string.listen_streak), context.resources.getQuantityString(R.plurals.listen_days, s.streak, s.streak)),
+            if (s.chapters > 1) {
+                StatTile(context.getString(R.string.listen_chapter), context.getString(R.string.listen_chapter_of, s.chapter, s.chapters))
+            } else {
+                StatTile(context.getString(R.string.listen_listened), percentText(s.f))
+            },
+        )
+
+    /** "56:17 of 20:13:50 · 1.25×" */
+    fun positionText(s: ListenStats): String {
+        if (s.lengthMs <= 0) return percentText(s.f)
+        val speed = if (s.speed != 1f) " · " + "%.2f".format(Locale.US, s.speed).trimEnd('0').trimEnd('.') + "×" else ""
+        return "${AudiobookRules.clock(s.atMs)} of ${AudiobookRules.clock(s.lengthMs)}$speed"
+    }
+
+    fun caption(
+        context: Context,
+        title: String,
+        author: String,
+        s: ListenStats,
+    ): String =
+        if (author.isBlank()) {
+            context.getString(R.string.listen_share_caption, title, percentText(s.f))
+        } else {
+            context.getString(R.string.listen_share_caption_by, title, author, percentText(s.f))
+        }
+
+    private fun hueOf(title: String): Float {
+        var h = 0L
+        for (c in title) h = (h * 31 + c.code) and 0xFFFFFFFFL
+        return (h % 360).toFloat()
+    }
+
+    private fun hsl(
+        h: Float,
+        s: Float,
+        l: Float,
+    ): Int {
+        // HSL to RGB, as CSS does
+        val c = (1 - kotlin.math.abs(2 * l - 1)) * s
+        val x = c * (1 - kotlin.math.abs((h / 60f) % 2 - 1))
+        val m = l - c / 2
+        val (r, g, b) =
+            when {
+                h < 60 -> Triple(c, x, 0f)
+                h < 120 -> Triple(x, c, 0f)
+                h < 180 -> Triple(0f, c, x)
+                h < 240 -> Triple(0f, x, c)
+                h < 300 -> Triple(x, 0f, c)
+                else -> Triple(c, 0f, x)
+            }
+        return Color.rgb(((r + m) * 255).toInt(), ((g + m) * 255).toInt(), ((b + m) * 255).toInt())
+    }
+
+    private fun wrap(
+        paint: Paint,
+        text: String,
+        width: Float,
+        max: Int,
+    ): List<String> {
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (word in text.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+            val next = if (line.isEmpty()) word else "$line $word"
+            if (paint.measureText(next) <= width || line.isEmpty()) {
+                line = next
+            } else {
+                lines += line
+                line = word
+            }
+        }
+        if (line.isNotEmpty()) lines += line
+        if (lines.size <= max) return lines
+        val cut = lines.take(max).toMutableList()
+        var last = cut[max - 1]
+        while (last.isNotEmpty() && paint.measureText("$last…") > width) last = last.replace(Regex("\\s*\\S+$"), "")
+        cut[max - 1] = "$last…"
+        return cut
+    }
+
+    /** Draws [src] cropped to fill [dst], like CSS object-fit: cover. */
+    private fun drawCover(
+        canvas: Canvas,
+        src: Bitmap,
+        dst: RectF,
+        paint: Paint,
+    ) {
+        val scale = max(dst.width() / src.width, dst.height() / src.height)
+        val sw = dst.width() / scale
+        val sh = dst.height() / scale
+        val l = ((src.width - sw) / 2).toInt()
+        val t = ((src.height - sh) / 2).toInt()
+        canvas.drawBitmap(src, android.graphics.Rect(l, t, (l + sw).toInt(), (t + sh).toInt()), dst, paint)
+    }
+
+    /**
+     * The share picture (design B): the cover big on a blurred copy of itself, title, a progress
+     * bar, three stat tiles, the 14-day bars and "Feeder · 1 Jan 2027" at the foot.
+     */
+    fun render(
+        context: Context,
+        title: String,
+        author: String,
+        s: ListenStats,
+        cover: Bitmap?,
+        now: Long = System.currentTimeMillis(),
+    ): Bitmap {
+        val w = WIDTH.toFloat()
+        val h = HEIGHT.toFloat()
+        val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val src = cover?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+        val hue = hueOf(title)
+
+        // Background: the cover shrunk a lot and stretched back twice (a soft blur), darkened
+        if (src != null) {
+            val tiny = drawToSize(src, 18, 32)
+            val mid = tiny.scale(108, 192, true)
+            drawCover(canvas, mid, RectF(-60f, -60f, w + 60f, h + 60f), paint)
+        } else {
+            paint.shader = LinearGradient(0f, 0f, w, h, hsl(hue, 0.45f, 0.32f), hsl((hue + 40) % 360, 0.5f, 0.14f), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+        }
+        paint.shader =
+            LinearGradient(
+                0f,
+                0f,
+                0f,
+                h,
+                intArrayOf(Color.argb(115, 8, 12, 10), Color.argb(158, 8, 12, 10), Color.argb(224, 8, 12, 10)),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+
+        val pad = 96f
+        val inner = w - pad * 2
+        val sans = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+        // Big cover with a soft shadow
+        val size = 600f
+        val box = RectF((w - size) / 2, 180f, (w + size) / 2, 180f + size)
+        paint.color = Color.rgb(0x1D, 0x23, 0x1F)
+        paint.setShadowLayer(60f, 0f, 24f, Color.argb(128, 0, 0, 0))
+        canvas.drawRoundRect(box, 36f, 36f, paint)
+        paint.clearShadowLayer()
+        if (src != null) {
+            val crop = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
+            drawCover(Canvas(crop), src, RectF(0f, 0f, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.shader = BitmapShader(crop, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(android.graphics.Matrix().apply { setTranslate(box.left, box.top) }) }
+            canvas.drawRoundRect(box, 36f, 36f, p)
+        } else {
+            paint.color = hsl(hue, 0.4f, 0.4f)
+            canvas.drawRoundRect(box, 36f, 36f, paint)
+            text.typeface = bold
+            text.textSize = 64f
+            text.color = Color.argb(235, 255, 255, 255)
+            text.textAlign = Paint.Align.CENTER
+            val lines = wrap(text, title, size - 96, 4)
+            lines.forEachIndexed { i, l -> canvas.drawText(l, w / 2, box.centerY() - (lines.size - 1) * 38f + i * 76f + 22f, text) }
+        }
+
+        // Title and author
+        var y = box.bottom + 110f
+        text.textAlign = Paint.Align.CENTER
+        text.color = Color.WHITE
+        text.typeface = bold
+        text.textSize = 60f
+        for (line in wrap(text, title, inner, 2)) {
+            canvas.drawText(line, w / 2, y, text)
+            y += 72f
+        }
+        if (author.isNotBlank()) {
+            text.typeface = sans
+            text.textSize = 38f
+            text.color = Color.argb(200, 255, 255, 255)
+            canvas.drawText(wrap(text, author, inner, 1).first(), w / 2, y - 14f, text)
+            y += 44f
+        }
+
+        // Progress bar, then the percentage and position under it
+        y += 24f
+        paint.color = Color.argb(56, 255, 255, 255)
+        canvas.drawRoundRect(RectF(pad, y, pad + inner, y + 14f), 7f, 7f, paint)
+        if (s.f > 0) {
+            paint.color = GREEN
+            canvas.drawRoundRect(RectF(pad, y, pad + max(14f, (inner * s.f).toFloat()), y + 14f), 7f, 7f, paint)
+        }
+        y += 62f
+        text.textSize = 34f
+        text.typeface = bold
+        text.color = Color.WHITE
+        text.textAlign = Paint.Align.LEFT
+        canvas.drawText(percentText(s.f), pad, y, text)
+        text.typeface = sans
+        text.color = Color.argb(200, 255, 255, 255)
+        text.textAlign = Paint.Align.RIGHT
+        canvas.drawText(positionText(s), w - pad, y, text)
+
+        // Three stat tiles
+        y += 50f
+        val gap = 24f
+        val tw = (inner - gap * 2) / 3
+        val th = 170f
+        tiles(context, s).forEachIndexed { k, t ->
+            val x = pad + k * (tw + gap)
+            paint.color = Color.argb(31, 255, 255, 255)
+            canvas.drawRoundRect(RectF(x, y, x + tw, y + th), 28f, 28f, paint)
+            text.textAlign = Paint.Align.CENTER
+            text.color = Color.WHITE
+            text.typeface = bold
+            text.textSize = 50f
+            while (text.measureText(t.value) > tw - 24 && text.textSize > 28f) text.textSize -= 2f
+            canvas.drawText(t.value, x + tw / 2, y + 86f, text)
+            text.color = Color.argb(184, 255, 255, 255)
+            text.typeface = sans
+            text.textSize = 30f
+            canvas.drawText(t.label, x + tw / 2, y + 134f, text)
+        }
+
+        // 14-day bars
+        y += th + 70f
+        text.textAlign = Paint.Align.LEFT
+        text.color = Color.argb(200, 255, 255, 255)
+        text.typeface = bold
+        text.textSize = 30f
+        canvas.drawText(context.getString(R.string.listen_last_14_days), pad, y, text)
+        val barsTop = y + 30f
+        val barsH = 170f
+        val n = s.minutes.size
+        val bgap = 14f
+        val bw = (inner - bgap * (n - 1)) / n
+        val most = max(1, s.minutes.maxOrNull() ?: 0)
+        val weekday = SimpleDateFormat("EEEEE", Locale.getDefault())
+        s.minutes.forEachIndexed { k, m ->
+            val x = pad + k * (bw + bgap)
+            val bh = if (m > 0) max(10f, m.toFloat() / most * barsH) else 6f
+            paint.color =
+                when {
+                    m <= 0 -> Color.argb(46, 255, 255, 255)
+                    k == n - 1 -> GREEN
+                    else -> Color.argb(158, 0x5B, 0xD0, 0x8F)
+                }
+            canvas.drawRoundRect(RectF(x, barsTop + barsH - bh, x + bw, barsTop + barsH), min(8f, bw / 2), min(8f, bw / 2), paint)
+            text.textAlign = Paint.Align.CENTER
+            text.color = if (k == n - 1) Color.WHITE else Color.argb(153, 255, 255, 255)
+            text.typeface = if (k == n - 1) bold else sans
+            text.textSize = 24f
+            canvas.drawText(weekday.format(Date(s.days[k])), x + bw / 2, barsTop + barsH + 40f, text)
+        }
+
+        // Footer
+        text.textAlign = Paint.Align.CENTER
+        text.color = Color.argb(178, 255, 255, 255)
+        text.typeface = bold
+        text.textSize = 30f
+        val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(now))
+        canvas.drawText(context.getString(R.string.listen_footer, date), w / 2, h - 80f, text)
+        return out
+    }
+
+    private fun drawToSize(
+        src: Bitmap,
+        w: Int,
+        h: Int,
+    ): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawCover(Canvas(out), src, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private val GREEN = Color.rgb(0x5B, 0xD0, 0x8F)
+
+    /** "Harry-Potter-and-the-Goblet-of-Fire-listening.png" */
+    fun fileName(title: String): String {
+        val name =
+            title
+                .replace(Regex("[^\\p{L}\\p{N}]+"), "-")
+                .trim('-')
+                .take(60)
+                .ifEmpty { "audiobook" }
+        return "$name-listening.png"
+    }
+}

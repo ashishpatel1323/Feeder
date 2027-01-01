@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Audiobook } from '../lib/db'
+import { loadCover, percentText, renderListenShare, shareFileName, statTiles, type ListenStats } from '../lib/listenShare'
+import { canvasToPng } from '../lib/shareImage'
+import { minutesText } from '../lib/historyStats'
+import { Icon, IconButton } from './Icon'
+
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' })
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+
+/** How far through it is, as a ring with the percentage inside. */
+export function ProgressRing({ f, size = 64 }: { f: number; size?: number }) {
+  const stroke = 6
+  const r = (size - stroke) / 2
+  const len = 2 * Math.PI * r
+  return (
+    <span className="ls-ring" style={{ width: size, height: size }} role="img" aria-label={`${percentText(f)} listened`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} className="ls-ring-track" strokeWidth={stroke} fill="none" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          className="ls-ring-fill"
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${len * f} ${len}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </svg>
+      <span className="ls-ring-text">{percentText(f)}</span>
+    </span>
+  )
+}
+
+/** This week, streak and chapter as three tiles, then minutes a day over the last 14 days. */
+export function ListenSummary({ stats }: { stats: ListenStats }) {
+  const most = Math.max(1, ...stats.minutes)
+  const n = stats.minutes.length
+  return (
+    <div className="ls-summary">
+      <div className="ls-tiles">
+        {statTiles(stats).map((t) => (
+          <div key={t.label} className="ls-tile">
+            <span className="ls-tile-value">{t.value}</span>
+            <span className="ls-tile-label">{t.label}</span>
+          </div>
+        ))}
+      </div>
+      <div className="ls-bars-head">
+        <span>Last 14 days</span>
+        <span className="muted">{minutesText(stats.minutes.reduce((a, b) => a + b, 0))}</span>
+      </div>
+      <div className="ls-bars" role="img" aria-label={`Minutes a day over the last 14 days: ${stats.minutes.join(', ')}`}>
+        {stats.minutes.map((m, k) => (
+          <span key={stats.days[k]} className={`ls-bar${k === n - 1 ? ' today' : ''}`} title={`${DAY.format(stats.days[k])}: ${minutesText(m)}`}>
+            <span className={`ls-bar-fill${m ? '' : ' none'}`} style={{ height: m ? `${Math.max(8, (m / most) * 100)}%` : undefined }} />
+            <span className="ls-bar-day">{WEEKDAY.format(stats.days[k])}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The 9:16 picture of the listening, with Share (phones), Copy and Save. */
+export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audiobook; stats: ListenStats; onClose: () => void; toast: (m: string) => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [cover, setCover] = useState<ImageBitmap | null | undefined>(book.cover ? undefined : null)
+  const [busy, setBusy] = useState(false)
+  const name = shareFileName(book.title)
+  const caption = `Listening to ${book.title}${book.author ? ` by ${book.author}` : ''}: ${percentText(stats.f)} done`
+
+  useEffect(() => {
+    let live = true
+    if (book.cover) void loadCover(book.cover).then((c) => live && setCover(c))
+    return () => {
+      live = false
+    }
+  }, [book.cover])
+
+  useEffect(() => {
+    if (cover === undefined || !canvasRef.current) return
+    renderListenShare(canvasRef.current, { title: book.title, author: book.author }, stats, cover)
+  }, [cover, stats, book.title, book.author])
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [onClose])
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await f()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const canShareFiles = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([], 'x.png', { type: 'image/png' })] })
+  const share = () =>
+    run(async () => {
+      const file = new File([await canvasToPng(canvasRef.current!)], name, { type: 'image/png' })
+      try {
+        await navigator.share({ files: [file], text: caption })
+      } catch {
+        // cancelled
+      }
+    })
+  const copy = () =>
+    run(async () => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvasToPng(canvasRef.current!) })])
+        toast('Copied the picture')
+      } catch {
+        toast("This browser can't copy pictures. Use Save instead")
+      }
+    })
+  const save = () =>
+    run(async () => {
+      const url = URL.createObjectURL(await canvasToPng(canvasRef.current!))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+    })
+
+  return (
+    <div className="modal-backdrop share-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="share-dialog ls-share" role="dialog" aria-modal="true" aria-label="Share listening">
+        <div className="share-head">
+          <h2>Share listening</h2>
+          <IconButton icon="close" label="Close" onClick={onClose} />
+        </div>
+        <div className="ls-share-body">
+          <canvas ref={canvasRef} className="ls-share-canvas" width={1080} height={1920} aria-label={`Picture of ${book.title}, ${percentText(stats.f)} listened`} />
+          <p className="muted ls-share-hint">Sized 9:16 for WhatsApp status and Instagram stories.</p>
+          <div className="share-actions">
+            {canShareFiles ? (
+              <button type="button" className="mf-btn primary" onClick={share} disabled={busy || cover === undefined}>
+                <Icon name="share" size={18} /> Share…
+              </button>
+            ) : null}
+            <button type="button" className={`mf-btn${canShareFiles ? '' : ' primary'}`} onClick={copy} disabled={busy || cover === undefined}>
+              <Icon name="copy" size={18} /> Copy
+            </button>
+            <button type="button" className="mf-btn" onClick={save} disabled={busy || cover === undefined}>
+              <Icon name="download" size={18} /> Save
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
