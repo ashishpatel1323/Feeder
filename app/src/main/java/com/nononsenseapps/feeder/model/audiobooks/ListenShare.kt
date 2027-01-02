@@ -98,14 +98,15 @@ object ListenShare {
 
     fun percentText(f: Double): String = "${(f * 100).toInt()}%"
 
-    fun minutesText(
+    /** Short enough for a stat tile: "27 min", "2h", "1h 36m" */
+    fun tileMinutesText(
         context: Context,
         m: Int,
     ): String =
         when {
             m < 60 -> context.getString(R.string.history_graph_minutes, m)
-            m % 60 == 0 -> context.getString(R.string.history_graph_hours, m / 60)
-            else -> context.getString(R.string.history_graph_hours_minutes, m / 60, m % 60)
+            m % 60 == 0 -> context.getString(R.string.listen_hours_short, m / 60)
+            else -> context.getString(R.string.listen_hours_minutes_short, m / 60, m % 60)
         }
 
     private val CHAPTER_PREFIX = Regex("""^\s*(chapter|ch\.?)\s*\d+\s*[:.\-–—]?\s*""", RegexOption.IGNORE_CASE)
@@ -121,7 +122,7 @@ object ListenShare {
         s: ListenStats,
     ): List<StatTile> =
         listOf(
-            StatTile(context.getString(R.string.listen_this_week), minutesText(context, s.week)),
+            StatTile(context.getString(R.string.listen_this_week), tileMinutesText(context, s.week)),
             StatTile(context.getString(R.string.listen_day_streak), s.streak.toString(), fire = s.streak > 0),
             if (s.chapters > 1) {
                 StatTile(context.getString(R.string.listen_chapters), context.getString(R.string.listen_chapters_value, s.chapter, s.chapters))
@@ -136,7 +137,7 @@ object ListenShare {
         s: ListenStats,
     ): List<StatTile> =
         listOf(
-            StatTile(context.getString(R.string.listen_this_week), minutesText(context, s.week)),
+            StatTile(context.getString(R.string.listen_this_week), tileMinutesText(context, s.week)),
             StatTile(context.getString(R.string.listen_streak), context.resources.getQuantityString(R.plurals.listen_days, s.streak, s.streak), fire = s.streak > 0),
             StatTile(context.getString(R.string.listen_speed), speedText(s.speed)),
         )

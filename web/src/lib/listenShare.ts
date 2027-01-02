@@ -5,7 +5,7 @@
  * history.ts. The Android app does the same in model/audiobooks/ListenShare.kt.
  */
 import type { HistoryEvent } from './db'
-import { chapterAt, graphOf, minutesText } from './historyStats'
+import { chapterAt, graphOf } from './historyStats'
 import { clock, lengthText } from './audiobooks/timeline'
 
 export interface ListenStats {
@@ -69,9 +69,15 @@ export const streakText = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 const speedText = (rate: number) => `${String(Math.round(rate * 100) / 100)}×`
 
 /** The page's three tiles (prototype A): this week, day streak, chapters. */
+/** Short enough for a stat tile: "27 min", "2h", "1h 36m" */
+export function tileMinutesText(m: number): string {
+  if (m < 60) return `${m} min`
+  return m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
 export function pageTiles(s: ListenStats): { label: string; value: string; fire?: boolean }[] {
   return [
-    { label: 'this week', value: minutesText(s.week) },
+    { label: 'this week', value: tileMinutesText(s.week) },
     { label: 'day streak', value: String(s.streak), fire: s.streak > 0 },
     s.chapters > 1 ? { label: 'chapters', value: `${s.chapter} / ${s.chapters}` } : { label: 'listened', value: percentText(s.f) },
   ]
@@ -80,7 +86,7 @@ export function pageTiles(s: ListenStats): { label: string; value: string; fire?
 /** The picture's three tiles (prototype B): this week, streak, speed. */
 export function shareTiles(s: ListenStats): { label: string; value: string; fire?: boolean }[] {
   return [
-    { label: 'this week', value: minutesText(s.week) },
+    { label: 'this week', value: tileMinutesText(s.week) },
     { label: 'streak', value: streakText(s.streak), fire: s.streak > 0 },
     { label: 'speed', value: speedText(s.rate) },
   ]

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { HistoryEvent } from '../db'
 import { dayStart } from '../historyStats'
-import { chapterAtTrack, chapterText, leftText, listenStats, pageTiles, positionText, shareFileName, shareTiles } from '../listenShare'
+import { chapterAtTrack, chapterText, leftText, listenStats, pageTiles,
+  tileMinutesText, positionText, shareFileName, shareTiles } from '../listenShare'
 
 const NOW = new Date(2027, 0, 1, 7, 0).getTime()
 const at = (back: number, h: number, m = 0) => {
@@ -26,6 +27,7 @@ describe('listening summary', () => {
     expect(positionText(s)).toBe('56:17 of 20:13:50')
     expect(leftText(s)).toBe('15 h 26 min left at 1.25×')
     expect(pageTiles(s).map((t) => t.value)).toEqual(['27 min', '5', '3 / 39'])
+    expect([tileMinutesText(96), tileMinutesText(120)]).toEqual(['1h 36m', '2h'])
     expect(shareTiles(s).map((t) => `${t.value} ${t.label}`)).toEqual(['27 min this week', '5 days streak', '1.25× speed'])
   })
 

@@ -168,19 +168,24 @@ export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audio
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
         <div className="ls-share-body">
-          <canvas ref={canvasRef} className="ls-share-canvas" width={1080} height={1920} aria-label={`Picture of ${book.title}, ${percentText(stats.f)} listened`} />
-          <p className="muted ls-share-hint">Sized 9:16 for WhatsApp status and Instagram stories.</p>
-          <div className="share-actions">
+          <button type="button" className="ls-share-pic" onClick={canShareFiles ? share : save} disabled={busy || cover === undefined} aria-label={canShareFiles ? 'Share the picture' : 'Save the picture'}>
+            <canvas ref={canvasRef} className="ls-share-canvas" width={1080} height={1920} aria-label={`Picture of ${book.title}, ${percentText(stats.f)} listened`} />
+          </button>
+          <p className="muted ls-share-hint">{canShareFiles ? 'Tap the picture to share it' : 'Sized 9:16 for WhatsApp status and Instagram stories'}</p>
+          <div className="ls-share-targets">
             {canShareFiles ? (
-              <button type="button" className="mf-btn primary" onClick={share} disabled={busy || cover === undefined}>
-                <Icon name="share" size={18} /> Share…
+              <button type="button" className="ls-target" onClick={share} disabled={busy || cover === undefined}>
+                <span className="ls-target-icon"><Icon name="share" size={22} /></span>
+                Share…
               </button>
             ) : null}
-            <button type="button" className={`mf-btn${canShareFiles ? '' : ' primary'}`} onClick={copy} disabled={busy || cover === undefined}>
-              <Icon name="copy" size={18} /> Copy
+            <button type="button" className="ls-target" onClick={save} disabled={busy || cover === undefined}>
+              <span className="ls-target-icon"><Icon name="download" size={22} /></span>
+              Save image
             </button>
-            <button type="button" className="mf-btn" onClick={save} disabled={busy || cover === undefined}>
-              <Icon name="download" size={18} /> Save
+            <button type="button" className="ls-target" onClick={copy} disabled={busy || cover === undefined}>
+              <span className="ls-target-icon"><Icon name="copy" size={22} /></span>
+              Copy
             </button>
           </div>
         </div>
