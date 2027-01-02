@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { HistoryEvent } from '../db'
 import { dayStart } from '../historyStats'
-import { chapterAtTrack, chapterText, leftText, listenStats, pageTiles, positionText, shareFileName, shareTiles } from '../listenShare'
+import { averageFrom, barScale, chapterAtTrack, firstDay, chapterText, leftText, listenStats, pageTiles,
+  tileMinutesText, positionText, shareFileName, shareTiles } from '../listenShare'
 
 const NOW = new Date(2027, 0, 1, 7, 0).getTime()
 const at = (back: number, h: number, m = 0) => {
@@ -26,6 +27,7 @@ describe('listening summary', () => {
     expect(positionText(s)).toBe('56:17 of 20:13:50')
     expect(leftText(s)).toBe('15 h 26 min left at 1.25×')
     expect(pageTiles(s).map((t) => t.value)).toEqual(['27 min', '5', '3 / 39'])
+    expect([tileMinutesText(96), tileMinutesText(120)]).toEqual(['1h 36m', '2h'])
     expect(shareTiles(s).map((t) => `${t.value} ${t.label}`)).toEqual(['27 min this week', '5 days streak', '1.25× speed'])
   })
 
@@ -50,5 +52,23 @@ describe('listening summary', () => {
 
   it('makes a safe file name', () => {
     expect(shareFileName('Harry Potter and the Goblet of Fire')).toBe('Harry-Potter-and-the-Goblet-of-Fire-listening.png')
+  })
+})
+
+describe('minutes a day', () => {
+  it('counts the average only from the day the book was started, and leaves an empty today out', () => {
+    expect(averageFrom([0, 0, 14, 9, 12, 16, 0, 8, 8, 8, 8, 8, 56, 0], 2)).toBe(13)
+    expect(averageFrom([0, 0, 0, 10], 3)).toBe(10)
+    expect(averageFrom([5, 5, 0], 0)).toBe(5)
+  })
+  it('finds the first shown day on or after the first play', () => {
+    const days = [0, 10, 20, 30]
+    expect(firstDay([{ at: 25 }, { at: 40 }], days)).toBe(2)
+    expect(firstDay([{ at: -5 }], days)).toBe(0)
+    expect(firstDay([], days)).toBe(4)
+  })
+  it('cuts one very long day so the rest stay readable', () => {
+    expect(barScale([14, 9, 16, 8, 56, 0])).toEqual({ cap: 16 * 1.6, cut: 4 })
+    expect(barScale([10, 12, 15])).toEqual({ cap: 15, cut: -1 })
   })
 })

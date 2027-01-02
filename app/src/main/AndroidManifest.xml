@@ -36,6 +36,12 @@
     <!-- So Gemini Nano diagnostics can show the AICore and Private Compute Services versions -->
     <package android:name="com.google.android.aicore" />
     <package android:name="com.google.android.as.oss" />
+    <!-- So the audiobook Share sheet can offer WhatsApp and Telegram with their own icons -->
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+    <package android:name="org.telegram.messenger" />
+    <package android:name="org.telegram.messenger.web" />
+    <package android:name="org.thunderdog.challegram" />
     <intent>
       <action android:name="android.intent.action.TTS_SERVICE" />
     </intent>

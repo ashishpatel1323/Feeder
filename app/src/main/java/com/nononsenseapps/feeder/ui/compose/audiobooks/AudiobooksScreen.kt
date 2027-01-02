@@ -74,7 +74,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -142,7 +141,6 @@ import com.nononsenseapps.feeder.ui.compose.theme.FeederTokens
 import com.nononsenseapps.feeder.ui.compose.theme.LocalPaperMode
 import com.nononsenseapps.feeder.util.HomeShortcut
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import kotlin.math.roundToInt
@@ -452,7 +450,7 @@ fun AudiobookPlayerScreen(
     val mine = s.bookId == bookId
     val cover = rememberCovers(library, listOfNotNull(book), version)[bookId]
     var showTranscript by rememberSaveable(bookId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var sharing by remember(bookId) { mutableStateOf(false) }
 
     // Listening at a glance (top of the page and the share picture), from the recorded plays
     val historyStore = remember { ItemHistory.get(context) }
@@ -486,6 +484,10 @@ fun AudiobookPlayerScreen(
         player.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
 
+    if (sharing && book != null && stats != null) {
+        ListenShareSheet(book.title, book.author, stats, cover?.asAndroidBitmap(), onDismiss = { sharing = false })
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -501,7 +503,7 @@ fun AudiobookPlayerScreen(
                         if (book != null && stats != null) {
                             val shareLabel = stringResource(R.string.listen_share)
                             PlainTooltipBox(tooltip = { Text(shareLabel) }) {
-                                IconButton(onClick = { scope.launch { shareListening(context, book.title, book.author, stats, cover?.asAndroidBitmap()) } }) {
+                                IconButton(onClick = { sharing = true }) {
                                     Icon(Icons.Default.Share, contentDescription = shareLabel)
                                 }
                             }

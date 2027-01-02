@@ -27,4 +27,20 @@
     <string name="listen_share_caption_by">Listening to %1$s by %2$s: %3$s done</string>
     <string name="listen_footer">Feeder · %1$s</string>
     <string name="listen_share_failed">Couldn\'t make the picture</string>
+    <string name="listen_hours_short">%dh</string>
+    <string name="listen_hours_minutes_short">%1$dh %2$dm</string>
+    <string name="listen_share_hint">Tap the picture to share it</string>
+    <string name="listen_share_whatsapp">WhatsApp</string>
+    <string name="listen_share_telegram">Telegram</string>
+    <string name="listen_share_save">Save image</string>
+    <string name="listen_share_more">More…</string>
+    <string name="listen_share_saved">Saved to Pictures/Feeder</string>
+    <string name="listen_share_save_failed">Couldn\'t save the picture</string>
+    <string name="listen_share_picture">Picture of %1$s, %2$s listened</string>
+    <string name="listen_since">since %s</string>
+    <string name="listen_last_14_days">last 14 days</string>
+    <string name="listen_avg_a_day">%d min</string>
+    <string name="listen_avg_a_day_rest">a day on average</string>
+    <string name="listen_avg_caption">Avg %1$d min a day · %2$s</string>
+    <string name="listen_minutes_a_day_short">Minutes a day</string>
 </resources>
