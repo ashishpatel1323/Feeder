@@ -17,3 +17,6 @@ devenv.local
 keystore
 stdout
 *.log
+
+# Build worktrees made by scripts/give-me-*.sh (kept inside the one Feeder folder)
+.worktrees/
