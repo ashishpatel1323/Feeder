@@ -91,7 +91,13 @@ import com.nononsenseapps.feeder.model.audiobooks.ListenShare
 import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.ui.compose.audiobooks.ListenShareSheet
 import com.nononsenseapps.feeder.ui.compose.audiobooks.ListenSummary
+import com.nononsenseapps.feeder.ui.compose.audiobooks.PLAYER_SLEEP_MINUTES
 import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerHeader
+import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerSeekBar
+import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerSwitch
+import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerTransport
+import com.nononsenseapps.feeder.ui.compose.audiobooks.SleepMenuButton
+import com.nononsenseapps.feeder.ui.compose.audiobooks.SpeedButton
 import com.nononsenseapps.feeder.ui.compose.audiobooks.rememberMinute
 import com.nononsenseapps.feeder.ui.compose.audiobooks.rememberWebCover
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
@@ -184,8 +190,8 @@ fun PodcastPlayerBar(
             onSeekBack = onSeekBack,
             onSeekForward = { holder.seekBy(30_000) },
             onSeekTo = onSeekTo,
-            onSpeed = { holder.setSpeed(nextSpeed(viewState.speed)) },
-            onSleep = { holder.setSleepTimer(nextSleep(viewState)) },
+            onSpeed = { holder.setSpeed(it) },
+            onSleep = { holder.setSleepTimer(it) },
             onStop = {
                 expanded = false
                 onStop()
@@ -292,8 +298,8 @@ private fun NowPlayingSheet(
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
     onSeekTo: (Int) -> Unit,
-    onSpeed: () -> Unit,
-    onSleep: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onSleep: (Int?) -> Unit,
     onStop: () -> Unit,
 ) {
     // P2: Transcript and Chapters are tabs at the foot of the sheet; the open one replaces the artwork
@@ -400,7 +406,17 @@ private fun NowPlayingSheet(
                 modifier = Modifier.padding(top = FeederTokens.Space.sm),
             )
 
-            SeekBar(viewState, onSeekTo, modifier = Modifier.padding(top = FeederTokens.Space.md))
+            // The audiobook player's seek bar, buttons and Speed / Sleep pills
+            val playing = viewState.isPlaying || viewState.isLoading
+            PlayerSeekBar(
+                positionMs = viewState.positionMillis.toLong(),
+                lengthMs = viewState.durationMillis.toLong(),
+                playing = viewState.isPlaying,
+                enabled = viewState.canSeek,
+                resetKey = viewState.audioUrl,
+                onSeek = { onSeekTo(it.toInt()) },
+                modifier = Modifier.padding(top = FeederTokens.Space.md),
+            )
 
             viewState.errorMessage?.let {
                 Text(
@@ -411,113 +427,53 @@ private fun NowPlayingSheet(
                 )
             }
 
-            // Expressive controls: a large play/pause between round back/forward buttons
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.md),
-                modifier = Modifier.padding(vertical = FeederTokens.Space.lg),
-            ) {
-                RoundSeekButton(Icons.Default.Replay10, stringResource(R.string.seek_back_10_seconds), onSeekBack, viewState.canSeek)
-                PlayPauseButton(
-                    playing = viewState.isPlaying || viewState.isLoading,
-                    onClick = onToggle,
-                    width = 112.dp,
-                    height = 80.dp,
-                    iconSize = 36.dp,
-                )
-                RoundSeekButton(Icons.Default.Forward30, stringResource(R.string.seek_forward_30_seconds), onSeekForward, viewState.canSeek)
-            }
+            PlayerTransport(
+                playing = playing,
+                playLabel = stringResource(if (playing) R.string.pause_audio else R.string.play_audio),
+                enabled = viewState.canSeek,
+                // A podcast has no chapters to step through: previous goes back to the start
+                prevLabel = stringResource(R.string.player_restart),
+                prevEnabled = viewState.canSeek,
+                nextLabel = stringResource(R.string.audiobook_next_chapter),
+                nextEnabled = false,
+                onPrev = { onSeekTo(0) },
+                onBack = onSeekBack,
+                onToggle = onToggle,
+                onAhead = onSeekForward,
+                onNext = {},
+            )
 
-            // Labeled secondary controls
-            Row(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.fillMaxWidth()) {
-                PlayerChip(
-                    icon = Icons.Default.Speed,
-                    label = "%s×".format(speedText(viewState.speed)),
-                    description = stringResource(R.string.player_speed),
-                    onClick = onSpeed,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.padding(top = FeederTokens.Space.lg)) {
+                SpeedButton(viewState.speed, enabled = true, onPick = onSpeed)
                 val sleepLeft = sleepMinutesLeft(viewState)
-                PlayerChip(
-                    icon = if (sleepLeft != null) Icons.Default.Bedtime else Icons.Outlined.Bedtime,
-                    label = if (sleepLeft != null) stringResource(R.string.player_sleep_left, sleepLeft) else stringResource(R.string.player_sleep),
-                    description = stringResource(R.string.player_sleep_timer),
-                    onClick = onSleep,
-                    selected = sleepLeft != null,
-                    modifier = Modifier.weight(1f),
-                )
+                SleepMenuButton(if (sleepLeft != null) stringResource(R.string.player_sleep_left, sleepLeft) else stringResource(R.string.audiobook_sleep)) { close ->
+                    PLAYER_SLEEP_MINUTES.forEach { m ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_minutes, m)) }, onClick = {
+                            close()
+                            onSleep(m)
+                        })
+                    }
+                    if (sleepLeft != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_off)) }, onClick = {
+                            close()
+                            onSleep(null)
+                        })
+                    }
+                }
             }
 
             // The audiobook player's listening card
             if (article != null) ListenSummary(stats, Modifier.padding(top = FeederTokens.Space.xl))
 
             if (itemId != null) {
-                NowPlayingTabs(
-                    current = tab,
-                    onSelect = { tab = if (tab == it) NowPlayingTab.NONE else it },
-                    modifier = Modifier.padding(top = FeederTokens.Space.md),
+                // The audiobook player's switch; tapping the open one closes it
+                val tabs = listOf(NowPlayingTab.TRANSCRIPT, NowPlayingTab.CHAPTERS)
+                PlayerSwitch(
+                    labels = listOf(stringResource(R.string.transcript), stringResource(R.string.player_chapters)),
+                    selected = tabs.indexOf(tab),
+                    onSelect = { i -> tab = if (tab == tabs[i]) NowPlayingTab.NONE else tabs[i] },
                 )
             }
-        }
-    }
-}
-
-/** Seek bar with a wavy played part while playing (Material 3 Expressive) and a bar thumb. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SeekBar(
-    viewState: PodcastPlayerState,
-    onSeekTo: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val max = viewState.durationMillis.toFloat().coerceAtLeast(1f)
-    val sliderState = remember(viewState.audioUrl, max) { SliderState(0f, 0, 0f..max) }
-    var isDragging by remember(viewState.audioUrl) { mutableStateOf(false) }
-    LaunchedEffect(viewState.positionMillis, isDragging, sliderState) {
-        if (!isDragging) sliderState.value = viewState.positionMillis.toFloat().coerceIn(0f, max)
-    }
-    val shown = if (isDragging) sliderState.value else viewState.positionMillis.toFloat()
-    Column(modifier = modifier.fillMaxWidth()) {
-        Slider(
-            state = sliderState,
-            onValueChange = {
-                isDragging = true
-                sliderState.value = it
-            },
-            onValueChangeFinished = {
-                isDragging = false
-                onSeekTo(sliderState.value.toInt())
-            },
-            enabled = viewState.canSeek,
-            thumb = {
-                Box(
-                    Modifier
-                        .size(width = 4.dp, height = 24.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-                )
-            },
-            track = { state ->
-                val progress = state.coercedValueAsFraction
-                if (viewState.isPlaying && !isDragging && !LocalPaperMode.current) {
-                    LinearWavyProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(clock(shown.toInt()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(clock(viewState.durationMillis), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -545,58 +501,6 @@ private fun PlayPauseButton(
                 modifier = Modifier.size(iconSize),
             )
         }
-    }
-}
-
-@Composable
-private fun RoundSeekButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-) {
-    PlainTooltipBox(tooltip = { Text(label) }) {
-        FilledTonalIconButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            modifier = Modifier.size(64.dp),
-        ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(28.dp))
-        }
-    }
-}
-
-@Composable
-private fun PlayerChip(
-    icon: ImageVector,
-    label: String,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(FeederTokens.Radius.md),
-        colors =
-            if (selected) {
-                androidx.compose.material3.ButtonDefaults
-                    .filledTonalButtonColors()
-            } else {
-                androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                )
-            },
-        contentPadding =
-            androidx.compose.foundation.layout
-                .PaddingValues(horizontal = FeederTokens.Space.sm),
-        modifier = modifier.height(40.dp).semantics { contentDescription = "$description: $label" },
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.size(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -635,23 +539,6 @@ private fun Artwork(
 
 private fun fraction(s: PodcastPlayerState): Float = if (s.durationMillis > 0) (s.positionMillis.toFloat() / s.durationMillis).coerceIn(0f, 1f) else 0f
 
-private val SPEEDS = listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 0.8f)
-
-private fun nextSpeed(current: Float): Float {
-    val i = SPEEDS.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
-    return SPEEDS[(i + 1) % SPEEDS.size]
-}
-
-private fun speedText(speed: Float): String = if (speed % 1f == 0f) "%.0f".format(speed) else "%s".format(speed).trimEnd('0')
-
-private val SLEEP_STEPS = listOf(15, 30, 45, 60)
-
-/** Off → 15 → 30 → 45 → 60 → off. */
-private fun nextSleep(s: PodcastPlayerState): Int? {
-    val left = sleepMinutesLeft(s) ?: return SLEEP_STEPS.first()
-    return SLEEP_STEPS.firstOrNull { it > left }
-}
-
 private fun sleepMinutesLeft(s: PodcastPlayerState): Int? {
     val end = s.sleepEndsAtMillis ?: return null
     val ms = end - System.currentTimeMillis()
@@ -667,31 +554,3 @@ private fun clock(totalMillis: Int): String {
 }
 
 private enum class NowPlayingTab { NONE, TRANSCRIPT, CHAPTERS }
-
-/** The tab strip at the foot of Now playing (YouTube Music style): tap to open, tap again to close. */
-@Composable
-private fun NowPlayingTabs(
-    current: NowPlayingTab,
-    onSelect: (NowPlayingTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.xs)) {
-            listOf(NowPlayingTab.TRANSCRIPT to R.string.transcript, NowPlayingTab.CHAPTERS to R.string.player_chapters).forEach { (t, label) ->
-                val selected = current == t
-                TextButton(
-                    onClick = { onSelect(t) },
-                    modifier = Modifier.semantics { this.selected = selected },
-                ) {
-                    Text(
-                        stringResource(label),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
-                    )
-                }
-            }
-        }
-    }
-}

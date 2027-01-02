@@ -145,10 +145,7 @@ import org.kodein.di.compose.LocalDI
 import org.kodein.di.instance
 import kotlin.math.roundToInt
 
-private val SPEEDS = listOf(0.8f, 0.9f, 1f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2f, 2.5f, 3f)
-private val SLEEP_MINUTES = listOf(5, 10, 15, 30, 45, 60, 90)
 
-private fun speedText(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.') + "×"
 
 /** "36% listened on Pixel 8, 2h ago" / "Finished" / "Not started" */
 @Composable
@@ -550,18 +547,11 @@ fun AudiobookPlayerScreen(
                 NowPlaying(book, cover, s, mine, player, stats)
             }
             item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = FeederTokens.Space.xl, bottom = FeederTokens.Space.sm)) {
-                    SegmentedButton(
-                        selected = !showHistory,
-                        onClick = { showHistory = false },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    ) { Text("${stringResource(R.string.audiobook_chapters)} · ${chapters.size}") }
-                    SegmentedButton(
-                        selected = showHistory,
-                        onClick = { showHistory = true },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    ) { Text(stringResource(R.string.history)) }
-                }
+                PlayerSwitch(
+                    labels = listOf("${stringResource(R.string.audiobook_chapters)} · ${chapters.size}", stringResource(R.string.history)),
+                    selected = if (showHistory) 1 else 0,
+                    onSelect = { showHistory = it == 1 },
+                )
             }
             if (showHistory) {
                 item(key = "history-graph") {
@@ -632,50 +622,19 @@ private fun NowPlaying(
 
         // The chapter's seek bar, wavy while playing
         val len = if (mine) s.chapterLengthMs else 0L
-        val max = len.toFloat().coerceAtLeast(1f)
-        val slider = remember(s.chapter, max) { SliderState(0f, 0, 0f..max) }
-        var dragging by remember { mutableStateOf(false) }
-        LaunchedEffect(s.inChapterMs, dragging, slider) {
-            if (!dragging) slider.value = s.inChapterMs.toFloat().coerceIn(0f, max)
-        }
-        val shown = if (dragging) slider.value.toLong() else s.inChapterMs
-        Slider(
-            state = slider,
-            onValueChange = {
-                dragging = true
-                slider.value = it
-            },
-            onValueChangeFinished = {
-                dragging = false
-                s.currentChapter?.let { c -> player.seekToBookMs(c.bookMs + slider.value.toLong()) }
-            },
-            enabled = mine && len > 0,
-            thumb = {
-                Box(
-                    Modifier
-                        .size(width = 4.dp, height = 24.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-                )
-            },
-            track = { state ->
-                if (playing && !dragging && !LocalPaperMode.current) {
-                    LinearWavyProgressIndicator(progress = { state.coercedValueAsFraction }, modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceVariant)
-                } else {
-                    LinearProgressIndicator(progress = { state.coercedValueAsFraction }, modifier = Modifier.fillMaxWidth().height(4.dp), trackColor = MaterialTheme.colorScheme.surfaceVariant)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.md),
+        PlayerSeekBar(
+            positionMs = s.inChapterMs,
+            lengthMs = len,
+            playing = playing,
+            enabled = mine,
+            resetKey = s.chapter,
+            onSeek = { ms -> s.currentChapter?.let { c -> player.seekToBookMs(c.bookMs + ms) } },
+            modifier = Modifier.padding(top = FeederTokens.Space.md),
         )
-        Row(Modifier.fillMaxWidth()) {
-            Text(AudiobookRules.clock(shown), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(if (len > 0) "−" + AudiobookRules.clock(len - shown) else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.padding(top = FeederTokens.Space.sm)) {
-            Control(Icons.Default.SkipPrevious, stringResource(R.string.audiobook_prev_chapter), mine) { player.previousChapter() }
-            Round(Icons.Default.Replay10, stringResource(R.string.audiobook_back_10), mine) { player.seekBy(-10_000) }
-            val label =
+        PlayerTransport(
+            playing = playing,
+            playLabel =
                 stringResource(
                     if (playing) {
                         R.string.audiobook_pause
@@ -684,20 +643,18 @@ private fun NowPlaying(
                     } else {
                         R.string.audiobook_play
                     },
-                )
-            val corner by animateDpAsState(if (playing) 24.dp else 36.dp, label = "playCorner")
-            PlainTooltipBox(tooltip = { Text(label) }) {
-                FilledIconButton(
-                    onClick = { if (mine) player.toggle() else player.open(book.id) },
-                    shape = RoundedCornerShape(corner),
-                    modifier = Modifier.size(width = 88.dp, height = 72.dp),
-                ) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = label, modifier = Modifier.size(36.dp))
-                }
-            }
-            Round(Icons.Default.Forward30, stringResource(R.string.audiobook_ahead_30), mine) { player.seekBy(30_000) }
-            Control(Icons.Default.SkipNext, stringResource(R.string.audiobook_next_chapter), mine && s.chapter < s.chapters.size - 1) { player.nextChapter() }
-        }
+                ),
+            enabled = mine,
+            prevLabel = stringResource(R.string.audiobook_prev_chapter),
+            prevEnabled = mine,
+            nextLabel = stringResource(R.string.audiobook_next_chapter),
+            nextEnabled = mine && s.chapter < s.chapters.size - 1,
+            onPrev = { player.previousChapter() },
+            onBack = { player.seekBy(-10_000) },
+            onToggle = { if (mine) player.toggle() else player.open(book.id) },
+            onAhead = { player.seekBy(30_000) },
+            onNext = { player.nextChapter() },
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(FeederTokens.Space.sm), modifier = Modifier.padding(top = FeederTokens.Space.lg)) {
             SpeedButton(if (mine) s.speed else 1f, enabled = mine) { player.setSpeed(it) }
@@ -719,65 +676,10 @@ private fun NowPlaying(
 }
 
 @Composable
-internal fun Control(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    PlainTooltipBox(tooltip = { Text(label) }) {
-        IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = label) }
-    }
-}
-
-@Composable
-internal fun Round(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    PlainTooltipBox(tooltip = { Text(label) }) {
-        FilledTonalIconButton(onClick = onClick, enabled = enabled, shape = CircleShape, modifier = Modifier.size(56.dp)) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(28.dp))
-        }
-    }
-}
-
-@Composable
-internal fun SpeedButton(
-    speed: Float,
-    enabled: Boolean,
-    onPick: (Float) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        FilledTonalButton(onClick = { open = true }, enabled = enabled) {
-            Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(FeederTokens.Space.sm))
-            Text("${stringResource(R.string.audiobook_speed)} ${speedText(speed)}")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            SPEEDS.forEach { v ->
-                DropdownMenuItem(
-                    text = { Text(speedText(v)) },
-                    leadingIcon = { if (kotlin.math.abs(v - speed) < 0.01f) Icon(Icons.Default.Check, contentDescription = null) },
-                    onClick = {
-                        open = false
-                        onPick(v)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SleepButton(
     s: AudiobookState,
     player: AudiobookPlayer,
 ) {
-    var open by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.sleepEndsAt) {
         while (s.sleepEndsAt > 0) {
@@ -791,39 +693,32 @@ internal fun SleepButton(
             s.sleepEndsAt > 0 -> AudiobookRules.clock(s.sleepEndsAt - now)
             else -> stringResource(R.string.audiobook_sleep)
         }
-    Box {
-        FilledTonalButton(onClick = { open = true }) {
-            Icon(Icons.Default.Bedtime, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(FeederTokens.Space.sm))
-            Text(text)
+    SleepMenuButton(text) { close ->
+        if (s.sleepEndsAt > 0) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_add)) }, onClick = {
+                close()
+                player.extendSleep()
+            })
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (s.sleepEndsAt > 0) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_add)) }, onClick = {
-                    open = false
-                    player.extendSleep()
-                })
-            }
-            SLEEP_MINUTES.forEach { m ->
-                DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_minutes, m)) }, onClick = {
-                    open = false
-                    player.setSleep(m)
-                })
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.audiobook_sleep_chapter)) },
-                leadingIcon = { if (s.sleepEndOfChapter) Icon(Icons.Default.Check, contentDescription = null) },
-                onClick = {
-                    open = false
-                    player.setSleep(0)
-                },
-            )
-            if (s.sleepOn) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_off)) }, onClick = {
-                    open = false
-                    player.cancelSleep()
-                })
-            }
+        PLAYER_SLEEP_MINUTES.forEach { m ->
+            DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_minutes, m)) }, onClick = {
+                close()
+                player.setSleep(m)
+            })
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.audiobook_sleep_chapter)) },
+            leadingIcon = { if (s.sleepEndOfChapter) Icon(Icons.Default.Check, contentDescription = null) },
+            onClick = {
+                close()
+                player.setSleep(0)
+            },
+        )
+        if (s.sleepOn) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.audiobook_sleep_off)) }, onClick = {
+                close()
+                player.cancelSleep()
+            })
         }
     }
 }

@@ -578,6 +578,7 @@
   <string name="player_sleep_minutes">%1$d minutes</string>
   <string name="player_sleep_end_of_video">End of video</string>
   <string name="player_sleep_left">%1$d min</string>
+  <string name="player_restart">Back to the start</string>
   <string name="player_chapters">Chapters</string>
   <string name="player_play">Play</string>
   <string name="player_pause">Pause</string>
