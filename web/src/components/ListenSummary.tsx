@@ -174,17 +174,17 @@ export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audio
           <p className="muted ls-share-hint">{canShareFiles ? 'Tap the picture to share it' : 'Sized 9:16 for WhatsApp status and Instagram stories'}</p>
           <div className="ls-share-targets">
             {canShareFiles ? (
-              <button type="button" className="ls-target" onClick={share} disabled={busy || cover === undefined}>
-                <span className="ls-target-icon"><Icon name="share" size={22} /></span>
+              <button type="button" className="icon-btn labeled round" onClick={share} disabled={busy || cover === undefined}>
+                <span className="icon-btn-circle"><Icon name="share" size={22} /></span>
                 Share…
               </button>
             ) : null}
-            <button type="button" className="ls-target" onClick={save} disabled={busy || cover === undefined}>
-              <span className="ls-target-icon"><Icon name="download" size={22} /></span>
+            <button type="button" className="icon-btn labeled round" onClick={save} disabled={busy || cover === undefined}>
+              <span className="icon-btn-circle"><Icon name="download" size={22} /></span>
               Save image
             </button>
-            <button type="button" className="ls-target" onClick={copy} disabled={busy || cover === undefined}>
-              <span className="ls-target-icon"><Icon name="copy" size={22} /></span>
+            <button type="button" className="icon-btn labeled round" onClick={copy} disabled={busy || cover === undefined}>
+              <span className="icon-btn-circle"><Icon name="copy" size={22} /></span>
               Copy
             </button>
           </div>

@@ -337,6 +337,25 @@ a {
   border-radius: var(--r-lg);
   font-size: var(--fs-xs);
 }
+/* Labeled icon button whose icon sits in a big tonal circle (share targets, like an app share sheet) */
+.icon-btn.labeled.round {
+  height: auto;
+  gap: var(--sp-2);
+  padding: 0;
+  background: none;
+}
+.icon-btn.labeled.round .icon-btn-circle {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.icon-btn.labeled.round:hover:not(:disabled) { background: none; }
+.icon-btn.labeled.round:hover:not(:disabled) .icon-btn-circle { filter: brightness(0.96); }
+:root[data-theme='paper'] .icon-btn.labeled.round .icon-btn-circle { background: var(--surface); border: 1px solid var(--text); }
 .pane-bar {
   display: flex;
   align-items: center;
@@ -15845,12 +15864,6 @@ html.offline-on #root {
 .ls-share-pic { display: contents; cursor: pointer; }
 .ls-share-pic:focus-visible .ls-share-canvas { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ls-share-targets { display: flex; justify-content: center; gap: var(--sp-5); }
-.ls-target { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); background: none; border: 0; padding: 0; color: var(--text-2); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
-.ls-target-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--text); }
-.ls-target:hover .ls-target-icon { filter: brightness(0.96); }
-.ls-target:disabled { cursor: default; opacity: 1; }
-.ls-target:disabled .ls-target-icon { background: var(--disabled-bg); color: var(--disabled-ink); }
-[data-theme='paper'] .ls-target-icon { background: var(--surface); border: 1px solid var(--text); }
 [data-theme='paper'] .ls-bar-fill:not(.none) { background: var(--text); }
 [data-theme='paper'] .ls-tile { background: transparent; border: 1px solid var(--border); }
 [data-theme='paper'] .ls-ring-track { stroke: var(--border); }

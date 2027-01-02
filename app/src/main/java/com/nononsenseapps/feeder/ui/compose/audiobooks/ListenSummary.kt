@@ -34,13 +34,14 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -295,54 +297,60 @@ internal fun ListenShareSheet(
                 modifier = Modifier.padding(vertical = FeederTokens.Space.md),
             )
             Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+                val ready = picture != null
                 for (app in apps) {
-                    ShareTarget(app.label) {
-                        Image(
-                            app.icon.asImageBitmap(),
-                            contentDescription = null,
-                            colorFilter = greyscale,
-                            modifier =
-                                Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = picture != null, onClickLabel = app.label) { send(app.pkg) },
-                        )
+                    ShareTarget(app.label, enabled = ready, onClick = { send(app.pkg) }) {
+                        Image(app.icon.asImageBitmap(), contentDescription = null, colorFilter = greyscale, modifier = Modifier.fillMaxSize())
                     }
                 }
-                ShareTarget(stringResource(R.string.listen_share_save)) {
-                    FilledTonalIconButton(
-                        enabled = picture != null,
-                        onClick = {
-                            val bmp = picture ?: return@FilledTonalIconButton
-                            scope.launch {
-                                val ok = saveListenPicture(context, title, bmp)
-                                Toast.makeText(context, if (ok) R.string.listen_share_saved else R.string.listen_share_save_failed, Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.size(56.dp),
-                    ) { Icon(Icons.Default.Download, contentDescription = null) }
-                }
-                ShareTarget(stringResource(R.string.listen_share_more)) {
-                    FilledTonalIconButton(enabled = picture != null, onClick = { send(null) }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Default.Share, contentDescription = null)
+                ShareTarget(stringResource(R.string.listen_share_save), enabled = ready, onClick = {
+                    val bmp = picture ?: return@ShareTarget
+                    scope.launch {
+                        val ok = saveListenPicture(context, title, bmp)
+                        Toast.makeText(context, if (ok) R.string.listen_share_saved else R.string.listen_share_save_failed, Toast.LENGTH_SHORT).show()
                     }
+                }) { Icon(Icons.Default.Download, contentDescription = null) }
+                ShareTarget(stringResource(R.string.listen_share_more), enabled = ready, onClick = { send(null) }) {
+                    Icon(Icons.Default.Share, contentDescription = null)
                 }
             }
         }
     }
 }
 
-/** A round button with its name under it; the name is what TalkBack reads. */
+/** A round target with its name under it. The whole target is one button, named by its label for TalkBack. */
 @Composable
 private fun ShareTarget(
     label: String,
-    button: @Composable () -> Unit,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(80.dp).semantics(mergeDescendants = true) { contentDescription = label },
+        modifier =
+            Modifier
+                .width(80.dp)
+                .clip(RoundedCornerShape(FeederTokens.Radius.lg))
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(vertical = FeederTokens.Space.xs)
+                .semantics(mergeDescendants = true) { contentDescription = label },
     ) {
-        button()
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides
+                    if (enabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) { icon() }
+        }
         Text(
             label,
             style = MaterialTheme.typography.bodySmall,
