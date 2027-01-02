@@ -23,7 +23,8 @@ import { db, type HistoryEvent } from './db'
 import { thisDevice } from './device'
 import { noteFromEvent } from './recent'
 
-export type HistoryKind = 'audiobook' | 'ebook' | 'zim'
+/** 'podcast': an episode played or paused, i = the item's id (the Android app's article key) */
+export type HistoryKind = 'audiobook' | 'ebook' | 'zim' | 'podcast'
 export type HistoryAction = 'play' | 'pause' | 'open' | 'close'
 
 export interface HistoryValue {
@@ -114,6 +115,11 @@ export function historyOf(c: HistoryKind, i: string): Promise<HistoryEvent[]> {
   return db.history.where('[item+at]').between([item, 0], [item, Infinity]).reverse().toArray()
 }
 
+/** Every event of one kind (all podcast episodes played), oldest first. */
+export function historyOfKind(c: HistoryKind): Promise<HistoryEvent[]> {
+  return db.history.where('[item+at]').between([`${c}:`, 0], [`${c}:\uffff`, Infinity]).sortBy('at')
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sync
 
@@ -133,7 +139,7 @@ export function historyValue(e: HistoryEvent): HistoryValue {
   return v
 }
 
-const KINDS = new Set(['audiobook', 'ebook', 'zim'])
+const KINDS = new Set(['audiobook', 'ebook', 'zim', 'podcast'])
 const ACTIONS = new Set(['play', 'pause', 'open', 'close'])
 
 /** An event from another device, or null when it can't be read. */

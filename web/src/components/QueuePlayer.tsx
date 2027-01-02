@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { historyOfKind } from '../lib/history'
+import { listenStats } from '../lib/listenShare'
+import { ListenShareDialog, ListenSummary, PlayerHeader, useMinute } from './ListenSummary'
 import { feedDisplayTitle, type Feed, type Item } from '../lib/db'
 import { playQueue, useQueue } from '../lib/playqueue'
 import { readAloud, type ReadAloudState } from '../lib/readaloud'
@@ -20,6 +24,7 @@ interface Props {
   readRate: number
   onReadRate: (rate: number) => void
   onOpenArticle: (id: string) => void
+  toast?: (m: string) => void
 }
 
 /**
@@ -39,6 +44,10 @@ export function QueuePlayer(p: Props) {
   const feed = item ? p.feeds.get(item.feedUrl) : undefined
   const [paras, setParas] = useState<{ id: string; list: string[] } | null>(null)
   const byId = useMemo(() => new Map(p.items.map((i) => [i.id, i])), [p.items])
+  // The audiobook player's listening card for podcasts: every episode's plays and pauses
+  const podcastEvents = useLiveQuery(() => (q.kind === 'podcast' && open ? historyOfKind('podcast') : []), [q.kind, open, q.status])
+  const minute = useMinute()
+  const [sharing, setSharing] = useState(false)
 
   // Escape leaves car mode
   useEffect(() => {
@@ -101,6 +110,9 @@ export function QueuePlayer(p: Props) {
       </span>
     )
   const nextItem = byId.get(q.ids[q.index + 1] ?? '')
+  // The episode's picture, else its show's
+  const artwork = item?.imageUrl || feed?.imageUrl || null
+  const stats = listenStats(podcastEvents ?? [], { f: fraction, atMs: q.position * 1000, lengthMs: q.duration * 1000, chapters: [], rate: q.audioRate }, minute * 60_000)
 
   const controls = (big: boolean) => (
     <div className={`qp-controls${big ? ' big' : ''}`}>
@@ -108,15 +120,15 @@ export function QueuePlayer(p: Props) {
         <Icon name="skipPrev" size={big ? 34 : 22} />
         {big ? <span>Previous</span> : null}
       </button>
-      <button className="qp-btn" onClick={() => playQueue.seekBy(isArticle ? -10 : -15)} aria-label={isArticle ? 'Back a bit' : 'Back 15 seconds'}>
+      <button className="qp-btn" onClick={() => playQueue.seekBy(-10)} aria-label={isArticle ? 'Back a bit' : 'Back 10 seconds'}>
         <Icon name="replay10" size={big ? 34 : 22} />
-        {big ? <span>{isArticle ? 'Back' : '15 s'}</span> : null}
+        {big ? <span>{isArticle ? 'Back' : '10 s'}</span> : null}
       </button>
       <button className="qp-btn play" onClick={() => playQueue.toggle()} aria-label={playing ? 'Pause' : 'Play'}>
         <Icon name={playing ? 'pause' : 'play'} size={big ? 56 : 26} />
       </button>
       <button className="qp-btn" onClick={() => playQueue.seekBy(isArticle ? 10 : 30)} aria-label={isArticle ? 'Ahead a bit' : 'Ahead 30 seconds'}>
-        <Icon name="forward10" size={big ? 34 : 22} />
+        <Icon name={isArticle ? 'forward10' : 'forward30'} size={big ? 34 : 22} />
         {big ? <span>{isArticle ? 'Ahead' : '30 s'}</span> : null}
       </button>
       <button className="qp-btn" onClick={() => void playQueue.next()} aria-label="Next" disabled={q.index >= q.ids.length - 1}>
@@ -143,6 +155,14 @@ export function QueuePlayer(p: Props) {
 
   return (
     <>
+      {sharing && item ? (
+        <ListenShareDialog
+          book={{ title: item.title, author: feedDisplayTitle(feed), cover: artwork }}
+          stats={stats}
+          onClose={() => setSharing(false)}
+          toast={p.toast ?? (() => undefined)}
+        />
+      ) : null}
       <div
         className={`queue-player${open ? ' open' : ''}${car ? ` car${isArticle ? ' car-article' : ''}` : ''}`}
         role={car ? 'dialog' : 'region'}
@@ -193,7 +213,29 @@ export function QueuePlayer(p: Props) {
                 {!paras || paras.id !== id ? <p className="muted">Loading the article…</p> : null}
               </div>
             ) : (
-              <div className="qp-art">{thumb(item, 220)}</div>
+              q.kind === 'podcast' && item ? (
+                <div className="qp-listen" data-scroll>
+                  <PlayerHeader
+                    art={
+                      artwork ? (
+                        <img className="ls-art" src={artwork} alt="" />
+                      ) : (
+                        <span className="ls-art qp-thumb gen">
+                          <Icon name="headphones" size={48} />
+                        </span>
+                      )
+                    }
+                    title={item.title}
+                    subtitle={feedDisplayTitle(feed)}
+                  />
+                  <ListenSummary stats={stats} />
+                  <button type="button" className="mf-btn qp-share" onClick={() => setSharing(true)}>
+                    <Icon name="share" size={18} /> Share listening
+                  </button>
+                </div>
+              ) : (
+                <div className="qp-art">{thumb(item, 220)}</div>
+              )
             )}
           </div>
           <div className="qp-queue">

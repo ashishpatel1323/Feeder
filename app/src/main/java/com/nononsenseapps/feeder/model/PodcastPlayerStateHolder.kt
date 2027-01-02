@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.nononsenseapps.feeder.R
+import com.nononsenseapps.feeder.model.history.ItemHistory
 import com.nononsenseapps.feeder.util.logDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,14 +49,20 @@ class PodcastPlayerStateHolder(
     /** Told the item id of each episode started here, for History. */
     var onPlay: ((Long) -> Unit)? = null
 
-    /** The episode's title and its feed's, for Android's media controls. */
-    var titleOf: (suspend (Long) -> Pair<String, String>?)? = null
+    /** The episode's title, feed, picture and key, for Android's media controls and History. */
+    var infoOf: (suspend (Long) -> PodcastEpisodeInfo?)? = null
+
+    /** Notes a play or pause of the episode ([ItemHistory], like audiobooks): what the listening card counts. */
+    var onHistory: ((PodcastEpisodeInfo, String, Int, Int, String) -> Unit)? = null
 
     /** What Android's media controls show for the episode playing */
-    var title: String = ""
+    var info: PodcastEpisodeInfo? = null
         private set
-    var feedTitle: String = ""
-        private set
+    val title: String get() = info?.title.orEmpty()
+    val feedTitle: String get() = info?.feedTitle.orEmpty()
+
+    // A play noted in History without its pause yet
+    private var noted = false
 
     // The media session's view of this player (LooseMediaService), made on the main thread
     private var sessionPlayer: PodcastSessionPlayer? = null
@@ -74,6 +81,7 @@ class PodcastPlayerStateHolder(
         }
 
         reportPosition()
+        notePause(REASON_CLOSED)
         releaseCurrentPlayer()
         startAtMillis = (startAtSeconds * 1000).toInt().coerceAtLeast(0)
         _playerState.value =
@@ -88,14 +96,15 @@ class PodcastPlayerStateHolder(
 
         initializePlayer(link)
         itemId?.let { onPlay?.invoke(it) }
-        title = ""
-        feedTitle = ""
+        info = null
         if (itemId != null) {
             coroutineScope.launch {
-                runCatching { titleOf?.invoke(itemId) }.getOrNull()?.let { (t, f) ->
+                runCatching { infoOf?.invoke(itemId) }.getOrNull()?.let { i ->
                     if (_playerState.value.itemId != itemId) return@let
-                    title = t
-                    feedTitle = f
+                    info = i
+                    // The feed's length until the file tells its own
+                    if (i.lengthMs > 0) _playerState.update { if (it.durationMillis <= 0) it.copy(durationMillis = i.lengthMs.toInt()) else it }
+                    if (_playerState.value.isPlaying) notePlay()
                     withContext(Dispatchers.Main) { sessionPlayer?.refresh() }
                 }
             }
@@ -103,7 +112,7 @@ class PodcastPlayerStateHolder(
     }
 
     init {
-        com.nononsenseapps.feeder.model.audiobooks.AudioFocusHooks.pausePodcast = { if (_playerState.value.isPlaying) pause() }
+        com.nononsenseapps.feeder.model.audiobooks.AudioFocusHooks.pausePodcast = { if (_playerState.value.isPlaying) pause(REASON_FOCUS) }
         followForMediaSession()
     }
 
@@ -146,6 +155,7 @@ class PodcastPlayerStateHolder(
         applySpeed(player)
         startProgressUpdates()
         _playerState.update { it.copy(isPlaying = true) }
+        notePlay()
     }
 
     /** Playback speed, kept for the next episode too. Applied when playing (setting it while paused would start playback). */
@@ -169,7 +179,7 @@ class PodcastPlayerStateHolder(
         sleepJob =
             coroutineScope.launch {
                 delay(minutes * 60_000L)
-                pause()
+                pause(REASON_SLEEP)
                 _playerState.update { it.copy(sleepEndsAtMillis = null) }
             }
     }
@@ -178,17 +188,19 @@ class PodcastPlayerStateHolder(
         runCatching { player.playbackParams = player.playbackParams.setSpeed(speed) }
     }
 
-    fun pause() {
+    fun pause(reason: String = REASON_APP) {
         mediaPlayer?.pause()
         reportPosition()
         stopProgressUpdates()
         _playerState.update { it.copy(isPlaying = false) }
+        notePause(reason)
     }
 
     fun stop() {
         sleepJob?.cancel()
         sleepJob = null
         reportPosition()
+        notePause(REASON_CLOSED)
         releaseCurrentPlayer()
         _playerState.value = PodcastPlayerState(speed = speed)
     }
@@ -200,7 +212,7 @@ class PodcastPlayerStateHolder(
             return
         }
 
-        val targetPosition = (player.currentPosition + deltaMillis).coerceIn(0, player.duration.coerceAtLeast(0))
+        val targetPosition = clampSeek(player, player.currentPosition + deltaMillis)
         player.seekTo(targetPosition)
         _playerState.update { it.copy(positionMillis = targetPosition) }
     }
@@ -212,9 +224,35 @@ class PodcastPlayerStateHolder(
             return
         }
 
-        val targetPosition = positionMillis.coerceIn(0, player.duration.coerceAtLeast(0))
+        val targetPosition = clampSeek(player, positionMillis)
         player.seekTo(targetPosition)
         _playerState.update { it.copy(positionMillis = targetPosition) }
+    }
+
+    /** Within the episode; a stream that doesn't tell its length is only kept from going below 0. */
+    private fun clampSeek(
+        player: MediaPlayer,
+        ms: Int,
+    ): Int = if (player.duration > 0) ms.coerceIn(0, player.duration) else ms.coerceAtLeast(0)
+
+    /** Length of the episode: the file's, or the feed's when the file doesn't say. */
+    private fun lengthOf(player: MediaPlayer): Int = player.duration.takeIf { it > 0 } ?: info?.lengthMs?.toInt() ?: 0
+
+    private fun notePlay() {
+        val i = info ?: return
+        if (noted) return
+        noted = true
+        val s = _playerState.value
+        onHistory?.invoke(i, ItemHistory.PLAY, s.positionMillis, s.durationMillis, "")
+    }
+
+    private fun notePause(reason: String) {
+        if (!noted) return
+        noted = false
+        val i = info ?: return
+        val s = _playerState.value
+        val pos = mediaPlayer?.runCatching { currentPosition }?.getOrNull() ?: s.positionMillis
+        onHistory?.invoke(i, ItemHistory.PAUSE, pos.coerceAtLeast(0), s.durationMillis, reason)
     }
 
     fun shutdown() {
@@ -243,11 +281,13 @@ class PodcastPlayerStateHolder(
                                 isLoading = false,
                                 isBuffering = false,
                                 isPlaying = true,
-                                canSeek = player.duration > 0,
-                                durationMillis = player.duration.coerceAtLeast(0),
+                                // MediaPlayer seeks a prepared stream even when it doesn't know its length
+                                canSeek = true,
+                                durationMillis = lengthOf(player),
                                 errorMessage = null,
                             )
                         }
+                        notePlay()
                         startProgressUpdates()
                     }
                     setOnCompletionListener { player ->
@@ -263,6 +303,7 @@ class PodcastPlayerStateHolder(
                                 positionMillis = player.duration.coerceAtLeast(0),
                             )
                         }
+                        notePause(REASON_END)
                     }
                     setOnInfoListener { _, what, _ ->
                         when (what) {
@@ -290,6 +331,7 @@ class PodcastPlayerStateHolder(
                                 errorMessage = application.getString(R.string.audio_playback_failed),
                             )
                         }
+                        notePause(REASON_ERROR)
                         true
                     }
 
@@ -322,7 +364,7 @@ class PodcastPlayerStateHolder(
                     _playerState.update {
                         it.copy(
                             positionMillis = player.currentPosition.coerceAtLeast(0),
-                            durationMillis = player.duration.coerceAtLeast(0),
+                            durationMillis = lengthOf(player),
                         )
                     }
                     // Often enough for transcript lines to change on time
@@ -359,8 +401,30 @@ class PodcastPlayerStateHolder(
 
     companion object {
         private const val LOG_TAG = "FEEDER_PODCAST"
+
+        // Why playback paused, in History (the audiobook player's words)
+        const val REASON_APP = "app"
+        const val REASON_NOTIFICATION = "notification"
+        const val REASON_SLEEP = "sleep"
+        const val REASON_END = "end"
+        const val REASON_FOCUS = "focus"
+        const val REASON_CLOSED = "closed"
+        const val REASON_ERROR = "error"
     }
 }
+
+/** An episode as Android's media controls, the Now playing sheet and History need it. */
+@Immutable
+data class PodcastEpisodeInfo(
+    val title: String,
+    val feedTitle: String,
+    /** The episode's picture, else its feed's; null when neither has one */
+    val artwork: String?,
+    /** Feed URL + newline + guid: History's id for it, the same on every device */
+    val key: String,
+    /** The feed's stated length, ms (0 when not given) */
+    val lengthMs: Long,
+)
 
 @Immutable
 data class PodcastPlayerState(

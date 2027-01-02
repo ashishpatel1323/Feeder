@@ -1845,6 +1845,7 @@ export default function App() {
         feeds={feeds}
         readRate={settings.readAloudRate}
         onReadRate={(r) => void updateSettings({ readAloudRate: r })}
+        toast={toast}
         onOpenArticle={(id) => {
           showPlaylists(null)
           showYouTube(null)

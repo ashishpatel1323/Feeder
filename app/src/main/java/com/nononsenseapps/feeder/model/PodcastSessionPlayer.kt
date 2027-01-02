@@ -1,5 +1,6 @@
 package com.nononsenseapps.feeder.model
 
+import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,13 +14,19 @@ import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * The article's podcast bar ([PodcastPlayerStateHolder], an Android MediaPlayer) as a media3
- * Player, so [LooseMediaService] can give it a media session: play / pause, seek and ±15/30 s
- * from the media panel, lock screen, headset and Bluetooth.
+ * Player, so [LooseMediaService] can give it a media session: the episode's picture, play / pause,
+ * seek and back 10 / ahead 30 s from the media panel, lock screen, headset and Bluetooth.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PodcastSessionPlayer(
     private val holder: PodcastPlayerStateHolder,
-) : SimpleBasePlayer(Looper.getMainLooper()) {
+) : SimpleBasePlayer(Looper.getMainLooper()),
+    LooseMediaSkips {
+    override val backMs = 10_000
+    override val aheadMs = 30_000
+
+    override fun skip(ms: Int) = holder.seekBy(ms)
+
     /** Call on the main thread when the holder's state changed. */
     fun refresh() = invalidateState()
 
@@ -46,8 +53,8 @@ class PodcastSessionPlayer(
                                 )
                             }
                         }.build(),
-                ).setSeekBackIncrementMs(15_000)
-                .setSeekForwardIncrementMs(30_000)
+                ).setSeekBackIncrementMs(backMs.toLong())
+                .setSeekForwardIncrementMs(aheadMs.toLong())
         if (!s.isVisible) {
             return builder
                 .setPlaybackState(Player.STATE_IDLE)
@@ -66,6 +73,7 @@ class PodcastSessionPlayer(
                                 .Builder()
                                 .setTitle(holder.title.ifBlank { null })
                                 .setArtist(holder.feedTitle.ifBlank { null })
+                                .setArtworkUri(holder.info?.artwork?.let(Uri::parse))
                                 .build(),
                         ).build(),
                 ).setDurationUs(if (s.durationMillis > 0) s.durationMillis * 1000L else C.TIME_UNSET)
@@ -88,7 +96,7 @@ class PodcastSessionPlayer(
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        if (playWhenReady) holder.play() else holder.pause()
+        if (playWhenReady) holder.play() else holder.pause(PodcastPlayerStateHolder.REASON_NOTIFICATION)
         return Futures.immediateVoidFuture()
     }
 

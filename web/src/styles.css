@@ -6093,6 +6093,15 @@ label.check.inline {
   align-items: center;
   justify-content: center;
 }
+/* A podcast in the open panel: the audiobook player's header and listening card */
+.qp-listen {
+  height: 100%;
+  overflow: auto;
+  padding: 0 var(--sp-2) var(--sp-4) 0;
+}
+.qp-listen .ls-card { margin-top: var(--sp-3); }
+.qp-listen .qp-share { margin-top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); }
+.qp-listen .ls-art.gen { display: grid; place-items: center; }
 .qp-queue {
   min-height: 0;
   overflow: auto;

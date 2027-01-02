@@ -334,7 +334,7 @@ export interface HistoryEvent {
   id: string
   /** "kind:item id", for looking up one item's history */
   item: string
-  c: 'audiobook' | 'ebook' | 'zim'
+  c: 'audiobook' | 'ebook' | 'zim' | 'podcast'
   i: string
   a: 'play' | 'pause' | 'open' | 'close'
   r?: string

@@ -83,7 +83,7 @@ data class HistoryEvent(
             )
         }
 
-        val KINDS = setOf(ItemHistory.AUDIOBOOK, ItemHistory.EBOOK, ItemHistory.ZIM)
+        val KINDS = setOf(ItemHistory.AUDIOBOOK, ItemHistory.EBOOK, ItemHistory.ZIM, ItemHistory.PODCAST)
         val ACTIONS = setOf(ItemHistory.PLAY, ItemHistory.PAUSE, ItemHistory.OPEN, ItemHistory.CLOSE)
     }
 }
@@ -224,6 +224,9 @@ class ItemHistory private constructor(
         const val AUDIOBOOK = "audiobook"
         const val EBOOK = "ebook"
         const val ZIM = "zim"
+
+        /** A podcast episode played or paused; i is its article key (feed URL + newline + guid, the web app's item id) */
+        const val PODCAST = "podcast"
         const val PLAY = "play"
         const val PAUSE = "pause"
         const val OPEN = "open"

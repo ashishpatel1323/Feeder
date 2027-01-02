@@ -621,21 +621,14 @@ private fun NowPlaying(
     val playing = mine && (s.isPlaying || s.loading)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.sm)) {
         // Cover beside the title and chapter (prototype A); the listening card comes after the controls
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Cover(cover, book.title, Modifier.size(120.dp))
-            Column(Modifier.weight(1f).padding(start = FeederTokens.Space.lg)) {
-                Text(book.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (book.author.isNotBlank()) {
-                    Text(book.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val chapterNo = stats?.let { ListenShare.chapterText(context, it) }.orEmpty()
-                if (chapterNo.isNotEmpty()) {
-                    Text(chapterNo, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = FeederTokens.Space.sm))
-                }
-                val name = stats?.chapterTitle?.takeIf { it.isNotBlank() } ?: if (chapterNo.isEmpty() && mine) s.currentChapter?.title else null
-                if (name != null) Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        val chapterNo = stats?.let { ListenShare.chapterText(context, it) }.orEmpty()
+        PlayerHeader(
+            cover = cover,
+            title = book.title,
+            subtitle = book.author,
+            chapterNo = chapterNo,
+            chapterName = stats?.chapterTitle?.takeIf { it.isNotBlank() } ?: if (chapterNo.isEmpty() && mine) s.currentChapter?.title else null,
+        )
 
         // The chapter's seek bar, wavy while playing
         val len = if (mine) s.chapterLengthMs else 0L

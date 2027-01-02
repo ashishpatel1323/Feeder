@@ -15,6 +15,7 @@ import { articleVideoId } from './youtube'
 import { resumeAt, saveVideoPos } from './videopos'
 import { rememberDuration } from './downloads'
 import { noteItemOpened } from './recent'
+import { clockText, recordHistory } from './history'
 
 export type QueueStatus = 'idle' | 'loading' | 'playing' | 'paused'
 
@@ -59,6 +60,8 @@ class PlayQueue {
   /** The item now playing, for the bar and the media session. */
   current: Item | null = null
   feedTitle = ''
+  /** The playing item's feed picture, for the lock screen when the episode has none */
+  feedImage = ''
   /** Shown when something goes wrong or an item is skipped. */
   onMessage: ((msg: string, action?: { label: string; run: () => void }) => void) | null = null
 
@@ -119,9 +122,13 @@ class PlayQueue {
       const vid = this.current && articleVideoId(this.current)
       if (vid && Number.isFinite(a.duration)) rememberDuration(vid, a.duration)
     })
-    a.addEventListener('playing', () => this.set({ status: 'playing' }))
+    a.addEventListener('playing', () => {
+      this.set({ status: 'playing' })
+      this.noteEpisode('play')
+    })
     a.addEventListener('pause', () => {
       if (this.state.kind !== 'article' && this.state.status === 'playing') this.set({ status: 'paused' })
+      this.noteEpisode('pause', a.ended ? 'end' : 'app')
     })
     a.addEventListener('ended', () => void this.finishCurrent())
     a.addEventListener('error', () => {
@@ -133,8 +140,25 @@ class PlayQueue {
     return a
   }
 
+  /**
+   * A podcast episode's plays and pauses in History, as the audiobook player notes them: what
+   * the Now playing panel's listening card counts (this week, streak, minutes a day).
+   */
+  private noted = false
+  private noteEpisode(a: 'play' | 'pause', r = '') {
+    const item = this.current
+    const audio = this.audio
+    if (!item || !audio || this.state.kind !== 'podcast') return
+    if (a === 'play' ? this.noted : !this.noted) return
+    this.noted = a === 'play'
+    const ms = Math.round(audio.currentTime * 1000)
+    const len = (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : this.state.duration) * 1000
+    void recordHistory('podcast', item.id, a, { p: clockText(ms), s: item.title, f: len > 0 ? Math.min(1, ms / len) : undefined, x: `0:${ms}` }, r || undefined).catch(() => undefined)
+  }
+
   private stopAudio() {
     if (!this.audio) return
+    this.noteEpisode('pause', 'closed')
     const id = this.currentId
     if (id && this.audio.currentTime > 0 && this.state.kind !== 'article') void saveVideoPos(id, this.audio.currentTime, this.audio.duration)
     this.audio.pause()
@@ -162,6 +186,7 @@ class PlayQueue {
     const kind = itemKind(item, kinds[item.feedUrl])
     this.current = item
     this.feedTitle = feedDisplayTitle(feed) || ''
+    this.feedImage = feed?.imageUrl ?? ''
     this.set({ kind, status: 'loading', position: 0, duration: item.duration ?? 0 })
     // History: played (from a playlist when the queue is one)
     void noteItemOpened(id, this.state.playlistId ? { playlistId: this.state.playlistId, playlistName: this.state.name } : null).catch(() => undefined)
@@ -212,13 +237,14 @@ class PlayQueue {
       title: item.title,
       artist: this.feedTitle || 'Feeder',
       album: this.state.name || 'Feeder playlist',
-      artwork: item.imageUrl ? [{ src: item.imageUrl }] : [],
+      // The episode's picture, else its feed's (the Android media card does the same)
+      artwork: item.imageUrl || this.feedImage ? [{ src: (item.imageUrl || this.feedImage)! }] : [],
     })
     const handlers: [MediaSessionAction, (() => void) | null][] = [
       ['play', () => this.toggle(true)],
       ['pause', () => this.toggle(false)],
       ['stop', () => this.stop()],
-      ['seekbackward', () => this.seekBy(-15)],
+      ['seekbackward', () => this.seekBy(-10)],
       ['seekforward', () => this.seekBy(30)],
       ['previoustrack', () => this.prev()],
       ['nexttrack', () => void this.next(false)],
