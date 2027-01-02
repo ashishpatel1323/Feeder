@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleSync2, MemoryStore, type SyncRecord } from '../../../server/sync2'
 import { db } from '../db'
 import { decryptString, encryptString } from '../crypto'
-import { byDay, clockText, eventFromValue, historyOf, recordHistory, reasonText } from '../history'
+import { byDay, clockText, eventFromValue, historyOf, historyOfKind, recordHistory, reasonText } from '../history'
 import { deriveKeys, joinSync, recordId, syncNow, type Payload } from '../sync2'
 
 const CODE = 'ab'.repeat(32)
@@ -98,5 +98,20 @@ describe('history', () => {
     expect(h[0].synced).toBe(1)
     expect((await syncNow())?.sent).toBe(0)
     expect(eventFromValue('x', { c: 'zim', i: 'z', a: 'open' }, 77)?.at).toBe(77)
+  })
+
+  it('keeps podcast plays from other devices and lists every episode of the kind', async () => {
+    await joinSync(CODE, KEY)
+    const other = await otherDevice()
+    await other.push({ k: 'history', key: 'pc-1', v: { c: 'podcast', i: 'https://f.example/rss\nep1', a: 'play', at: 1000, p: '00:00', dv: 'phone', dn: 'Pixel 8' }, ts: 1000 })
+    await other.push({ k: 'history', key: 'pc-2', v: { c: 'podcast', i: 'https://f.example/rss\nep2', a: 'play', at: 3000, dv: 'phone', dn: 'Pixel 8' }, ts: 3000 })
+    await syncNow()
+    await recordHistory('podcast', 'https://f.example/rss\nep1', 'pause', { p: '10:00', f: 0.2 }, 'app', 2000)
+    const all = await historyOfKind('podcast')
+    expect(all.map((e) => [e.i.split('\n')[1], e.a])).toEqual([
+      ['ep1', 'play'],
+      ['ep1', 'pause'],
+      ['ep2', 'play'],
+    ])
   })
 })

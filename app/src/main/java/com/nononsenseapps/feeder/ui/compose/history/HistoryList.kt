@@ -172,26 +172,61 @@ fun LazyListScope.historyItems(
                 modifier = Modifier.padding(start = FeederTokens.Space.md, top = FeederTokens.Space.lg, bottom = FeederTokens.Space.sm),
             )
         }
-        item(key = "card-${d.label}") {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FeederTokens.Radius.xl))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(vertical = FeederTokens.Space.sm),
-            ) {
-                d.events.forEachIndexed { k, e ->
-                    // The line down to the older event: solid while it was playing (or open), dotted while paused
-                    val older = d.events.getOrNull(k + 1)
-                    val line =
-                        when {
-                            older == null -> null
-                            older.a == ItemHistory.PLAY || older.a == ItemHistory.OPEN -> true
-                            else -> false
-                        }
-                    HistoryRow(e, onJump, line)
+        item(key = "card-${d.label}") { HistoryDayCard(d, onJump) }
+    }
+}
+
+/** History for a screen that scrolls as a whole (the podcast Now playing sheet): same day headers and cards. */
+@Composable
+fun HistoryDays(
+    days: List<HistoryDay>,
+    emptyText: Int,
+    onJump: ((HistoryEvent) -> Unit)?,
+) {
+    if (days.isEmpty()) {
+        Text(
+            stringResource(emptyText),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(FeederTokens.Space.md),
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        for (d in days) {
+            Text(
+                d.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = FeederTokens.Space.md, top = FeederTokens.Space.lg, bottom = FeederTokens.Space.sm),
+            )
+            HistoryDayCard(d, onJump)
+        }
+    }
+}
+
+@Composable
+private fun HistoryDayCard(
+    d: HistoryDay,
+    onJump: ((HistoryEvent) -> Unit)?,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(FeederTokens.Radius.xl))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(vertical = FeederTokens.Space.sm),
+    ) {
+        d.events.forEachIndexed { k, e ->
+            // The line down to the older event: solid while it was playing (or open), dotted while paused
+            val older = d.events.getOrNull(k + 1)
+            val line =
+                when {
+                    older == null -> null
+                    older.a == ItemHistory.PLAY || older.a == ItemHistory.OPEN -> true
+                    else -> false
                 }
-            }
+            HistoryRow(e, onJump, line)
         }
     }
 }

@@ -186,7 +186,9 @@ export async function noteMedia(m: { id: string; title: string; folder: string }
 }
 
 /** From history.ts: an audiobook played or paused, an ebook or ZIM site opened or closed. */
-export async function noteFromEvent(c: 'audiobook' | 'ebook' | 'zim', i: string, a: string, w: { p?: string; s?: string; f?: number; x?: string }): Promise<void> {
+export async function noteFromEvent(c: 'audiobook' | 'ebook' | 'zim' | 'podcast', i: string, a: string, w: { p?: string; s?: string; f?: number; x?: string }): Promise<void> {
+  // Episodes are noted when they start playing (noteItemOpened) and as their position moves
+  if (c === 'podcast') return
   const starts = a === 'open' || a === 'play'
   if (c === 'zim') {
     if (!w.x && starts) return noteZimPage(i, '', w.p ?? '')

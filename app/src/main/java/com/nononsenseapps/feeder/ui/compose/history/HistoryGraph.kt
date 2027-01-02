@@ -82,7 +82,7 @@ fun HistoryGraphCard(
     c: String,
     i: String,
     modifier: Modifier = Modifier,
-    /** An audiobook's chapters and length, for the chapter bar under the progress line */
+    /** An audiobook's chapters and length (a podcast episode's length), for the time left and chapter bar */
     chapters: List<Chapter> = emptyList(),
     bookLengthMs: Long = 0,
     /** An ebook's contents labels in reading order, for the chapters finished on the graphs */
@@ -116,7 +116,7 @@ fun HistoryGraphCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(minutesText(g.week), style = MaterialTheme.typography.titleLarge)
             Text(
-                stringResource(if (c == ItemHistory.AUDIOBOOK) R.string.history_graph_listening_week else R.string.history_graph_reading_week),
+                stringResource(if (c == ItemHistory.AUDIOBOOK || c == ItemHistory.PODCAST) R.string.history_graph_listening_week else R.string.history_graph_reading_week),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = FeederTokens.Space.xs).weight(1f),
@@ -484,7 +484,7 @@ private fun LeftToFinish(
         val page = if (c == ItemHistory.EBOOK) g.page else null
         val unit =
             when {
-                c == ItemHistory.AUDIOBOOK && bookLengthMs > 0 -> LeftUnit.MS
+                (c == ItemHistory.AUDIOBOOK || c == ItemHistory.PODCAST) && bookLengthMs > 0 -> LeftUnit.MS
                 page != null -> LeftUnit.PAGES
                 else -> LeftUnit.PCT
             }

@@ -21,7 +21,7 @@ import { AudiobookReadAlong } from './AudiobookReadAlong'
 import { autoStatus, effectiveStatus, markKey, setStatus } from '../lib/shelfMarks'
 import { historyOf } from '../lib/history'
 import { chapterAtTrack, chapterText, listenStats } from '../lib/listenShare'
-import { ListenShareDialog, ListenSummary } from './ListenSummary'
+import { ListenShareDialog, ListenSummary, PlayerHeader, useMinute } from './ListenSummary'
 
 const RATES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2, 2.5, 3]
 const SLEEP_MINUTES = [5, 10, 15, 30, 45, 60, 90]
@@ -366,16 +366,6 @@ function useNow(on: boolean): number {
   return now
 }
 
-/** The current minute (ms since the epoch / 60 000), moving on once a minute. */
-function useMinute(): number {
-  const [m, setM] = useState(() => Math.floor(Date.now() / 60_000))
-  useEffect(() => {
-    const t = setInterval(() => setM(Math.floor(Date.now() / 60_000)), 15_000)
-    return () => clearInterval(t)
-  }, [])
-  return m
-}
-
 export function SpeedMenu({ rate }: { rate: number }) {
   return (
     <MenuButton label={`Speed ${formatSpeed(rate)}`} icon="speed" text={formatSpeed(rate)}>
@@ -515,15 +505,13 @@ function BookPlayer({ id, onBack, toast }: { id: string; onBack: () => void; toa
       {sharing ? <ListenShareDialog book={book} stats={stats} onClose={() => setSharing(false)} toast={toast} /> : null}
       <div className="ab-body">
         <div className="ab-now">
-          <div className="ls-head">
-            <Cover book={book} className="ls-art" />
-            <div className="ls-head-text">
-              <h1 className="ab-title">{book.title}</h1>
-              {book.author ? <p className="ab-author">{book.author}</p> : null}
-              {chapterText(stats) ? <p className="ls-chapter-no">{chapterText(stats)}</p> : null}
-              <p className="ls-chapter-title">{stats.chapterTitle || (!chapterText(stats) && pos ? progressText(book, pos) : '')}</p>
-            </div>
-          </div>
+          <PlayerHeader
+            art={<Cover book={book} className="ls-art" />}
+            title={book.title}
+            subtitle={book.author}
+            chapterNo={chapterText(stats)}
+            chapterName={stats.chapterTitle || (!chapterText(stats) && pos ? progressText(book, pos) : '')}
+          />
 
           <div className="ab-seek">
             <input

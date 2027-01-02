@@ -1,11 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Audiobook } from '../lib/db'
 import { averageText, barScale, leftText, loadCover, pageTiles, percentText, positionText, renderListenShare, shareFileName, weekdayLetter, type ListenStats } from '../lib/listenShare'
 import { canvasToPng } from '../lib/shareImage'
 import { minutesText } from '../lib/historyStats'
 import { Icon, IconButton } from './Icon'
 
+/** The current minute (ms since the epoch / 60 000), moving on once a minute: today's bar and the streak move while it plays. */
+export function useMinute(): number {
+  const [m, setM] = useState(() => Math.floor(Date.now() / 60_000))
+  useEffect(() => {
+    const t = setInterval(() => setM(Math.floor(Date.now() / 60_000)), 15_000)
+    return () => clearInterval(t)
+  }, [])
+  return m
+}
+
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+
+/**
+ * The top of a player (prototype A): the cover beside the title, who made it, "Chapter 3 of 39"
+ * and the chapter's name. The audiobook player and the podcast Now playing panel both use it.
+ */
+export function PlayerHeader({ art, title, subtitle, chapterNo, chapterName }: { art: ReactNode; title: string; subtitle?: string; chapterNo?: string; chapterName?: string }) {
+  return (
+    <div className="ls-head">
+      {art}
+      <div className="ls-head-text">
+        <h1 className="ab-title">{title}</h1>
+        {subtitle ? <p className="ab-author">{subtitle}</p> : null}
+        {chapterNo ? <p className="ls-chapter-no">{chapterNo}</p> : null}
+        {chapterName ? <p className="ls-chapter-title">{chapterName}</p> : null}
+      </div>
+    </div>
+  )
+}
 
 /** How far through it is, as a ring with the percentage inside. */
 export function ProgressRing({ f, size = 64 }: { f: number; size?: number }) {
@@ -107,7 +135,8 @@ function ListenBars({ stats }: { stats: ListenStats }) {
 }
 
 /** The 9:16 picture of the listening, with Share (phones), Copy and Save. */
-export function ListenShareDialog({ book, stats, onClose, toast }: { book: Audiobook; stats: ListenStats; onClose: () => void; toast: (m: string) => void }) {
+/** [book]: an audiobook, or anything with a title, a maker and a picture (a podcast episode and its show). */
+export function ListenShareDialog({ book, stats, onClose, toast }: { book: Pick<Audiobook, 'title' | 'author' | 'cover'>; stats: ListenStats; onClose: () => void; toast: (m: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const [cover, setCover] = useState<ImageBitmap | null | undefined>(book.cover ? undefined : null)

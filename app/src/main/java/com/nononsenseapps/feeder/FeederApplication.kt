@@ -249,9 +249,37 @@ class FeederApplication :
         podcastPlayerStateHolder.otherDevicePosition = { itemId ->
             di.direct.instance<com.nononsenseapps.feeder.model.playlists.PlaylistStore>().takeOtherDevicePosition(itemId)
         }
-        // The episode's name on Android's media controls
-        podcastPlayerStateHolder.titleOf = { itemId ->
-            di.direct.instance<com.nononsenseapps.feeder.archmodel.Repository>().getArticle(itemId)?.let { it.title to it.feedDisplayTitle }
+        // The episode's name and picture on Android's media controls, and its key for History
+        podcastPlayerStateHolder.infoOf = { itemId ->
+            val repository = di.direct.instance<com.nononsenseapps.feeder.archmodel.Repository>()
+            repository.getArticle(itemId)?.let { a ->
+                val feedImage = if (a.image?.url.isNullOrBlank()) repository.getFeed(a.feedId)?.imageUrl?.toString() else null
+                com.nononsenseapps.feeder.model.PodcastEpisodeInfo(
+                    title = a.title,
+                    feedTitle = a.feedDisplayTitle,
+                    artwork = a.image?.url?.takeIf { it.isNotBlank() } ?: feedImage,
+                    key = a.articleKey,
+                    lengthMs = (a.enclosureDuration ?: 0L) * 1000L,
+                )
+            }
+        }
+        // Plays and pauses in History, as audiobooks: the Now playing sheet's listening card counts them
+        podcastPlayerStateHolder.onHistory = { episode, action, positionMs, lengthMs, reason ->
+            if (episode.key.isNotEmpty()) {
+                val clock = com.nononsenseapps.feeder.model.history.ItemHistory.clockText(positionMs.toLong())
+                com.nononsenseapps.feeder.model.history.ItemHistory.get(this).record(
+                    com.nononsenseapps.feeder.model.history.ItemHistory.PODCAST,
+                    episode.key,
+                    action,
+                    com.nononsenseapps.feeder.model.history.HistoryWhere(
+                        p = clock,
+                        s = episode.title,
+                        f = if (lengthMs > 0) positionMs.toDouble() / lengthMs else -1.0,
+                        x = "0:$positionMs",
+                    ),
+                    reason,
+                )
+            }
         }
         // History: episodes played outside playlists, and what was there before it existed
         podcastPlayerStateHolder.onPlay = { itemId ->
