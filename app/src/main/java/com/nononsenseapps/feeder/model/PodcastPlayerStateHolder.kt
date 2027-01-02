@@ -104,7 +104,7 @@ class PodcastPlayerStateHolder(
                     info = i
                     // The feed's length until the file tells its own
                     if (i.lengthMs > 0) _playerState.update { if (it.durationMillis <= 0) it.copy(durationMillis = i.lengthMs.toInt()) else it }
-                    if (_playerState.value.isPlaying) notePlay()
+                    if (_playerState.value.isPlaying && (mediaPlayer?.runCatching { currentPosition }?.getOrNull() ?: 0) > 1_500) notePlay()
                     withContext(Dispatchers.Main) { sessionPlayer?.refresh() }
                 }
             }
@@ -243,7 +243,8 @@ class PodcastPlayerStateHolder(
         if (noted) return
         noted = true
         val s = _playerState.value
-        onHistory?.invoke(i, ItemHistory.PLAY, s.positionMillis, s.durationMillis, "")
+        val pos = mediaPlayer?.runCatching { currentPosition }?.getOrNull() ?: s.positionMillis
+        onHistory?.invoke(i, ItemHistory.PLAY, pos.coerceAtLeast(0), s.durationMillis, "")
     }
 
     private fun notePause(reason: String) {
@@ -287,7 +288,11 @@ class PodcastPlayerStateHolder(
                                 errorMessage = null,
                             )
                         }
-                        notePlay()
+                        // Noted a moment later: the saved place is sought just after the start
+                        coroutineScope.launch {
+                            delay(1_500)
+                            if (_playerState.value.isPlaying) notePlay()
+                        }
                         startProgressUpdates()
                     }
                     setOnCompletionListener { player ->

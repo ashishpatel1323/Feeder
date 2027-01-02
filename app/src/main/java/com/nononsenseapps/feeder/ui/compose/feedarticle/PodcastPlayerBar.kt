@@ -98,6 +98,9 @@ import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerSwitch
 import com.nononsenseapps.feeder.ui.compose.audiobooks.PlayerTransport
 import com.nononsenseapps.feeder.ui.compose.audiobooks.SleepMenuButton
 import com.nononsenseapps.feeder.ui.compose.audiobooks.SpeedButton
+import com.nononsenseapps.feeder.ui.compose.history.HistoryDays
+import com.nononsenseapps.feeder.ui.compose.history.HistoryGraphCard
+import com.nononsenseapps.feeder.ui.compose.history.rememberHistory
 import com.nononsenseapps.feeder.ui.compose.audiobooks.rememberMinute
 import com.nononsenseapps.feeder.ui.compose.audiobooks.rememberWebCover
 import com.nononsenseapps.feeder.ui.compose.feed.PlainTooltipBox
@@ -185,6 +188,7 @@ fun PodcastPlayerBar(
             viewState = viewState,
             article = article,
             artwork = artwork,
+            historyKey = holder.info?.key,
             onDismiss = { expanded = false },
             onToggle = onToggle,
             onSeekBack = onSeekBack,
@@ -293,6 +297,7 @@ private fun NowPlayingSheet(
     viewState: PodcastPlayerState,
     article: Article?,
     artwork: String?,
+    historyKey: String?,
     onDismiss: () -> Unit,
     onToggle: () -> Unit,
     onSeekBack: () -> Unit,
@@ -304,7 +309,7 @@ private fun NowPlayingSheet(
 ) {
     // P2: Transcript and Chapters are tabs at the foot of the sheet; the open one replaces the artwork
     var tab by rememberSaveable { mutableStateOf(NowPlayingTab.NONE) }
-    val showTranscript = tab != NowPlayingTab.NONE
+    val showTranscript = tab == NowPlayingTab.TRANSCRIPT || tab == NowPlayingTab.CHAPTERS
     var menuOpen by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -466,13 +471,20 @@ private fun NowPlayingSheet(
             if (article != null) ListenSummary(stats, Modifier.padding(top = FeederTokens.Space.xl))
 
             if (itemId != null) {
-                // The audiobook player's switch; tapping the open one closes it
-                val tabs = listOf(NowPlayingTab.TRANSCRIPT, NowPlayingTab.CHAPTERS)
+                // The audiobook player's switch; tapping the open one closes it. History is the
+                // audiobook's History tab: the listening graph and every play and pause of this episode
+                val tabs = listOf(NowPlayingTab.TRANSCRIPT, NowPlayingTab.CHAPTERS, NowPlayingTab.HISTORY)
                 PlayerSwitch(
-                    labels = listOf(stringResource(R.string.transcript), stringResource(R.string.player_chapters)),
+                    labels = listOf(stringResource(R.string.transcript), stringResource(R.string.player_chapters), stringResource(R.string.history)),
                     selected = tabs.indexOf(tab),
                     onSelect = { i -> tab = if (tab == tabs[i]) NowPlayingTab.NONE else tabs[i] },
                 )
+                if (tab == NowPlayingTab.HISTORY && historyKey != null) {
+                    HistoryGraphCard(ItemHistory.PODCAST, historyKey, bookLengthMs = viewState.durationMillis.toLong())
+                    HistoryDays(rememberHistory(ItemHistory.PODCAST, historyKey), R.string.history_empty_audio) { e ->
+                        e.x.substringAfter(':').toLongOrNull()?.let { onSeekTo(it.toInt()) }
+                    }
+                }
             }
         }
     }
@@ -553,4 +565,4 @@ private fun clock(totalMillis: Int): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
-private enum class NowPlayingTab { NONE, TRANSCRIPT, CHAPTERS }
+private enum class NowPlayingTab { NONE, TRANSCRIPT, CHAPTERS, HISTORY }

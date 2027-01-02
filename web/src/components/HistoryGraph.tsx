@@ -136,7 +136,7 @@ export function HistoryGraphCard({
   const now = Date.now()
   if (!events.length) return null
   const today = range === 'today' ? minutesByHour(sessions(events, now), now).minutes : []
-  const unit = c === 'audiobook' ? 'listening' : 'reading'
+  const unit = c === 'audiobook' || c === 'podcast' ? 'listening' : 'reading'
   // Chapters finished, as labels over the bars they were finished in
   const tags = range === 'today' ? barTags(crossingsPerSlot(crossings, hoursOfToday(now), dayStart(now, -1)), 3) : barTags(crossingsPerSlot(crossings, g.days, dayStart(now, -1)), 1)
   return (
@@ -271,7 +271,7 @@ function LeftToFinish({
   if (f === null || points.length === 0) return <p className="hgraph-label">Progress shows up here after the next pause or close.</p>
 
   const page = c === 'ebook' ? g.page : null
-  const unit: LeftUnit = c === 'audiobook' && bookLengthMs ? 'ms' : page ? 'pages' : 'pct'
+  const unit: LeftUnit = (c === 'audiobook' || c === 'podcast') && bookLengthMs ? 'ms' : page ? 'pages' : 'pct'
   const toLeft = (x: number) => {
     const rest = Math.max(0, 1 - x)
     return unit === 'ms' ? rest * bookLengthMs! : unit === 'pages' ? Math.round(rest * page!.n) : rest * 100

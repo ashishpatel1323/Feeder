@@ -30,7 +30,7 @@ export function HistoryList({
 }) {
   const events = useLiveQuery(() => historyOf(c, i), [c, i])
   if (!events) return null
-  if (!events.length) return <p className="muted hist-empty">{c === 'audiobook' ? 'Plays and pauses show up here.' : 'Each time it is opened and closed shows up here.'}</p>
+  if (!events.length) return <p className="muted hist-empty">{c === 'audiobook' || c === 'podcast' ? 'Plays and pauses show up here.' : 'Each time it is opened and closed shows up here.'}</p>
   return (
     <div className="hist">
       <HistoryGraphCard c={c} i={i} events={events} chapters={chapters} bookLengthMs={bookLengthMs} toc={toc} />

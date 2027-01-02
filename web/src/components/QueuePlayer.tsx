@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { historyOfKind } from '../lib/history'
 import { listenStats } from '../lib/listenShare'
+import { HistoryList } from './History'
 import { ListenShareDialog, ListenSummary, PlayerHeader, useMinute } from './ListenSummary'
 import { feedDisplayTitle, type Feed, type Item } from '../lib/db'
 import { playQueue, useQueue } from '../lib/playqueue'
@@ -232,6 +233,16 @@ export function QueuePlayer(p: Props) {
                   <button type="button" className="mf-btn qp-share" onClick={() => setSharing(true)}>
                     <Icon name="share" size={18} /> Share listening
                   </button>
+                  {/* The audiobook player's History: listening graph, time left and every play and pause */}
+                  <HistoryList
+                    c="podcast"
+                    i={item.id}
+                    bookLengthMs={q.duration * 1000}
+                    onJump={(e) => {
+                      const ms = Number((e.x ?? '').split(':')[1])
+                      if (Number.isFinite(ms) && q.duration) playQueue.seekToFraction(ms / 1000 / q.duration)
+                    }}
+                  />
                 </div>
               ) : (
                 <div className="qp-art">{thumb(item, 220)}</div>
