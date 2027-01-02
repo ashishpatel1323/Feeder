@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Audiobook } from '../lib/db'
-import { leftText, loadCover, pageTiles, percentText, positionText, renderListenShare, shareFileName, type ListenStats } from '../lib/listenShare'
+import { averageText, barScale, leftText, loadCover, pageTiles, percentText, positionText, renderListenShare, shareFileName, weekdayLetter, type ListenStats } from '../lib/listenShare'
 import { canvasToPng } from '../lib/shareImage'
 import { minutesText } from '../lib/historyStats'
 import { Icon, IconButton } from './Icon'
@@ -35,8 +35,6 @@ export function ProgressRing({ f, size = 64 }: { f: number; size?: number }) {
 
 /** One card under the controls: ring with position and time left, three tiles, minutes a day over 14 days. */
 export function ListenSummary({ stats }: { stats: ListenStats }) {
-  const most = Math.max(1, ...stats.minutes)
-  const n = stats.minutes.length
   return (
     <section className="ls-card" aria-label="Listening">
       <div className="ls-card-head">
@@ -57,18 +55,54 @@ export function ListenSummary({ stats }: { stats: ListenStats }) {
           </div>
         ))}
       </div>
-      <div className="ls-bars" role="img" aria-label={`Minutes a day over the last 14 days: ${stats.minutes.join(', ')}`}>
-        {stats.minutes.map((m, k) => (
-          <span key={stats.days[k]} className={`ls-bar${k === n - 1 ? ' today' : ''}`} title={`${DAY.format(stats.days[k])}: ${minutesText(m)}`}>
-            <span className={`ls-bar-fill${m ? '' : ' none'}`} style={{ height: m ? `${Math.max(8, (m / most) * 100)}%` : undefined }} />
+      <ListenBars stats={stats} />
+    </section>
+  )
+}
+
+/**
+ * Minutes a day over 14 days: each day's number above its bar, a dashed average line (days before
+ * the book was started don't count), weekday letters under, and one very long day drawn cut.
+ */
+function ListenBars({ stats }: { stats: ListenStats }) {
+  const n = stats.minutes.length
+  const { cap, cut } = barScale(stats.minutes)
+  const at = averageText(stats)
+  const pct = (m: number) => Math.min(100, (m / cap) * 100)
+  const counted = stats.first < n
+  return (
+    <div className="ls-minutes">
+      <div className="ls-minutes-head">
+        <span className="ls-avg">
+          <b>{stats.avg} min</b> a day on average
+        </span>
+        <span className="ls-since">{at.since}</span>
+      </div>
+      <div className="ls-bars" role="img" aria-label={`${at.avg}, ${at.since}. Minutes a day over the last 14 days: ${stats.minutes.slice(stats.first).join(', ')}`}>
+        {counted && stats.avg > 0 ? <span className="ls-avg-line" style={{ bottom: `${pct(stats.avg)}%` }} aria-hidden="true" /> : null}
+        {stats.minutes.map((m, k) => {
+          const pre = k < stats.first
+          const h = pre || !m ? 0 : Math.max(8, pct(m))
+          return (
+            <span key={stats.days[k]} className="ls-bar" title={pre ? undefined : `${DAY.format(stats.days[k])}: ${minutesText(m)}`} aria-hidden="true">
+              {pre ? null : (
+                <span className="ls-bar-v" style={{ bottom: `calc(${h}% + 4px)` }}>
+                  {m}
+                </span>
+              )}
+              <span className={`ls-bar-fill${pre ? ' pre' : m ? '' : ' none'}${k === cut ? ' cut' : ''}`} style={{ height: h ? `${h}%` : undefined }} />
+            </span>
+          )
+        })}
+      </div>
+      <div className="ls-bars-days" aria-hidden="true">
+        {stats.days.map((d, k) => (
+          <span key={d} className={k === n - 1 ? 'today' : undefined}>
+            {weekdayLetter(d)}
           </span>
         ))}
       </div>
-      <div className="ls-bars-foot">
-        <span>Minutes a day · last 14 days</span>
-        <span>Today</span>
-      </div>
-    </section>
+    </div>
   )
 }
 

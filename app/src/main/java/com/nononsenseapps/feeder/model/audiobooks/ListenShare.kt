@@ -5,17 +5,21 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
+import android.text.format.DateUtils
 import androidx.core.graphics.scale
 import com.nononsenseapps.feeder.R
 import com.nononsenseapps.feeder.model.history.HistoryEvent
 import com.nononsenseapps.feeder.model.history.HistoryStats
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
@@ -37,6 +41,10 @@ data class ListenStats(
     val minutes: List<Int>,
     val week: Int,
     val streak: Int,
+    /** Index of the first of the 14 days on or after the day the book was started (days before don't count) */
+    val first: Int = 0,
+    /** Average minutes a day from that day (today left out while it is still 0) */
+    val avg: Int = 0,
     /** 1-based chapter now playing and how many there are (0 when there are none) */
     val chapter: Int,
     val chapters: Int,
@@ -69,6 +77,7 @@ object ListenShare {
         val g = HistoryStats.graphOf(events, now)
         val through = (if (lengthMs > 0) atMs.toDouble() / lengthMs else f).coerceIn(0.0, 1.0)
         val k = chapter ?: HistoryStats.chapterAt(chapters.map { it.bookMs to it.lengthMs }, lengthMs, through)?.first ?: 0
+        val first = firstDay(events.map { it.at }, g.days)
         return ListenStats(
             f = through,
             atMs = atMs,
@@ -77,12 +86,62 @@ object ListenShare {
             minutes = g.minutes,
             week = g.week,
             streak = g.streak,
+            first = first,
+            avg = averageFrom(g.minutes, first),
             chapter = if (chapters.isEmpty()) 0 else k + 1,
             chapters = chapters.size,
             chapterTitle = chapterName(chapters.getOrNull(k)?.title.orEmpty()),
             speed = speed,
         )
     }
+
+    /** Index of the first shown day on or after the book's first play (0 if before the window, days.size if never). */
+    fun firstDay(
+        times: List<Long>,
+        days: List<Long>,
+    ): Int {
+        val t = times.minOrNull() ?: return days.size
+        if (days.isEmpty() || t < days[0]) return 0
+        var k = 0
+        while (k + 1 < days.size && days[k + 1] <= t) k++
+        return k
+    }
+
+    /** Average minutes a day from day [first]; today only counts once something was played. */
+    fun averageFrom(
+        minutes: List<Int>,
+        first: Int,
+    ): Int {
+        var counted = minutes.drop(first)
+        if (counted.size > 1 && counted.last() == 0) counted = counted.dropLast(1)
+        return if (counted.isEmpty()) 0 else Math.round(counted.sum().toDouble() / counted.size).toInt()
+    }
+
+    /**
+     * Height scale for the bars. When one day is more than twice the next biggest, the scale stops at
+     * 1.6× that next day and the big bar is drawn cut ([cut] is its index, else -1), so one long day
+     * doesn't flatten all the others.
+     */
+    fun barScale(minutes: List<Int>): Pair<Float, Int> {
+        val top = minutes.maxOrNull() ?: 0
+        val at = minutes.indexOf(top)
+        val second = minutes.filterIndexed { k, _ -> k != at }.maxOrNull() ?: 0
+        return if (second > 0 && top > 2 * second) second * 1.6f to at else max(1, top).toFloat() to -1
+    }
+
+    /** "since 21 Dec", or "last 14 days" when the book was started before them */
+    fun sinceText(
+        context: Context,
+        s: ListenStats,
+    ): String =
+        if (s.first > 0 && s.first < s.days.size) {
+            context.getString(R.string.listen_since, DateUtils.formatDateTime(context, s.days[s.first], DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR))
+        } else {
+            context.getString(R.string.listen_last_14_days)
+        }
+
+    /** One-letter weekday ("M") for a day's start */
+    fun weekdayLetter(day: Long): String = SimpleDateFormat("EEEEE", Locale.getDefault()).format(Date(day))
 
     /** The chapter a saved place (file [i], [ms] into it) falls in, without needing the book's length. */
     fun chapterAtTrack(
@@ -324,7 +383,7 @@ object ListenShare {
         text.letterSpacing = 0f
 
         // Big cover with a soft shadow
-        val size = 600f
+        val size = 480f
         val box = RectF((w - size) / 2, 196f, (w + size) / 2, 196f + size)
         paint.color = Color.rgb(0x1D, 0x23, 0x1F)
         paint.setShadowLayer(60f, 0f, 24f, Color.argb(128, 0, 0, 0))
@@ -429,34 +488,84 @@ object ListenShare {
             canvas.drawText(t.label, x + tw / 2, y + 122f, text)
         }
 
-        // 14-day bars down to the captions
+        // 14-day bars with each day's minutes, the average line and weekday letters, down to the caption
         val captionY = h - 217f
-        val barsBottom = captionY - 52f
-        val barsTop = y + th + 64f
+        val barsBottom = captionY - 84f
+        val barsTop = y + th + 96f
         val barsH = max(120f, barsBottom - barsTop)
         val n = s.minutes.size
         val bgap = 16f
         val bw = (inner - bgap * (n - 1)) / n
-        val most = max(1, s.minutes.maxOrNull() ?: 0)
+        val (cap, cut) = barScale(s.minutes)
+        val dashed =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
+                strokeWidth = 2f
+                color = white(0.3f)
+            }
+        if (s.avg > 0 && s.first < n) {
+            val avgY = barsBottom - minOf(1f, s.avg / cap) * barsH
+            val line =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    pathEffect = DashPathEffect(floatArrayOf(12f, 10f), 0f)
+                    strokeWidth = 2f
+                    color = white(0.45f)
+                }
+            canvas.drawLine(pad, avgY, w - pad, avgY, line)
+        }
         s.minutes.forEachIndexed { k, m ->
             val x = pad + k * (bw + bgap)
-            if (m > 0) {
-                val bh = max(16f, m.toFloat() / most * barsH)
-                paint.shader = LinearGradient(0f, barsBottom - bh, 0f, barsBottom, YELLOW, CYAN, Shader.TileMode.CLAMP)
-                canvas.drawRoundRect(RectF(x, barsBottom - bh, x + bw, barsBottom), 6f, 6f, paint)
-                paint.shader = null
-            } else {
-                paint.color = white(0.22f)
-                canvas.drawRoundRect(RectF(x, barsBottom - 12f, x + bw, barsBottom), 6f, 6f, paint)
+            val pre = k < s.first
+            var top = barsBottom - 12f
+            when {
+                pre -> canvas.drawRoundRect(RectF(x + 1, barsBottom - 12f, x + bw - 1, barsBottom - 1), 5f, 5f, dashed)
+                m > 0 -> {
+                    val bh = max(16f, minOf(1f, m / cap) * barsH)
+                    top = barsBottom - bh
+                    canvas.save()
+                    if (k == cut) {
+                        // A slanted gap near the top says "taller than shown"
+                        val gapPath =
+                            Path().apply {
+                                moveTo(x - 4, top + 46f)
+                                lineTo(x + bw + 4, top + 32f)
+                                lineTo(x + bw + 4, top + 22f)
+                                lineTo(x - 4, top + 36f)
+                                close()
+                            }
+                        canvas.clipOutPath(gapPath)
+                    }
+                    paint.shader = LinearGradient(0f, top, 0f, barsBottom, YELLOW, CYAN, Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(RectF(x, top, x + bw, barsBottom), 6f, 6f, paint)
+                    paint.shader = null
+                    canvas.restore()
+                }
+                else -> {
+                    paint.color = white(0.22f)
+                    canvas.drawRoundRect(RectF(x, barsBottom - 12f, x + bw, barsBottom), 6f, 6f, paint)
+                }
             }
+            text.textAlign = Paint.Align.CENTER
+            if (!pre) {
+                text.typeface = medium
+                text.textSize = 26f
+                text.color = white(0.9f)
+                canvas.drawText(m.toString(), x + bw / 2, top - 12f, text)
+            }
+            text.typeface = if (k == n - 1) bold else sans
+            text.textSize = 24f
+            text.color = white(if (k == n - 1) 0.95f else 0.6f)
+            canvas.drawText(weekdayLetter(s.days[k]), x + bw / 2, barsBottom + 38f, text)
         }
         text.typeface = sans
         text.textSize = 30f
         text.color = white(0.72f)
         text.textAlign = Paint.Align.LEFT
-        canvas.drawText(context.getString(R.string.listen_minutes_a_day), pad, captionY, text)
+        canvas.drawText(context.getString(R.string.listen_avg_caption, s.avg, sinceText(context, s)), pad, captionY, text)
         text.textAlign = Paint.Align.RIGHT
-        canvas.drawText(context.getString(R.string.listen_today), w - pad, captionY, text)
+        canvas.drawText(context.getString(R.string.listen_minutes_a_day_short), w - pad, captionY, text)
 
         // Footer: Feeder mark and today's date
         text.textSize = 34f

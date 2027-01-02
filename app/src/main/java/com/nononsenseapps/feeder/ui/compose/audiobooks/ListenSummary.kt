@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,10 +53,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -63,7 +74,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -150,7 +164,7 @@ internal fun ListenSummary(
                 ) {
                     Text(
                         if (t.fire) "🔥 ${t.value}" else t.value,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -159,40 +173,126 @@ internal fun ListenSummary(
                 }
             }
         }
-        val most = max(1, stats.minutes.maxOrNull() ?: 0)
-        val barsLabel = stringResource(R.string.listen_minutes_a_day) + ": " + stats.minutes.joinToString(", ")
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Bottom,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = FeederTokens.Space.lg)
-                    .height(80.dp)
-                    .semantics { contentDescription = barsLabel },
+        ListenBars(stats, Modifier.padding(top = FeederTokens.Space.lg))
+    }
+}
+
+/**
+ * Minutes a day over 14 days: each day's number above its bar, a dashed average line (days before
+ * the book was started don't count), weekday letters under, and one very long day drawn cut.
+ */
+@Composable
+private fun ListenBars(
+    stats: ListenStats,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val paper = LocalPaperMode.current
+    val n = stats.minutes.size
+    val (cap, cut) = remember(stats.minutes) { ListenShare.barScale(stats.minutes) }
+    val since = ListenShare.sinceText(context, stats)
+    val avgText = stringResource(R.string.listen_avg_a_day, stats.avg)
+    val avgRest = stringResource(R.string.listen_avg_a_day_rest)
+    val barsLabel = "$avgText $avgRest, $since. " + stringResource(R.string.listen_minutes_a_day) + ": " + stats.minutes.drop(stats.first).joinToString(", ")
+    val measurer = rememberTextMeasurer()
+    val numberStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+    val barColor = if (paper) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+    val emptyColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    val avgColor = if (paper) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+            Text(avgText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                " $avgRest",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(since, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = FeederTokens.Space.md)
+                .height(112.dp)
+                .semantics { contentDescription = barsLabel },
         ) {
-            stats.minutes.forEach { m ->
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(if (m > 0) Modifier.fillMaxHeight(max(0.1f, m.toFloat() / most)) else Modifier.height(4.dp))
-                            .background(
-                                when {
-                                    m <= 0 -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                    paper -> MaterialTheme.colorScheme.onSurface
-                                    else -> MaterialTheme.colorScheme.primary
-                                },
-                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp),
-                            ),
-                    )
+            val gap = 6.dp.toPx()
+            val labelRoom = 16.dp.toPx()
+            val plotH = size.height - labelRoom
+            val bw = (size.width - gap * (n - 1)) / n
+            val stub = 4.dp.toPx()
+            val r = 4.dp.toPx()
+            fun yOf(m: Float) = size.height - minOf(1f, m / cap) * plotH
+            if (stats.avg > 0 && stats.first < n) {
+                val y = yOf(stats.avg.toFloat())
+                drawLine(avgColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+            }
+            stats.minutes.forEachIndexed { k, m ->
+                val x = k * (bw + gap)
+                val pre = k < stats.first
+                var top = size.height - stub
+                when {
+                    pre ->
+                        drawRoundRect(
+                            outline,
+                            Offset(x, size.height - stub),
+                            Size(bw, stub),
+                            CornerRadius(r / 2),
+                            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f))),
+                        )
+                    m > 0 -> {
+                        top = minOf(yOf(m.toFloat()), size.height - plotH * 0.08f)
+                        val bar =
+                            Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        Rect(x, top, x + bw, size.height),
+                                        topLeft = CornerRadius(r),
+                                        topRight = CornerRadius(r),
+                                        bottomLeft = CornerRadius(r / 2),
+                                        bottomRight = CornerRadius(r / 2),
+                                    ),
+                                )
+                            }
+                        if (k == cut) {
+                            // A slanted gap near the top says "taller than shown"
+                            val gapPath =
+                                Path().apply {
+                                    moveTo(x - 2, top + 14.dp.toPx())
+                                    lineTo(x + bw + 2, top + 9.dp.toPx())
+                                    lineTo(x + bw + 2, top + 6.dp.toPx())
+                                    lineTo(x - 2, top + 11.dp.toPx())
+                                    close()
+                                }
+                            clipPath(gapPath, ClipOp.Difference) { drawPath(bar, barColor) }
+                        } else {
+                            drawPath(bar, barColor)
+                        }
+                    }
+                    else -> drawRoundRect(emptyColor, Offset(x, size.height - stub), Size(bw, stub), CornerRadius(r / 2))
+                }
+                if (!pre) {
+                    val label = measurer.measure(m.toString(), numberStyle)
+                    drawText(label, topLeft = Offset(x + (bw - label.size.width) / 2, top - label.size.height - 2.dp.toPx()))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = FeederTokens.Space.sm)) {
-            Text(stringResource(R.string.listen_minutes_a_day), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.listen_today), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = FeederTokens.Space.xs)) {
+            stats.days.forEachIndexed { k, d ->
+                val today = k == n - 1
+                Text(
+                    ListenShare.weekdayLetter(d),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
+                    color = if (today) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

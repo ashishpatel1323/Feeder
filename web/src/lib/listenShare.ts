@@ -19,6 +19,10 @@ export interface ListenStats {
   minutes: number[]
   week: number
   streak: number
+  /** Index of the first of the 14 days on or after the day the book was started (days before don't count) */
+  first: number
+  /** Average minutes a day from that day (today left out while it is still 0) */
+  avg: number
   /** 1-based chapter now playing, and how many there are (0 when there are none) */
   chapter: number
   chapters: number
@@ -35,6 +39,7 @@ export function listenStats(
   const g = graphOf(events, now)
   const f = Math.max(0, Math.min(1, o.lengthMs ? o.atMs / o.lengthMs : o.f))
   const k = o.chapter ?? chapterAt(o.chapters, o.lengthMs, f)?.k ?? 0
+  const first = firstDay(events, g.days)
   return {
     f,
     atMs: o.atMs,
@@ -43,12 +48,51 @@ export function listenStats(
     minutes: g.minutes,
     week: g.week,
     streak: g.streak,
+    first,
+    avg: averageFrom(g.minutes, first),
     chapter: o.chapters.length ? k + 1 : 0,
     chapters: o.chapters.length,
     chapterTitle: chapterName(o.chapters[k]?.title ?? ''),
     rate: o.rate,
   }
 }
+
+/** Index of the first shown day on or after the book's first play (0 if before the window, days.length if never). */
+export function firstDay(events: { at: number }[], days: number[]): number {
+  if (!events.length) return days.length
+  const t = Math.min(...events.map((e) => e.at))
+  let k = 0
+  while (k + 1 < days.length && days[k + 1] <= t) k++
+  return t < days[0] ? 0 : k
+}
+
+/** Average minutes a day from day [first]; today only counts once something was played. */
+export function averageFrom(minutes: number[], first: number): number {
+  let counted = minutes.slice(first)
+  if (counted.length > 1 && counted[counted.length - 1] === 0) counted = counted.slice(0, -1)
+  return counted.length ? Math.round(counted.reduce((a, b) => a + b, 0) / counted.length) : 0
+}
+
+/**
+ * Height scale for the bars. When one day is more than twice the next biggest, the scale stops at
+ * 1.6× that next day and the big bar is drawn cut, so one long day doesn't flatten all the others.
+ */
+export function barScale(minutes: number[]): { cap: number; cut: number } {
+  const top = Math.max(0, ...minutes)
+  const at = minutes.indexOf(top)
+  const second = Math.max(0, ...minutes.filter((_, k) => k !== at))
+  return second > 0 && top > 2 * second ? { cap: second * 1.6, cut: at } : { cap: Math.max(1, top), cut: -1 }
+}
+
+/** "12 min a day on average" and "since Dec 21" / "last 14 days" */
+export function averageText(s: ListenStats): { avg: string; since: string } {
+  return {
+    avg: `${s.avg} min a day on average`,
+    since: s.first > 0 && s.first < s.days.length ? `since ${SHORT_DATE.format(s.days[s.first])}` : 'last 14 days',
+  }
+}
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+export const weekdayLetter = (t: number) => new Intl.DateTimeFormat(undefined, { weekday: 'narrow' }).format(t)
 
 /** A chapter's own name: "Chapter 3: The Invitation" → "The Invitation", "Chapter 3" → "" */
 export const chapterName = (t: string) => t.replace(/^\s*(chapter|ch\.?)\s*\d+\s*[:.\-–—]?\s*/i, '').trim()
@@ -234,7 +278,7 @@ export function renderListenShare(
   ctx.letterSpacing = '0px'
 
   // Big cover
-  const size = 600
+  const size = 480
   const cx = (W - size) / 2
   const cy = 196
   ctx.save()
@@ -330,36 +374,81 @@ export function renderListenShare(
     ctx.fillText(t.label, x + tw / 2, y + 122, tw - 24)
   })
 
-  // 14-day bars down to the captions
+  // 14-day bars with each day's minutes, the average line and weekday letters, down to the caption
   const captionY = H - 217
-  const barsBottom = captionY - 52
-  const barsTop = y + th + 64
+  const barsBottom = captionY - 84
+  const barsTop = y + th + 96
   const barsH = Math.max(120, barsBottom - barsTop)
   const n = s.minutes.length
   const bgap = 16
   const bw = (inner - bgap * (n - 1)) / n
-  const most = Math.max(1, ...s.minutes)
+  const { cap, cut } = barScale(s.minutes)
+  const avgY = barsBottom - Math.min(1, s.avg / cap) * barsH
+  if (s.avg > 0 && s.first < n) {
+    ctx.setLineDash([12, 10])
+    ctx.strokeStyle = white(0.45)
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(pad, avgY)
+    ctx.lineTo(W - pad, avgY)
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
   s.minutes.forEach((m, k) => {
     const x = pad + k * (bw + bgap)
-    if (m > 0) {
-      const h = Math.max(16, (m / most) * barsH)
-      const g = ctx.createLinearGradient(0, barsBottom - h, 0, barsBottom)
+    const pre = k < s.first
+    let top = barsBottom - 12
+    if (pre) {
+      ctx.setLineDash([6, 6])
+      ctx.strokeStyle = white(0.3)
+      ctx.lineWidth = 2
+      roundRect(ctx, x + 1, barsBottom - 12, bw - 2, 11, 5)
+      ctx.stroke()
+      ctx.setLineDash([])
+    } else if (m > 0) {
+      const h = Math.max(16, Math.min(1, m / cap) * barsH)
+      top = barsBottom - h
+      const g = ctx.createLinearGradient(0, top, 0, barsBottom)
       g.addColorStop(0, YELLOW)
       g.addColorStop(1, CYAN)
-      roundRect(ctx, x, barsBottom - h, bw, h, 6)
+      ctx.save()
+      if (k === cut) {
+        // A slanted gap near the top says "taller than shown"
+        ctx.beginPath()
+        ctx.rect(x - 4, top - 4, bw + 8, h + 8)
+        ctx.moveTo(x - 4, top + 46)
+        ctx.lineTo(x + bw + 4, top + 32)
+        ctx.lineTo(x + bw + 4, top + 22)
+        ctx.lineTo(x - 4, top + 36)
+        ctx.closePath()
+        ctx.clip('evenodd')
+      }
+      roundRect(ctx, x, top, bw, h, 6)
       ctx.fillStyle = g
+      ctx.fill()
+      ctx.restore()
     } else {
       roundRect(ctx, x, barsBottom - 12, bw, 12, 6)
       ctx.fillStyle = white(0.22)
+      ctx.fill()
     }
-    ctx.fill()
+    ctx.textAlign = 'center'
+    if (!pre) {
+      ctx.font = `600 26px ${SANS}`
+      ctx.fillStyle = white(0.9)
+      ctx.fillText(String(m), x + bw / 2, top - 12)
+    }
+    ctx.font = `${k === n - 1 ? 700 : 400} 24px ${SANS}`
+    ctx.fillStyle = white(k === n - 1 ? 0.95 : 0.6)
+    ctx.fillText(weekdayLetter(s.days[k]), x + bw / 2, barsBottom + 38)
   })
+  const at = averageText(s)
   ctx.font = `400 30px ${SANS}`
   ctx.fillStyle = white(0.72)
   ctx.textAlign = 'left'
-  ctx.fillText('Minutes a day · last 14 days', pad, captionY)
+  ctx.fillText(`Avg ${s.avg} min a day · ${at.since}`, pad, captionY)
   ctx.textAlign = 'right'
-  ctx.fillText('Today', W - pad, captionY)
+  ctx.fillText('Minutes a day', W - pad, captionY)
 
   // Footer: Feeder mark and today's date
   ctx.font = `400 34px ${SANS}`

@@ -76,4 +76,25 @@ class ListenShareTest {
         assertEquals("Harry-Potter-and-the-Goblet-of-Fire-listening.png", ListenShare.fileName("Harry Potter and the Goblet of Fire"))
         assertEquals("audiobook-listening.png", ListenShare.fileName("  ?? "))
     }
+
+    @Test
+    fun averagesOnlyFromTheDayTheBookWasStarted() {
+        assertEquals(13, ListenShare.averageFrom(listOf(0, 0, 14, 9, 12, 16, 0, 8, 8, 8, 8, 8, 56, 0), 2))
+        assertEquals(10, ListenShare.averageFrom(listOf(0, 0, 0, 10), 3))
+        assertEquals(5, ListenShare.averageFrom(listOf(5, 5, 0), 0))
+    }
+
+    @Test
+    fun findsTheFirstShownDayOnOrAfterTheFirstPlay() {
+        val days = listOf(0L, 10L, 20L, 30L)
+        assertEquals(2, ListenShare.firstDay(listOf(25L, 40L), days))
+        assertEquals(0, ListenShare.firstDay(listOf(-5L), days))
+        assertEquals(4, ListenShare.firstDay(emptyList(), days))
+    }
+
+    @Test
+    fun cutsOneVeryLongDay() {
+        assertEquals(16 * 1.6f to 4, ListenShare.barScale(listOf(14, 9, 16, 8, 56, 0)))
+        assertEquals(15f to -1, ListenShare.barScale(listOf(10, 12, 15)))
+    }
 }
