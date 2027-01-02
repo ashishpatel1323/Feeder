@@ -39,7 +39,7 @@ if ! $FORCE_BUILD; then
   echo "No published APK for $SHORT yet; building locally." >&2
 fi
 
-BUILD_DIR=${APK_BUILD_DIR:-"$ROOT/../Feeder-apk-build"}
+BUILD_DIR=${APK_BUILD_DIR:-"$ROOT/.worktrees/apk-build"}
 if [ -d "$BUILD_DIR/.git" ] || [ -f "$BUILD_DIR/.git" ]; then
   git -C "$BUILD_DIR" checkout -q --detach --force "$SHA"
 else

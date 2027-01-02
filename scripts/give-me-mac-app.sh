@@ -11,7 +11,7 @@
 # Release: tag mac-<sha>, asset Feeder-mac-arm64-<sha>.zip, title "Feeder <yy.mm.dd[.N]> · <sha> · Mac".
 # Never marked Latest: the phone app takes its APK from /releases/latest. Also uploads latest-mac.json
 # to the fixed mac-latest release, which the app reads first (no GitHub API rate limit).
-# Builds in its own worktree (MAC_BUILD_DIR, default ../Feeder-mac-build), so the checkout you run
+# Builds in its own worktree (MAC_BUILD_DIR, default .worktrees/mac-build inside this checkout), so the checkout you run
 # it from is untouched. Needs: gh with write access to ashishpatel1323/Feeder, Node 22+.
 set -euo pipefail
 
@@ -53,7 +53,7 @@ if $INSTALL && pgrep -xq Feeder; then
   exit 1
 fi
 
-BUILD_DIR=${MAC_BUILD_DIR:-"$ROOT/../Feeder-mac-build"}
+BUILD_DIR=${MAC_BUILD_DIR:-"$ROOT/.worktrees/mac-build"}
 if [ -d "$BUILD_DIR/.git" ] || [ -f "$BUILD_DIR/.git" ]; then
   git -C "$BUILD_DIR" checkout -q --detach --force "$SHA"
   git -C "$BUILD_DIR" clean -qfdx -e node_modules

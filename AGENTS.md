@@ -12,6 +12,7 @@ Source: <https://github.com/spacecowboy/Feeder>
 - **JDK 17** or newer is required (dictated by the Android Gradle plugin).
 - No API keys or secrets are needed to build. The OpenAI feature keys are entered by the user at runtime via the Settings UI.
 - No `local.properties` setup is required beyond the standard Android SDK path.
+- **One local folder (this fork):** on Ashish's Mac all Feeder work happens in this one checkout, `~/Documents/CodeProjects/Feeder`. Do not make sibling clones or worktrees for a task: use a branch here and switch back to `master` when done. The only other worktrees are the ones `scripts/give-me-*.sh` keep under `.worktrees/` (git-ignored). The web app on `localhost:5173` runs from `web/` here.
 
 ---
 
